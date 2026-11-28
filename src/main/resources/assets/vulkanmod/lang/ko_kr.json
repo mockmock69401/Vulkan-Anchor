@@ -67,6 +67,8 @@
   "vulkanmod.visuals.cloud_style.0": "바닐라 모양",
   "vulkanmod.visuals.cloud_style.1": "사실적",
   "vulkanmod.visuals.cloud_style.2": "애니메이션",
+  "vulkanmod.visuals.fake_clouds": "가짜 구름",
+  "vulkanmod.visuals.fake_clouds.tooltip": "애니메이션 구름 스타일에서 구름을 하늘에 그린 배경 그림처럼 그립니다. 윗부분이 빛나고 몸통에 그늘이 진 뭉게구름 덩어리와 그 뒤의 옅은 새털구름이며, 아무리 높이 날아도 가까이 갈 수 없습니다. 비와 천둥에는 구름이 더 많고 무거워지고, 사막에는 구름이 없습니다. 끄면 애니메이션 수채화 구름을 그대로 그립니다. 그보다 가볍습니다",
   "vulkanmod.visuals.cloud_coverage": "구름 양",
   "vulkanmod.visuals.cloud_coverage.tooltip": "사실적인 구름이 얼마나 부풀어 있는지. 낮추면 모든 구름이 함께 얇고 작아지고, 높이면 부풀어 서로 이어집니다(200이면 거의 흐린 하늘, 0이면 맑은 하늘). 비가 오면 더 늘어납니다. 구름 크기·구름 개수는 구름 자체를 바꾸고, 이 옵션은 얼마나 차 있는지를 바꿉니다",
   "vulkanmod.visuals.cloud_size": "구름 크기",

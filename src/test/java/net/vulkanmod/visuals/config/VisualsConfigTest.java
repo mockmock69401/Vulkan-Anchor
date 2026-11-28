@@ -74,8 +74,9 @@ class VisualsConfigTest {
                 //FG design 7 / FSR design 7: the two frame generation switches are the ones that start off; session 9: and the parallax
                 //Session 14 follow-up: and Half-resolution Weather & Sky (the presets below High turn it on); 2026-11-21: and the post-process
                 // itself (a new install starts with it off, for slower computers)
+                //2026-11-29: and Fake Clouds (the anime style stays the marched clouds until it is turned on)
                 assertEquals(item.key().equals("frame_generation") || item.key().equals("fsr_frame_generation") || item.key().equals("pbr_parallax")
-                        || item.key().equals("half_res_effects") || item.key().equals(VisualsOptionLayout.ENABLED) ? 0 : 1,
+                        || item.key().equals("half_res_effects") || item.key().equals("fake_clouds") || item.key().equals(VisualsOptionLayout.ENABLED) ? 0 : 1,
                         VisualsOptionLayout.get(c, item), item.key());
                 checked++;
             }

@@ -52,6 +52,18 @@ public final class CloudUniforms {
             return this.slots.length > 6 && this.slots[6] >= 1;
         }
 
+        /** 2026-11-28: the anime style drawn as painted clouds (clouds.glsl paintedClouds; 2026-11-29: Fake Clouds on, z from PAINT_Z). */
+        public boolean painted() {
+            return this.on && this.slots.length > 6 && this.slots[6] >= PaintedClouds.PAINT_Z;
+        }
+
+        /** 2026-11-28: the same with no painted clouds (cloudOffset.w 0) while their atlas is not up yet. */
+        public Values withoutPaint() {
+            float[] s = this.slots.clone();
+            if (this.painted()) s[7] = 0;
+            return new Values(this.on, s);
+        }
+
         /** The shader's CloudLight, for the Java mirror. */
         public AtmosphereMath.CloudLight light() {
             return new AtmosphereMath.CloudLight(java.util.Arrays.copyOfRange(this.slots, 8, 12), java.util.Arrays.copyOfRange(this.slots, 12, 16),
@@ -132,6 +144,18 @@ public final class CloudUniforms {
                 v[1] = CloudMath.realThickness(settings.cloudSize());
                 float phase = settings.taa() ? (float) ((serial * (double) REAL_PHASE_STEP) % 1.0) : 0;
                 v[6] = 1 + Math.max(0, Math.min(2, settings.cloudQuality())) + Math.max(0, Math.min(REAL_PHASE_MAX, phase));
+                v[7] = realCover(settings.cloudCoverage(), frame.rain(), frame.thunder()) * (1 - clear);
+            } else if (anime && settings.fakeClouds()) {
+                //2026-11-28 (the user: "우선 애니메이션 스타일 구름만 사진으로 적용해줘"): the anime style is painted on the sky
+                // (clouds.glsl paintedClouds): the wind's drift alone (never the camera: the painting cannot be reached), PAINT_Z plus
+                // the storm (rain or thunder, 0..1: the heavy rain clouds' share) and the coverage, more in rain, none in a desert.
+                // 2026-11-29 (the user: "fake cloud 토글 옵션을 넣어서 구현해줘. 기존 애니메이션 구름도 없애면 안돼"): only with
+                // Fake Clouds on; off keeps the marched anime clouds below
+                v[0] += CloudMath.ANIME_LIFT;
+                v[1] = CloudMath.animeThickness(settings.cloudSize());
+                v[4] = clouds.drift();
+                v[5] = 0;
+                v[6] = PaintedClouds.PAINT_Z + Math.min(REAL_PHASE_MAX, PaintedClouds.storm(frame.rain(), frame.thunder()));
                 v[7] = realCover(settings.cloudCoverage(), frame.rain(), frame.thunder()) * (1 - clear);
             } else if (anime) {
                 //Session 11: the anime layer, its quality after CloudMath.ANIME_Z, the same jitter phase and coverage

@@ -531,6 +531,11 @@ public class VisualsConfig {
     public int cloudStyle = 0;
     public int cloudCoverage = 100;
     public int cloudQuality = 1;
+    /**
+     * 2026-11-29 (the user: "fake cloud 토글 옵션을 넣어서 구현해줘. 기존 애니메이션 구름도 없애면 안돼"): the anime
+     * style painted on the sky as a backdrop (PaintedClouds) instead of the marched anime clouds; off by default.
+     */
+    public boolean fakeClouds = false;
     /** 2026-11-09 (after session 3b): the realistic clouds' size (percent, 100 = default; scales each cloud and the gaps between them) and count (percent, 100 = default, half the clumps the weather would grow; 200 keeps them all, as in 3b). */
     public int cloudSize = 100;
     public int cloudCount = 100;

@@ -165,6 +165,8 @@ public final class VisualsOptionLayout {
                             toggle("far_clouds", Impact.MEDIUM, null),
                             //2026-11-09 (session 3): the realistic clouds and their settings (greyed out with the vanilla shape)
                             new Item("cloud_style", Kind.CHOICE, 0, CloudMath.STYLE_MAX, Impact.HIGH, "far_clouds"),
+                            //2026-11-29: the anime style painted on the sky (VisualsConfig.fakeClouds)
+                            toggle("fake_clouds", Impact.NONE, "cloud_style"),
                             new Item("cloud_coverage", Kind.PERCENT, 0, CLOUD_COVERAGE_MAX, Impact.NONE, "cloud_style"),
                             //2026-11-09 (after session 3b): each cloud's size (a bigger cloud is also taller: a little more cost) and how many there are
                             new Item("cloud_size", Kind.PERCENT, CLOUD_SIZE_MIN, CLOUD_SIZE_MAX, Impact.LOW, "cloud_style"),
@@ -353,6 +355,7 @@ public final class VisualsOptionLayout {
             case "moonlight" -> c.moonlight;
             case "far_clouds" -> c.farClouds ? 1 : 0;
             case "cloud_style" -> c.cloudStyle;
+            case "fake_clouds" -> c.fakeClouds ? 1 : 0;
             case "cloud_coverage" -> c.cloudCoverage;
             case "cloud_size" -> c.cloudSize;
             case "cloud_count" -> c.cloudCount;
@@ -453,6 +456,7 @@ public final class VisualsOptionLayout {
             case "moonlight" -> c.moonlight = v;
             case "far_clouds" -> c.farClouds = v != 0;
             case "cloud_style" -> c.cloudStyle = v;
+            case "fake_clouds" -> c.fakeClouds = v != 0;
             case "cloud_coverage" -> c.cloudCoverage = v;
             case "cloud_size" -> c.cloudSize = v;
             case "cloud_count" -> c.cloudCount = v;

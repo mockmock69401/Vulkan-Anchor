@@ -91,6 +91,8 @@ layout(binding = 27) uniform usampler2D footprintMap;
 layout(binding = 28) uniform usampler2D wetClimateMap;
 //2026-11-25: the aurora's footprint noise (postAuroraMap, aurora.glsl AURORA_FOOTPRINT_MAP), written this frame while halfParams.w is 1
 layout(binding = 30) uniform sampler2D auroraFootprintMap;
+//2026-11-28: the anime style's painted pieces (PaintedClouds, clouds.glsl paintedClouds)
+layout(binding = 31) uniform sampler2D paintedAtlas;
 
 //Slots (boundary 3.2). 0, 1, 2, 8 fixed meanings (W4 writes them); 3..7, 9, 25 W4's struct Atmosphere in field order; 26..28 W4's
 // star inputs; 29 W4's look slot; 30..34 W4's reserved slots
@@ -889,12 +891,22 @@ vec4 farClouds(Atmosphere a, vec3 dir, float maxDist, ivec2 p) {
         return vec4(0.0);
     }
     vec4 m;
-    if (halfParams.x > 0.5) {
+    if (cloudPainted() && maxDist < HAZE_MAX_DISTANCE) {
+        //2026-11-28: painted on the sky at infinity: over the sky alone, the land in front hides them
+        return vec4(0.0);
+    }
+    if (cloudPainted() && !(halfParams.x > 0.5)) {
+        m = paintedClouds(dir, cloudLightDir.xyz, 2.0*abs(invVanillaProj[1][1])/float(imageSize(sceneOut).y), true);
+    } else if (halfParams.x > 0.5) {
         //Session 14 follow-up: the half-size march (its distances already from the camera)
         m = halfSkyAt(false, p, maxDist);
     } else {
         m = farCloudMarch(dir*near, dir, maxDist - near, cloudLightDir.xyz, interleavedGradientNoise(vec2(p)));
         m.w += near;//the march's distances are from its start
+    }
+    if (cloudPainted()) {
+        //2026-11-28: the painted clouds' watercolour, at full size
+        m = paintedWatercolour(m, dir);
     }
     if (!(m.z > 0.0)) {
         return vec4(0.0);//no cloud in front: no haze to evaluate
@@ -1614,8 +1626,14 @@ void main() {
     vec4 m = vec4(0.0);
     float near = farCloudNear();
     if (cloudShape.w >= 0.5 && atmosphereSky(a) && dist > near) {
-        m = farCloudMarch(dir*near, dir, dist - near, cloudLightDir.xyz, interleavedGradientNoise(vec2(p)));
-        m.w += near;
+        if (cloudPainted()) {
+            //2026-11-28: the painted clouds over the sky at half size too (a still picture: no jitter to settle; 0.4 ms less at
+            // 2560x1440), the pixel's angle the half size's
+            m = scene ? vec4(0.0) : paintedClouds(dir, cloudLightDir.xyz, 2.0*abs(invVanillaProj[1][1])/float(hs.y), true);
+        } else {
+            m = farCloudMarch(dir*near, dir, dist - near, cloudLightDir.xyz, interleavedGradientNoise(vec2(p)));
+            m.w += near;
+        }
     }
     //2026-11-25 (the user: "구름은 흐릿해도 크게 티가 나지 않으니 렌더배율을 한번 낮춰봐줘"): the march's jitter turns every frame and
     // TAA, whose neighbourhood is a full pixel's, did not settle it at half size (comb teeth on the anime clouds' edges, streaks in the

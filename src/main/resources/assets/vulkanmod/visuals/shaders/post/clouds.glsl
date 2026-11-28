@@ -2,7 +2,8 @@
 // The including shader declares sampler2D cloudMap (clouds.png, 1 on cloud cells), vec4 cloudShape (the layer's bottom relative
 // to the camera, its thickness, the LOD distance, 1 = on) and vec4 cloudOffset (the camera's x, z on the cloud map in blocks,
 // vanilla's drift included); 2026-11-22 also vec4 cloudLevel (CloudUniforms.level: the levels' lowest and highest offset in blocks, the
-// level lattice's cell in blocks, 1 = on). Positions are relative to the camera, y up
+// level lattice's cell in blocks, 1 = on). Positions are relative to the camera, y up. 2026-11-28: and sampler2D paintedAtlas (PaintedClouds, the anime
+// style's painted pieces; mipmapped, clamped)
 const float CLOUD_MAP = 256.0;
 const float CLOUD_CELL = 12.0;
 //Design 3.1: the cells blend over CLOUD_ROUND cells either side of their boundary; the top and bottom thin over CLOUD_EDGE blocks;
@@ -297,6 +298,15 @@ bool cloudRealistic() {
 //True in the anime style (session 11)
 bool cloudAnime() {
     return cloudOffset.z >= float(ANIME_Z);
+}
+
+//2026-11-29 (the user: "fake cloud 토글 옵션을 넣어서 구현해줘. 기존 애니메이션 구름도 없애면 안돼"): from PAINT_Z on the
+// anime style is painted on the sky (Fake Clouds on: PAINT_Z plus the storm, paintedClouds), below it marched (ANIME_Z plus the quality)
+const int PAINT_Z = 8;
+
+//True in the anime style with Fake Clouds on
+bool cloudPainted() {
+    return cloudOffset.z >= float(PAINT_Z);
 }
 
 //cloudMap bilinearly at m (blocks on the cloud map), wrapped: the noise channels between texel centres
@@ -1074,9 +1084,256 @@ vec4 animeWash(vec4 m, vec3 dir, vec3 sun, float night) {
     return vec4(max(hue, vec3(0.0)), ANIME_WASH*mix(mix(ANIME_WASH_DUSK, 1.0, day), ANIME_WASH_NIGHT, night));
 }
 
+//2026-11-28 (the user: "구름을 떠있는 게 아닌 그림으로 구현해봐줘. 그림이기 때문에 가까이 접근할 수 없는 형태야 ... 엔드나 사막 환경에서
+// 구름이 없어져야 하고, 비나 천둥 날씨에는 더 많아진 구름 사진을 사용해야 해. 구름 사진은 미리 만들어놓은 덩어리에 색을 입혀 조합하는
+// 형태로 접근해줘"; then "우선 애니메이션 스타일 구름만 사진으로 적용해줘", "원신쪽 사진처럼 입체감 있는 돔 형태의 하늘이어야 해" and
+// "비나 천둥 날씨의 경우 구름은 여러 구름이 한 덩어리로 자연스럽게 섞여있어야 해 ... 페이드인아웃 적용해줘"): the anime style's clouds
+// are painted on a dome over the sky at infinity (Genshin Impact screenshots looked at for the mood only). The including shader binds
+// paintedAtlas (PaintedClouds: our own drawings, per texel the cover and, premultiplied by it, the light, the rim and the height in the
+// cloud). A direction goes to a plane over the dome, dir.xz / (dir.y + PAINT_CURVE): overhead the pieces are large, toward the horizon
+// they shrink to under half and flatten (the dome's depth), each turned upright, its top toward the zenith. The wind's drift
+// (cloudOffset.xy, never the camera: the painting cannot be reached) moves them across. Cells of PAINT_CELL hold a cumulus whose cell
+// value lies under PAINT_COVER times the coverage (cloudOffset.w: more in rain, none in a desert), fading in over PAINT_FADE of it as the
+// coverage rises (no cloud pops in or out as the weather turns: it grows from PAINT_GROW_FROM of its size, turning opaque over the
+// first PAINT_FADE_OPAQUE of that, never left a ghost), placed, sized, flipped and picked from the atlas by the cell's hash,
+// growing by up to PAINT_STORM_GROW in rain or thunder (cloudOffset.z's fraction). 2026-11-28 (the user: "구름의 디테일과 배치가 여전히
+// 부자연스러워. 자연스러워 보일 정도로 구름 샘플의 수를 늘려봐줘"): PAINT_CUMULUS pieces to pick from; a value noise over
+// PAINT_CLUSTER_CELLS cells moves each cell's share by up to PAINT_CLUSTER (crowds and clear patches), more of them small than big, and
+// small clouds in cells of PAINT_SMALL_CELL gather around the crowds; toward the zenith (from PAINT_ZENITH_LOW to PAINT_ZENITH_HIGH of
+// the direction's height) the share falls to PAINT_ZENITH_SHARE of itself (the sky overhead mostly clear, as a painted dome's). Behind them cirrus wisps in cells of PAINT_WISP_CELL;
+// between the two, in rain or thunder, the storm deck: an overcast fill (up to PAINT_DECK_FILL of the sky's light) and heavier heaps
+// packed in cells of PAINT_DECK_CELL, as many as the storm (each fading in), PAINT_DECK_SIZE of a cumulus' size and darker by
+// PAINT_DECK_DIM, piling into one mass with the cumulus over them.
+// Each piece's light becomes the march's weights (lit PAINT_TONE_DARK..1, sky-lit PAINT_AMBIENT_LOW..1), so atmosphere.glsl cloudOver
+// tints them as the anime clouds were: the sky's sunlight and colour by day, gold at sunset, the moon's blue at night, the watercolour
+// washes; the rim glows toward the sun, and in a storm the lit tops dim by up to PAINT_STORM_DIM. Nothing in the End (no sky there)
+const float PAINT_CURVE = 0.7;
+const float PAINT_CELL = 0.375;
+const float PAINT_SIZE_MIN = 0.7;
+const float PAINT_SIZE_MAX = 1.2;
+const float PAINT_ASPECT = 1.5;
+const float PAINT_COVER = 1.8;
+const float PAINT_FADE = 0.15;
+const float PAINT_GROW_FROM = 0.4;
+const float PAINT_FADE_OPAQUE = 0.35;
+const float PAINT_ZENITH_LOW = 0.55;
+const float PAINT_ZENITH_HIGH = 0.95;
+const float PAINT_ZENITH_SHARE = 0.4;
+const float PAINT_STORM_GROW = 0.12;
+const float PAINT_CLUSTER = 1.0;
+const int PAINT_CLUSTER_CELLS = 4;
+const float PAINT_SMALL_CELL = 0.1875;
+const float PAINT_SMALL_SIZE = 0.8;
+const float PAINT_SMALL_COVER = 0.5;
+const float PAINT_WISP_CELL = 1.125;
+const float PAINT_WISP_SIZE = 0.9;
+const float PAINT_WISP_ASPECT = 2.0;
+const float PAINT_WISP_COVER = 1.0;
+const float PAINT_WISP_ALPHA = 0.35;
+const float PAINT_WISP_DRIFT = 0.75;
+const float PAINT_DECK_CELL = 0.75;
+const float PAINT_DECK_SIZE = 1.15;
+const float PAINT_DECK_DIM = 0.3;
+const float PAINT_DECK_FILL = 0.7;
+const float PAINT_TONE_DARK = 0.35;
+const float PAINT_AMBIENT_LOW = 0.45;
+const float PAINT_STORM_DIM = 0.6;
+const float PAINT_HORIZON = 0.05;
+const float PAINT_DISTANCE = 4000.0;
+const float PAINT_RIM = 1.2;
+const float PAINT_RIM_POWER = 6.0;
+const float PAINT_MAX_LOD = 4.0;
+const float PAINT_REFLECT_PIXEL = 0.004;
+const int PAINT_SLOT = 512;
+const int PAINT_COLS = 8;
+const int PAINT_ROWS = 4;
+const int PAINT_CUMULUS = 24;
+const int PAINT_HEAVY_FIRST = 24;
+const int PAINT_HEAVY = 4;
+const int PAINT_WISP_FIRST = 28;
+const int PAINT_WISPS = 4;
+//2026-11-29 (the user: "구름 배치할 때 가장 가까운 구름은 종류가 다른 걸로 적용하게 만들어줘"): a cell's piece steps PAINT_PICK_X
+// along x and PAINT_PICK_Y along y through the layer's pieces, so no two cells within three of each other share one (paintPick)
+const int PAINT_PICK_X = 2;
+const int PAINT_PICK_Y = 7;
+
+//A cell's hash (its index wrapped at 256: the drift wraps on whole periods), as aurora.glsl's
+uint paintHash(ivec2 c, uint seed) {
+    ivec2 w = c & 255;
+    uint h = (uint(w.x)*73856093u) ^ (uint(w.y)*19349663u) ^ (seed*83492791u);
+    h ^= h >> 16u;
+    h *= 0x7feb352du;
+    h ^= h >> 15u;
+    h *= 0x846ca68bu;
+    h ^= h >> 16u;
+    return h;
+}
+
+//Byte k (0..3) of a hash as 0..1
+float paintByte(uint h, int k) {
+    return float((h >> uint(8*k)) & 255u)/256.0;
+}
+
+//The crowding at plane point q (in cumulus cells): a value noise over PAINT_CLUSTER_CELLS cells (its lattice wraps with the cells')
+float paintCluster(vec2 q) {
+    vec2 c = q/float(PAINT_CLUSTER_CELLS);
+    ivec2 i = ivec2(floor(c));
+    vec2 f = c - vec2(i);
+    f = f*f*(3.0 - 2.0*f);
+    float a = paintByte(paintHash(i, 19u), 0), b = paintByte(paintHash(i + ivec2(1, 0), 19u), 0);
+    float d = paintByte(paintHash(i + ivec2(0, 1), 19u), 0), e = paintByte(paintHash(i + ivec2(1, 1), 19u), 0);
+    return mix(mix(a, b, f.x), mix(d, e, f.x), f.y);
+}
+
+//A cell's piece among count (24 or 4) from offset: the cells within three of each other pick different ones out of 24 (a lattice of
+// PAINT_PICK_X, PAINT_PICK_Y steps), the 8 around a cell out of 4 (a 2 x 2 checker)
+int paintPick(ivec2 c, int count, int offset) {
+    ivec2 w = c & 255;
+    if (count == 4) {
+        return ((w.x & 1) + 2*(w.y & 1) + offset) & 3;
+    }
+    return (PAINT_PICK_X*w.x + PAINT_PICK_Y*w.y + offset) % count;
+}
+
+//A piece's (cover, lit weight, sky-lit weight) laid over acc (x the lit weight, y the sky-lit weight, z the cover, premultiplied)
+void paintOver(inout vec3 acc, float a, float lit, float sky) {
+    acc = acc*(1.0 - a) + vec3(lit, sky, a);
+}
+
+//One layer's pieces at plane point plane (shifted by drift) laid over acc: the cells whose piece may reach the point (its centre within
+// the middle half of its cell, its half diagonal at the largest size), a piece in each whose cell value lies under share (times the
+// crowding; fading in by growing), wisps, deck heaps or cumulus scaled by scale, turned upright (its top toward the plane's centre, the
+// zenith); footprint the pixel's size on the plane. The cells that cannot show are dropped before the second hash and the crowding
+void paintLayer(inout vec3 acc, vec2 plane, vec2 drift, float cell, float share, float storm, bool wisps, bool deck, float scale,
+                float footprint, float sunward) {
+    if (!(share > 0.0)) {
+        return;
+    }
+    vec2 q = (plane + drift)/cell;
+    float aspect = wisps ? PAINT_WISP_ASPECT : PAINT_ASPECT;
+    float grow = wisps ? PAINT_WISP_SIZE : (deck ? PAINT_DECK_SIZE : 1.0 + PAINT_STORM_GROW*storm);
+    float reach = PAINT_SIZE_MAX*scale*grow*length(vec2(aspect, 1.0))*0.5;
+    ivec2 lo = ivec2(floor(q - reach - 0.75));
+    ivec2 hi = ivec2(floor(q + reach - 0.25));
+    float dim = (1.0 - PAINT_STORM_DIM*storm)*(deck ? PAINT_DECK_DIM : 1.0);
+    uint seed = wisps ? 7u : (deck ? 13u : (scale < 1.0 ? 23u : 3u));
+    bool crowded = !wisps && !deck;
+    float most = share*(crowded ? 1.0 + PAINT_CLUSTER : 1.0);
+    //the crowding, on the cumulus' cells wherever this layer's are
+    vec2 crowdAt = (plane + drift)/PAINT_CELL;
+    for (int j = lo.y; j <= hi.y; j++) {
+        for (int i = lo.x; i <= hi.x; i++) {
+            ivec2 c = ivec2(i, j);
+            uint h = paintHash(c, seed);
+            float value = paintByte(h, 0);
+            if (value >= most) {
+                continue;
+            }
+            vec2 centre = vec2(c) + 0.25 + 0.5*vec2(paintByte(h, 2), paintByte(h, 3));
+            vec2 d = q - centre;
+            if (dot(d, d) > reach*reach) {
+                continue;
+            }
+            float crowd = crowded ? mix(1.0 - PAINT_CLUSTER, 1.0 + PAINT_CLUSTER, paintCluster(crowdAt + (centre - q)*cell/PAINT_CELL)) : 1.0;
+            float fade = smoothstep(value, value + PAINT_FADE, share*crowd);
+            if (!(fade > 0.0)) {
+                continue;
+            }
+            uint g = paintHash(c, seed + 2u);
+            int offset = int(seed);
+            int slot = wisps ? PAINT_WISP_FIRST + paintPick(c, PAINT_WISPS, offset)
+                    : (deck ? PAINT_HEAVY_FIRST + paintPick(c, PAINT_HEAVY, offset) : paintPick(c, PAINT_CUMULUS, offset));
+            float size = mix(PAINT_SIZE_MIN, PAINT_SIZE_MAX, paintByte(g, 0))*scale*grow*mix(PAINT_GROW_FROM, 1.0, fade);
+            //upright: its up toward the zenith (the plane's centre, where the drift puts it)
+            vec2 at = centre*cell - drift;
+            float r = length(at);
+            vec2 up = r > 1e-4 ? -at/r : vec2(0.0, 1.0);
+            vec2 local = vec2(dot(d, vec2(-up.y, up.x)), dot(d, up))/(size*vec2(aspect, 1.0)) + 0.5;
+            if (any(lessThan(local, vec2(0.0))) || any(greaterThan(local, vec2(1.0)))) {
+                continue;
+            }
+            if (paintByte(g, 1) < 0.5) {
+                local.x = 1.0 - local.x;
+            }
+            float lod = clamp(log2(max(footprint/(cell*size)*float(PAINT_SLOT), 1e-4)), 0.0, PAINT_MAX_LOD);
+            vec2 uv = (vec2(float(slot % PAINT_COLS), float(slot/PAINT_COLS)) + vec2(local.x, 1.0 - local.y))/vec2(float(PAINT_COLS), float(PAINT_ROWS));
+            vec4 t = textureLod(paintedAtlas, uv, lod);
+            float s = (wisps ? PAINT_WISP_ALPHA : 1.0)*smoothstep(0.0, PAINT_FADE_OPAQUE, fade);
+            float a = t.r*s;
+            paintOver(acc, a, PAINT_TONE_DARK*a + ((1.0 - PAINT_TONE_DARK)*t.g + PAINT_RIM*sunward*t.b)*s*dim,
+                    PAINT_AMBIENT_LOW*a + (1.0 - PAINT_AMBIENT_LOW)*t.a*s);
+        }
+    }
+}
+
+//2026-11-29 (the user: "원래 구름처럼 수채화 느낌이 강하게 남아있어야 해"): the pieces' own brushwork is lost in their mip levels and the
+// half size, so the composite paints the watercolour again at full size over m (paintedClouds' result) along dir: on the dome's plane
+// (with the drift), the cloud map's noise at PAINT_WC_RAGGED_SCALE moves the cover where it is partial by up to PAINT_WC_RAGGED (ragged,
+// brushed edges out of a soft one), and at PAINT_WC_BLOTCH_SCALE moves the light's two tones' boundary by up to PAINT_WC_BLOTCH,
+// pulling the light PAINT_WC_POSTER of the way to those blotchy tones; the cover's edge sharpened to PAINT_WC_EDGE..1 - PAINT_WC_EDGE
+// (a painted edge, not a blur), and the lit wash mottled by up to PAINT_WC_MOTTLE
+const float PAINT_WC_RAGGED_SCALE = 1600.0;
+const float PAINT_WC_RAGGED = 0.9;
+const float PAINT_WC_BLOTCH_SCALE = 400.0;
+const float PAINT_WC_BLOTCH = 0.5;
+const float PAINT_WC_POSTER = 0.7;
+const float PAINT_WC_EDGE = 0.2;
+const float PAINT_WC_MOTTLE = 0.1;
+vec4 paintedWatercolour(vec4 m, vec3 dir) {
+    if (!(m.z > 0.0) || !(dir.y > 0.0)) {
+        return m;
+    }
+    vec2 plane = dir.xz/(dir.y + PAINT_CURVE) + cloudOffset.xy;
+    float c = min(m.z, 1.0);
+    float ragged = cloudNoiseLinear(plane*PAINT_WC_RAGGED_SCALE).b - 0.5;
+    float cover = clamp(c + ragged*PAINT_WC_RAGGED*4.0*c*(1.0 - c), 0.0, 1.0);
+    cover = min(smoothstep(PAINT_WC_EDGE, 1.0 - PAINT_WC_EDGE, cover), c*2.0);
+    float light = m.x/m.z;
+    float tone = clamp((light - PAINT_TONE_DARK)/(1.0 - PAINT_TONE_DARK), 0.0, 1.0);
+    float blotch = cloudNoiseLinear(plane*PAINT_WC_BLOTCH_SCALE + 53.0).g - 0.5;
+    float painted = smoothstep(0.4, 0.6, tone + blotch*PAINT_WC_BLOTCH);
+    float lit = max(light - (PAINT_TONE_DARK + (1.0 - PAINT_TONE_DARK)*tone), 0.0);//the rim above the tone
+    light = PAINT_TONE_DARK + (1.0 - PAINT_TONE_DARK)*mix(tone, painted, PAINT_WC_POSTER) + lit;
+    light *= 1.0 + (cloudNoiseLinear(plane*PAINT_WC_RAGGED_SCALE*0.5 + 17.0).a - 0.5)*2.0*PAINT_WC_MOTTLE*painted;
+    return vec4(light*cover, m.y/m.z*cover, cover, m.w);
+}
+
+//The painted clouds along sky direction dir (sun toward the sun or the moon, pixelAngle a pixel's angle): farCloudMarch's
+// (sunlit weight, sky-lit weight, coverage, distance); nothing at or below the horizon and while cloudOffset.w is 0. Without full (the
+// reflections) the wisps and the small clouds are left out
+vec4 paintedClouds(vec3 dir, vec3 sun, float pixelAngle, bool full) {
+    if (!(dir.y > 0.0) || !(cloudOffset.w > 0.0)) {
+        return vec4(0.0);
+    }
+    float lift = dir.y + PAINT_CURVE;
+    vec2 plane = dir.xz/lift;
+    //a pixel's size on the plane, along the direction's height (where it stretches most)
+    float footprint = max(pixelAngle, 1e-5)*(1.0 + PAINT_CURVE*dir.y)/(lift*lift);
+    float sunward = pow(max(dot(dir, sun), 0.0), PAINT_RIM_POWER);
+    float storm = fract(cloudOffset.z);
+    vec3 acc = vec3(0.0);
+    if (full) {
+        paintLayer(acc, plane, cloudOffset.xy*PAINT_WISP_DRIFT, PAINT_WISP_CELL, min(cloudOffset.w*PAINT_WISP_COVER, 0.6), 0.0, true, false, 1.0, footprint, sunward);
+    }
+    //the storm deck: the overcast fill, then the heavy heaps
+    float fill = PAINT_DECK_FILL*storm;
+    paintOver(acc, fill, PAINT_TONE_DARK*fill*(1.0 - PAINT_STORM_DIM*storm), PAINT_AMBIENT_LOW*fill);
+    paintLayer(acc, plane, cloudOffset.xy, PAINT_DECK_CELL, storm, storm, false, true, 1.0, footprint, sunward);
+    float share = min(cloudOffset.w*PAINT_COVER, 1.0)*mix(1.0, PAINT_ZENITH_SHARE, smoothstep(PAINT_ZENITH_LOW, PAINT_ZENITH_HIGH, dir.y));
+    if (full) {
+        paintLayer(acc, plane, cloudOffset.xy, PAINT_SMALL_CELL, share*PAINT_SMALL_COVER, storm, false, false, PAINT_SMALL_SIZE, footprint, sunward);
+    }
+    paintLayer(acc, plane, cloudOffset.xy, PAINT_CELL, share, storm, false, false, 1.0, footprint, sunward);
+    return vec4(acc*smoothstep(0.0, PAINT_HORIZON, dir.y), PAINT_DISTANCE/lift);
+}
+
 //Session 3: the far clouds along dir from origin up to maxDist in the style cloudOffset.z picks, jitter 0..1 per pixel:
 // (sunlit weight, sky-lit weight, coverage, mean distance). The vanilla shape's sky-lit weight is its coverage
 vec4 farCloudMarch(vec3 origin, vec3 dir, float maxDist, vec3 lightDir, float jitter) {
+    if (cloudPainted()) {
+        //2026-11-28: painted on the sky (the callers draw them over the sky alone: nothing on the land in front)
+        return paintedClouds(dir, lightDir, 0.0, true);
+    }
     if (cloudAnime()) {
         int a = int(floor(cloudOffset.z)) - ANIME_Z;
         int samples = a >= 2 ? ANIME_SAMPLES_HIGH : (a == 1 ? ANIME_SAMPLES_MEDIUM : ANIME_SAMPLES_LOW);
