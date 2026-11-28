@@ -23,6 +23,8 @@ public final class CausticMath {
     public static final int MEAN_COUNT = 7;
     public static final float MEAN_STEP = 2.0f;
     public static final float[] MEAN = {1.0f, 1.113f, 1.648f, 2.082f, 2.029f, 1.822f, 1.585f};
+    /** 2026-11-29: the strength falls by RAIN_HIDE times the overcast share (as the sun disc does: WaterMath.DISC_RAIN_HIDE). */
+    public static final float RAIN_HIDE = 1.25f;
 
     /** The ripples' flow seconds (VisualsRenderer sets it once a frame). */
     private static volatile double clock;
@@ -63,6 +65,11 @@ public final class CausticMath {
         float f = d * ETA;
         float det = (1 + f * h00) * (1 + f * h11) - f * h01 * f * h01;
         return Math.min(1 / (Math.abs(det) + SOFT), MAX) * (1 + SOFT) / mean(d);
+    }
+
+    /** caustics.glsl causticWeather: the share of the strength the weather leaves for an overcast share (Atmosphere.sunLight.w). */
+    public static float weather(float overcast) {
+        return 1 - Math.max(0, Math.min(1, overcast * RAIN_HIDE));
     }
 
     /** causticMean. */

@@ -1341,7 +1341,9 @@ vec4 compositeAt(ivec2 p, ivec2 size, vec4 colour, bool overdrawn) {
         }
         //Session 20: caustics (caustics.glsl) on what lies under water and gets the sun: the floor seen through the surface from above (its
         // depth below the surface along the view), or with the camera under an open surface whatever lies below that surface's height
-        if (causticParams.x > 0.0 && sunPart > 0.0 && !fromLod) {
+        // 2026-11-29: faded by the weather (causticWeather: none in full rain or a thunderstorm)
+        float causticStrength = causticParams.x*causticWeather(a.sunLight.w);
+        if (causticStrength > 0.0 && sunPart > 0.0 && !fromLod) {
             float under = -1.0;
             vec3 bed = world;
             if (water) {
@@ -1354,7 +1356,7 @@ vec4 compositeAt(ivec2 p, ivec2 size, vec4 colour, bool overdrawn) {
             }
             if (under > 0.0) {
                 float footprint = length(bed)*2.0*abs(invVanillaProj[1][1])/float(size.y);
-                lit *= causticLight(bed, under, a.sun.xyz, causticParams.y, causticParams.zw, footprint, sunPart, causticParams.x);
+                lit *= causticLight(bed, under, a.sun.xyz, causticParams.y, causticParams.zw, footprint, sunPart, causticStrength);
             }
         }
         if (exposureMode(ATMOSPHERE_NO_SKY)) {

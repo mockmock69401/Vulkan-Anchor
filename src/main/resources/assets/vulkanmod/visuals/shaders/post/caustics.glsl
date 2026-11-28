@@ -51,6 +51,15 @@ const float CAUSTIC_MEAN[CAUSTIC_MEAN_COUNT] = float[CAUSTIC_MEAN_COUNT](1.0, 1.
 const float CAUSTIC_WATER_IOR = 1.333;
 //Water seen from above whose length behind its surface is at least this has nothing behind it (lighting.comp's WATER_MAX_LENGTH, 1024)
 const float CAUSTIC_BEHIND_MAX = 1000.0;
+//2026-11-29 (the user: in rain and thunder the sunlight still shimmered under the water): the caustics are the sun's own light and leave
+// with it as the sky clouds over, as the sun disc and its glint do (water.glsl's DISC_RAIN_HIDE): their strength falls by
+// CAUSTIC_RAIN_HIDE times the overcast share (Atmosphere.sunLight.w, RAIN_GREY 0.8 in full rain or a thunderstorm), none left from 0.8
+const float CAUSTIC_RAIN_HIDE = 1.25;
+
+//The share of the caustics' strength the weather leaves (overcast: Atmosphere.sunLight.w): 1 under a clear sky, 0 in full rain
+float causticWeather(float overcast) {
+    return 1.0 - clamp(overcast*CAUSTIC_RAIN_HIDE, 0.0, 1.0);
+}
 
 //CAUSTIC_MEAN at a depth (0..CAUSTIC_DEPTH_MAX)
 float causticMean(float depth) {

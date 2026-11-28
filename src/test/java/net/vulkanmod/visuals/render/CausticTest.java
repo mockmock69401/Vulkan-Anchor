@@ -63,7 +63,22 @@ class CausticTest {
         String copy = Files.readString(COPY);
         assertTrue(copy.contains("layout(location = " + CausticMath.SLOT + ") uniform vec4 causticParams;"));
         assertTrue(copy.contains("#import <vulkanmod:visuals/post/caustics.glsl>"));
-        assertTrue(copy.contains("if (causticParams.x > 0.0 && sunPart > 0.0 && !fromLod) {"));
+        assertTrue(copy.contains("float causticStrength = causticParams.x*causticWeather(a.sunLight.w);"));
+        assertTrue(copy.contains("if (causticStrength > 0.0 && sunPart > 0.0 && !fromLod) {"));
+        assertTrue(copy.contains("footprint, sunPart, causticStrength);"));
+        assertEquals(CausticMath.RAIN_HIDE, constant(s, "CAUSTIC_RAIN_HIDE"));
+        assertTrue(s.contains("return 1.0 - clamp(overcast*CAUSTIC_RAIN_HIDE, 0.0, 1.0);"));
+    }
+
+    @Test
+    void theWeatherTakesThemAsItTakesTheSunDisc() {
+        //2026-11-29 (the user: in rain and thunder the sunlight still shimmered under the water)
+        assertEquals(WaterMath.DISC_RAIN_HIDE, CausticMath.RAIN_HIDE, "gone with the sun disc and its glint");
+        assertEquals(1, CausticMath.weather(0), 0);
+        assertEquals(0.5f, CausticMath.weather(0.4f), 1e-6);
+        //full rain, and a thunderstorm (the overcast share is RAIN_GREY of the larger)
+        assertEquals(0, CausticMath.weather(AtmosphereUniforms.RAIN_GREY), 1e-6);
+        assertEquals(0, CausticMath.weather(1), 0);
     }
 
     @Test
