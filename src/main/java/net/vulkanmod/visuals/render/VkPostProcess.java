@@ -91,6 +91,8 @@ public final class VkPostProcess {
     COPY_SKY_HALF_HISTORY = 29,
     //2026-11-25: and the aurora's footprint noise at 30 (postAuroraMap writes it)
     COPY_AURORA_MAP = 30,
+    //2026-11-28: the anime style's painted pieces (PaintedClouds) in the copy at 31, the reflection at 18
+    COPY_PAINTED_ATLAS = 31, REFLECTION_PAINTED_ATLAS = 18,
     //2026-11-12 (shader roadmap session 15): the round moon's face (MoonFace, water.glsl moonShape), the copy at 24, the reflection at 11
     COPY_MOON_FACE = 24, REFLECTION_MOON_FACE = 11,
     //2026-11-13 (shader roadmap session 19): .HEAT writes the heat haze's offsets at 25; the final colour reads them at 4
@@ -171,6 +173,15 @@ public final class VkPostProcess {
      * End. animeStars: this frame's slot (AnimeStarMath.params).
      */
     private VkImage2D animeMap;
+    /**
+     * 2026-11-28 (the user: "우선 애니메이션 스타일 구름만 사진으로 적용해줘"): the painted clouds' atlas (PaintedClouds, its mip levels),
+     * baked in the background once the anime style is on, then PAINTED_CHUNK_BYTES of rows a frame (again for a chunk in a dropped
+     * frame); the clouds are drawn once every chunk is up (until then cloudOffset.w 0, and moonFace stands in at the binding)
+     */
+    private VkImage2D paintedAtlas;
+    private long[] paintedChunks;
+    private long paintedSampler;
+    private static final int PAINTED_CHUNK_BYTES = 512 * 1024;
     private long animeMapSerial = -1;
     private float[] animeStars = new float[4];
     /**
@@ -825,6 +836,57 @@ public final class VkPostProcess {
         return false;
     }
 
+    /** 2026-11-28: the image at the painted atlas' binding: the atlas once every chunk is up, else the moon's face. */
+    private VkImage2D paintedBound() {
+        return this.paintedUploaded() ? this.paintedAtlas : this.moonFace;
+    }
+
+    private long paintedSamplerBound() {
+        return this.paintedUploaded() ? this.paintedSampler : this.moonSampler;
+    }
+
+    /** 2026-11-28: every chunk of the painted atlas was uploaded in a frame that was not dropped. */
+    private boolean paintedUploaded() {
+        if (this.paintedChunks == null) return false;
+        for (long serial : this.paintedChunks) if (serial < 0 || VkFrames.isDropped(serial)) return false;
+        return true;
+    }
+
+    /** 2026-11-28: once the painted atlas is baked, its image, then one chunk of rows of one mip level a frame. */
+    private void uploadPainted(VkUploadStream upload) {
+        byte[][] levels = PaintedClouds.ready();
+        if (levels == null) return;
+        if (this.paintedAtlas == null) {
+            this.paintedAtlas = VkImage2D.create(VK_FORMAT_R8G8B8A8_UNORM, PaintedClouds.WIDTH, PaintedClouds.HEIGHT, PaintedClouds.LEVELS,
+                    VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+            this.paintedSampler = VkSamplers.linearMipClamp();
+            int count = 0;
+            for (int l = 0; l < PaintedClouds.LEVELS; l++) {
+                int w = PaintedClouds.WIDTH >> l, h = PaintedClouds.HEIGHT >> l, rows = Math.max(1, PAINTED_CHUNK_BYTES / (w * 4));
+                count += (h + rows - 1) / rows;
+            }
+            this.paintedChunks = new long[count];
+            java.util.Arrays.fill(this.paintedChunks, -1);
+        }
+        int i = 0;
+        for (int l = 0; l < PaintedClouds.LEVELS; l++) {
+            int w = PaintedClouds.WIDTH >> l, h = PaintedClouds.HEIGHT >> l, rows = Math.max(1, PAINTED_CHUNK_BYTES / (w * 4));
+            for (int y = 0; y < h; y += rows, i++) {
+                if (this.paintedChunks[i] >= 0 && !VkFrames.isDropped(this.paintedChunks[i])) continue;
+                int n = Math.min(rows, h - y), bytes = w * n * 4;
+                ByteBuffer pixels = MemoryUtil.memAlloc(bytes);
+                try {
+                    pixels.put(levels[l], y * w * 4, bytes).flip();
+                    upload.uploadImage(this.paintedAtlas, l, 0, y, w, n, MemoryUtil.memAddress(pixels));
+                } finally {
+                    MemoryUtil.memFree(pixels);
+                }
+                this.paintedChunks[i] = VkFrames.serial();
+                return;
+            }
+        }
+    }
+
     /** Session 19: once the galaxy's map is baked, its image, then one chunk of rows a frame (again for a chunk in a dropped frame). */
     private void uploadGalaxy(VkUploadStream upload) {
         if (GalaxyMap.ready() == null) return;
@@ -940,6 +1002,12 @@ public final class VkPostProcess {
         //Session 19: the End galaxy's map, a chunk a frame while it is wanted
         if (this.dimension.galaxy() > 0 || (GalaxyMap.ready() != null && !this.galaxyUploaded())) this.uploadGalaxy(upload);
         if (this.smaa != null) this.smaa.prepare(upload);
+        //2026-11-28: the anime style's painted pieces, once baked a chunk a frame; no painted clouds until all are up
+        if (clouds.painted()) {
+            PaintedClouds.start();
+            this.uploadPainted(upload);
+            if (!this.paintedUploaded()) clouds = clouds.withoutPaint();
+        }
         clouds.write(this.copyUniforms, CloudUniforms.COPY_FIRST);
         clouds.write(this.reflectionUniforms, CloudUniforms.REFLECTION_FIRST);
         //2026-11-22: the clouds' levels (CloudLevelMath; Experimental > Clouds), while the realistic or anime clouds are drawn
@@ -1125,6 +1193,7 @@ public final class VkPostProcess {
                 .storageImage(COPY_SKY_HALF_CLOUD, this.skyHalfCloud.view()).storageImage(COPY_SKY_HALF_AURORA, this.skyHalfAurora.view())
                 .storageImage(COPY_SKY_HALF_HISTORY, this.skyHalfHistory.view())
                 .sampled(COPY_AURORA_MAP, this.auroraMap != null ? this.auroraMap : this.moonFace, this.auroraMap != null ? this.linear : this.moonSampler)
+                .sampled(COPY_PAINTED_ATLAS, this.paintedBound(), this.paintedSamplerBound())
                 .sampled(COPY_MOON_FACE, this.moonFace, this.moonSampler).storageImage(COPY_HEAT, this.heatImage.view())
                 .sampled(COPY_GALAXY_MAP, this.galaxyMapBound(), this.galaxyMapBound() != this.moonFace ? this.galaxySampler : this.moonSampler)
                 .sampled(COPY_FOOTPRINTS, this.footprintMap != null ? this.footprintMap : this.lodLightStandIn, this.nearest)
@@ -1370,6 +1439,7 @@ public final class VkPostProcess {
         VkBindings bindings = new VkBindings().storageImage(DST, this.scene.view()).sampled(SRC, this.sceneLit, this.nearest)
                 .sampledView(MAIN_DEPTH, depths.main(), this.nearest).sampledView(LOD_DEPTH, depths.lod(), this.nearest)
                 .sampled(REFLECTION_CLOUD_MAP, this.cloudMap, this.cloudSampler)
+                .sampled(REFLECTION_PAINTED_ATLAS, this.paintedBound(), this.paintedSamplerBound())
                 .storage(REFLECTION_LIGHT_DATA, data).storage(REFLECTION_LIGHT_READY, ready).sampled(REFLECTION_SUN, this.sunImage, this.nearest)
                 .sampledView(REFLECTION_LOD_LIGHT, lodLight, this.nearest).storageImage(REFLECTION_TERRAIN_LIGHT, terrainLight)
                 .storageImage(REFLECTION_TERRAIN_NORMAL, terrainNormal).sampled(REFLECTION_MOON_FACE, this.moonFace, this.moonSampler)
@@ -1638,6 +1708,7 @@ public final class VkPostProcess {
         VkSamplers.free(this.moonSampler);
         if (this.galaxyMap != null) this.galaxyMap.free();
         if (this.animeMap != null) this.animeMap.free();
+        if (this.paintedAtlas != null) this.paintedAtlas.free();
         if (this.galaxySampler != 0) VkSamplers.free(this.galaxySampler);
         if (this.weather != null) this.weather.free();
         if (this.weatherRound != null) this.weatherRound.free();

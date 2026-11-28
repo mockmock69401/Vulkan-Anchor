@@ -144,6 +144,8 @@
   "vulkanmod.visuals.cloud_style.0": "Vanilla Shape",
   "vulkanmod.visuals.cloud_style.1": "Realistic",
   "vulkanmod.visuals.cloud_style.2": "Anime",
+  "vulkanmod.visuals.fake_clouds": "Fake Clouds",
+  "vulkanmod.visuals.fake_clouds.tooltip": "With the Anime cloud style: paints the clouds on the sky like a backdrop instead: drawn cumulus heaps with lit tops and shaded bodies, and thin wisps behind them, which you never reach however high you fly; rain and thunder bring more and heavier clouds, deserts none. Off keeps the Anime watercolour clouds. Costs less than those",
   "vulkanmod.visuals.cloud_coverage": "Cloud Coverage",
   "vulkanmod.visuals.cloud_coverage.tooltip": "How much the realistic clouds fill out: lower thins and shrinks every cloud at once, higher swells them until they merge (200 is nearly overcast, 0 clears the sky). Rain adds more. Size and Count change the clouds themselves, not how full they are",
   "vulkanmod.visuals.cloud_size": "Cloud Size",

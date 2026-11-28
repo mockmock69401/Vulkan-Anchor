@@ -97,6 +97,16 @@ class AnimeCloudTest {
             c.cloudSize = 200;
         }), frame(0, 1), 1).slots()[1], 1e-4f);
         assertEquals(CloudMath.REAL_COVER * (1 + CloudUniforms.REAL_RAIN), clouds(settings(c -> c.cloudStyle = CloudMath.STYLE_ANIME), frame(1, 1), 1).slots()[7], 1e-5f);
+        //2026-11-29: Fake Clouds on: painted (PAINT_Z plus the storm, the wind's drift alone); off (above) the marched clouds
+        assertFalse(clouds(settings(c -> c.cloudStyle = CloudMath.STYLE_ANIME), frame(0, 1), 1).painted());
+        CloudUniforms.Values fake = clouds(settings(c -> {
+            c.cloudStyle = CloudMath.STYLE_ANIME;
+            c.fakeClouds = true;
+        }), frame(1, 1), 1);
+        assertTrue(fake.painted());
+        assertEquals(PaintedClouds.PAINT_Z + CloudUniforms.REAL_PHASE_MAX, fake.slots()[6], 1e-4f, "the storm in rain");
+        assertEquals(CloudMath.REAL_COVER * (1 + CloudUniforms.REAL_RAIN), fake.slots()[7], 1e-5f);
+        assertFalse(clouds(settings(c -> c.fakeClouds = true), frame(0, 1), 1).painted(), "the vanilla shape is never painted");
         CloudUniforms.Values off = clouds(settings(c -> {
             c.cloudStyle = CloudMath.STYLE_ANIME;
             c.farClouds = false;

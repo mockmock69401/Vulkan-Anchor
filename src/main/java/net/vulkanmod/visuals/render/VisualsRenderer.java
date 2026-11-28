@@ -781,7 +781,8 @@ public final class VisualsRenderer {
             int ticks = ((LevelRendererTicksAccessor) Minecraft.getInstance().levelRenderer).visuals$getTicks();
             Vec3 colour = level.getCloudColor(partialTick);
             float[] offset = CloudMath.offset(cameraX, cameraZ, ticks, partialTick);
-            return new CloudFrame(height, offset[0], offset[1], new float[]{(float) colour.x, (float) colour.y, (float) colour.z});
+            return new CloudFrame(height, offset[0], offset[1], new float[]{(float) colour.x, (float) colour.y, (float) colour.z},
+                    PaintedClouds.drift(ticks, partialTick));
         } catch (RuntimeException e) {
             //a modded dimension's clouds may throw; its own (or vanilla's) clouds then stay, the rest of the atmosphere is kept
             return null;

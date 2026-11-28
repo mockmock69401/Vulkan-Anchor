@@ -17,6 +17,8 @@ layout(binding = 1) uniform sampler2D sceneLit;
 layout(binding = 2) uniform sampler2D mainDepth;
 layout(binding = 3) uniform sampler2D lodDepth;
 layout(binding = 4) uniform sampler2D cloudMap;
+//2026-11-28: the anime style's painted pieces (PaintedClouds, clouds.glsl paintedClouds)
+layout(binding = 18) uniform sampler2D paintedAtlas;
 layout(binding = 5, std430) readonly restrict buffer LightData { uint lightData[]; };
 layout(binding = 6, std430) readonly restrict buffer LightReady { uint lightReady[]; };
 layout(binding = 7) uniform sampler2D sunTex;
@@ -389,6 +391,10 @@ int reflectCloudSamples(float len) {
 // Returns farCloudMarch's (sunlit weight, sky-lit weight, coverage, mean distance). Session 3: the realistic style marches
 // REAL_REFLECT_SAMPLES with one erosion octave and without a light march (its shading from the height in the layer), the cirrus included
 vec4 reflectedCloudMarch(vec3 origin, vec3 dir, float jitter) {
+    //2026-11-28: the anime style painted on the sky (the reflected sky's directions; 2026-11-29: with Fake Clouds on)
+    if (cloudPainted()) {
+        return cloudShape.w < 0.5 ? vec4(0.0) : paintedClouds(dir, cloudLightDir.xyz, PAINT_REFLECT_PIXEL, false);
+    }
 #ifndef REFLECT_LEAN
     if (cloudRealistic()) {
         return realMarch(origin, dir, HAZE_MAX_DISTANCE, cloudLightDir.xyz, jitter, REAL_REFLECT_SAMPLES, 0, 1);
