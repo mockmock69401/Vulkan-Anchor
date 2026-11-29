@@ -28,6 +28,7 @@ import static net.vulkanmod.visuals.render.PostProcessSettings.KEY_PREFIX;
  * vm opt KEY VALUE     change a shader option on the screen as a click would (KEY as in VisualsOptionLayout; true/false or a number)
  * vm state KEY         log a shader option's value, whether it can be changed (greyed out when not) and its tooltip
  * vm scroll PIXELS     scroll the open page's list (to shoot blocks below the first screen)
+ * vm hover KEY|off     draw the screen as if the mouse were over that option (its tooltip popover); off: the real mouse
  * vm press KEY        press a shader button (reset_defaults)
  * vm apply             press Apply
  * vm close             close the screen
@@ -82,6 +83,14 @@ final class VisualsOptionScreenPilot {
                 if (!(find(screen(mc), a[1]) instanceof ButtonOption b)) throw new IllegalArgumentException("not a button: " + a[1]);
                 b.press();
                 VisualsLog.info("Visuals pilot: VulkanMod button " + a[1] + " pressed");
+            }
+            //2026-11-29: show an option's tooltip popover as the mouse over it would (vm hover off: the real mouse again)
+            case "hover" -> {
+                VOptionScreen screen = screen(mc);
+                var widget = a[1].equals("off") ? null : find(screen, a[1]).getWidget();
+                screen.setPilotHover(widget);
+                VisualsLog.info("Visuals pilot: VulkanMod hover " + a[1] + (widget == null ? "" : " at " + widget.x + "," + widget.y + " "
+                        + widget.getWidth() + "x" + widget.getHeight() + ", screen " + screen.width + "x" + screen.height));
             }
             case "apply" -> call(screen(mc), "applyOptions", new Class<?>[0]);
             case "close" -> mc.setScreen(null);

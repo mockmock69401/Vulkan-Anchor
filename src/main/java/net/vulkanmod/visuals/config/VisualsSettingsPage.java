@@ -8,7 +8,6 @@ import net.vulkanmod.visuals.render.PostProcessSettings;
 import net.vulkanmod.visuals.render.ShaderColours;
 import net.vulkanmod.visuals.render.ShadingSettings;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.vulkanmod.config.gui.ModSettingsEntry;
 import net.vulkanmod.config.gui.ModSettingsRegistry;
 import net.vulkanmod.config.gui.OptionBlock;
@@ -44,7 +43,7 @@ public final class VisualsSettingsPage {
 
     public static void register() {
         ModSettingsRegistry.INSTANCE.addModEntry(new ModSettingsEntry(Component.translatable(KEY_PREFIX + "title"),
-                () -> ResourceLocation.fromNamespaceAndPath("vulkanmod", "vlogo_transparent.png"), VisualsSettingsPage::pages, VisualsSettingsPage::save));
+                () -> ModSettingsRegistry.ANCHOR_ICON, VisualsSettingsPage::pages, VisualsSettingsPage::save));
         LOGGER.info("Shader settings added to the video settings screen");
     }
 
@@ -81,20 +80,32 @@ public final class VisualsSettingsPage {
             List<OptionBlock> blocks = new ArrayList<>();
             for (VisualsOptionLayout.Block block : shownBlocks(page, dh)) {
                 List<Option<?>> list = new ArrayList<>();
+                //2026-11-29: the block's subtitles, one per option (null where none starts)
+                List<String> subtitles = new ArrayList<>();
                 for (Item item : block.items()) {
                     Option<?> o = option(item);
                     byKey.putIfAbsent(item.key(), o);
                     allByKey.computeIfAbsent(item.key(), k -> new ArrayList<>()).add(o);
                     items.put(o, item);
                     list.add(o);
+                    String group = block.groupStartingAt(item);
+                    subtitles.add(group == null ? null : Component.translatable(KEY_PREFIX + "group." + group).getString());
                 }
                 //2026-11-10 (session 4): the first page's general block is the preset, then the reset
-                if (block.key().equals(VisualsOptionLayout.GENERAL)) list.add(reset);
-                if (block.key().equals(VisualsOptionLayout.COLOURS_FIRST)) list.add(Math.min(1, list.size()), resetColours);
+                if (block.key().equals(VisualsOptionLayout.GENERAL)) {
+                    list.add(reset);
+                    subtitles.add(null);
+                }
+                if (block.key().equals(VisualsOptionLayout.COLOURS_FIRST)) {
+                    int at = Math.min(1, list.size());
+                    list.add(at, resetColours);
+                    subtitles.add(at, null);
+                }
                 Option<?>[] options = list.toArray(Option<?>[]::new);
                 String noteKey = KEY_PREFIX + "block." + block.key() + ".note";
                 String note = net.minecraft.locale.Language.getInstance().has(noteKey) ? Component.translatable(noteKey).getString() : null;
-                blocks.add(new OptionBlock(Component.translatable(KEY_PREFIX + "block." + block.key()).getString(), options, note));
+                String[] subtitleArray = block.groups().isEmpty() ? null : subtitles.toArray(String[]::new);
+                blocks.add(new OptionBlock(Component.translatable(KEY_PREFIX + "block." + block.key()).getString(), options, note, subtitleArray));
             }
             pages.add(new OptionPage(Component.translatable(KEY_PREFIX + "page." + page.key()).getString(), blocks.toArray(OptionBlock[]::new)));
         }

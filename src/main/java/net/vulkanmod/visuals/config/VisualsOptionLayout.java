@@ -36,7 +36,37 @@ public final class VisualsOptionLayout {
     public record Item(String key, Kind kind, int min, int max, Impact impact, String requires) {
     }
 
-    public record Block(String key, List<Item> items) {
+    /**
+     * groups: 2026-11-29 (the user: "하위 항목들을 적절히 묶어봐줘 (해, 달, 오로라, 별)") the subtitles inside the block, each over the
+     * items from its first one to the next group's; empty for a block without them. items is every item in order either way.
+     */
+    public record Block(String key, List<Item> items, List<Group> groups) {
+        public Block(String key, List<Item> items) {
+            this(key, items, List.of());
+        }
+
+        /** The subtitle's key whose group starts at item, or null. */
+        public String groupStartingAt(Item item) {
+            for (Group g : this.groups) if (g.first().equals(item.key())) return g.key();
+            return null;
+        }
+    }
+
+    /** A subtitle in a block (KEY_PREFIX + "group." + key) over the items from first on. */
+    public record Group(String key, String first) {
+    }
+
+    /** A block made of subtitled groups, each given as its key and items. */
+    private static Block grouped(String key, Object... keysAndItems) {
+        List<Item> items = new java.util.ArrayList<>();
+        List<Group> groups = new java.util.ArrayList<>();
+        for (int i = 0; i < keysAndItems.length; i += 2) {
+            @SuppressWarnings("unchecked")
+            List<Item> part = (List<Item>) keysAndItems[i + 1];
+            groups.add(new Group((String) keysAndItems[i], part.get(0).key()));
+            items.addAll(part);
+        }
+        return new Block(key, List.copyOf(items), List.copyOf(groups));
     }
 
     public record Page(String key, List<Block> blocks) {
@@ -158,10 +188,8 @@ public final class VisualsOptionLayout {
                             percent("weather_fog", 0, FOG_STRENGTH_MAX, Impact.NONE),
                             percent("distance_haze", 0, FOG_STRENGTH_MAX, Impact.NONE),
                             SUN_GLOW)),
-                    new Block("sky", List.of(
-                            percent("sunset_light", STRENGTH_MAX),
-                            percent("light_shafts", 0, STRENGTH_MAX, Impact.MEDIUM),
-                            MOONLIGHT,
+                    //2026-11-29: in subtitled groups (clouds, sun, moon, aurora, stars, the desert's night sky)
+                    grouped("sky", "clouds", List.of(
                             toggle("far_clouds", Impact.MEDIUM, null),
                             //2026-11-09 (session 3): the realistic clouds and their settings (greyed out with the vanilla shape)
                             new Item("cloud_style", Kind.CHOICE, 0, CloudMath.STYLE_MAX, Impact.HIGH, "far_clouds"),
@@ -172,27 +200,36 @@ public final class VisualsOptionLayout {
                             new Item("cloud_size", Kind.PERCENT, CLOUD_SIZE_MIN, CLOUD_SIZE_MAX, Impact.LOW, "cloud_style"),
                             new Item("cloud_count", Kind.PERCENT, 0, CLOUD_COUNT_MAX, Impact.NONE, "cloud_style"),
                             new Item("cloud_quality", Kind.CHOICE, 0, CloudMath.QUALITY_MAX, Impact.HIGH, "cloud_style"),
-                            //2026-11-09 (session 5): round sun and moon; auroras (the strength greyed out with them off)
+                            //2026-11-12 (session 14 follow-up): the far clouds and the shader weather at half resolution (much cheaper, a little
+                            // softer); on in the Potato, Low and Medium presets
+                            toggle("half_res_effects", Impact.NONE, null)),
+                            //2026-11-09 (session 5): round sun and moon (its shape leads the sun's group, the moon's size follows it)
+                            "sun", List.of(
                             new Item("celestial_shape", Kind.CHOICE, 0, CelestialUniforms.SHAPE_MAX, Impact.NONE, null),
                             //2026-11-11 (session 10 follow-up): the round sun's and moon's size (greyed out with the square shape: vanilla's art)
                             new Item("sun_size", Kind.PERCENT, CelestialUniforms.SIZE_MIN, CelestialUniforms.SIZE_MAX, Impact.NONE, "celestial_shape"),
+                            percent("sunset_light", STRENGTH_MAX),
+                            percent("light_shafts", 0, STRENGTH_MAX, Impact.MEDIUM)),
+                            "moon", List.of(
                             new Item("moon_size", Kind.PERCENT, CelestialUniforms.SIZE_MIN, CelestialUniforms.SIZE_MAX, Impact.NONE, "celestial_shape"),
+                            MOONLIGHT),
+                            //auroras (the strength greyed out with them off)
+                            "aurora", List.of(
                             new Item("aurora", Kind.CHOICE, 0, CelestialUniforms.AURORA_MAX, Impact.LOW, null),
-                            new Item("aurora_strength", Kind.PERCENT, 0, CelestialUniforms.AURORA_STRENGTH_MAX, Impact.NONE, "aurora"),
+                            new Item("aurora_strength", Kind.PERCENT, 0, CelestialUniforms.AURORA_STRENGTH_MAX, Impact.NONE, "aurora")),
                             //2026-11-11 (session 12): vanilla's stars: how many, how big, how bright (100 = vanilla's)
                             //2026-11-11 (session 13): their shape (vanilla's squares or round soft points)
+                            "stars", List.of(
                             new Item("star_type", Kind.CHOICE, 0, StarMath.TYPE_MAX, Impact.NONE, null),
                             new Item("star_count", Kind.PERCENT, 0, StarMath.COUNT_MAX, Impact.NONE, null),
                             new Item("star_size", Kind.PERCENT, StarMath.SIZE_MIN, StarMath.SIZE_MAX, Impact.NONE, null),
-                            new Item("star_brightness", Kind.PERCENT, 0, StarMath.BRIGHTNESS_MAX, Impact.NONE, null),
+                            new Item("star_brightness", Kind.PERCENT, 0, StarMath.BRIGHTNESS_MAX, Impact.NONE, null)),
                             //2026-11-15 (session 25): a desert's darker, deeper night sky and brighter stars; its cloudless sky
+                            "desert_sky", List.of(
                             percent("desert_night", 0, BiomeSkyMath.NIGHT_MAX, Impact.NONE),
                             //2026-11-17: the desert night's colour (greyed out with the desert night sky off)
                             new Item("desert_night_colour", Kind.CHOICE, 0, BiomeSkyMath.COLOUR_MAX, Impact.NONE, "desert_night"),
-                            percent("desert_clouds", 0, BiomeSkyMath.CLEAR_MAX, Impact.NONE),
-                            //2026-11-12 (session 14 follow-up): the far clouds and the shader weather at half resolution (much cheaper, a little
-                            // softer); on in the Potato, Low and Medium presets
-                            toggle("half_res_effects", Impact.NONE, null))),
+                            percent("desert_clouds", 0, BiomeSkyMath.CLEAR_MAX, Impact.NONE))),
                     //2026-11-13 (session 19): the Nether's heat haze, nether portals' glow, the End's galaxy sky
                     new Block("dimensions", List.of(
                             percent("nether_heat_haze", 0, DimensionUniforms.STRENGTH_MAX, Impact.LOW),

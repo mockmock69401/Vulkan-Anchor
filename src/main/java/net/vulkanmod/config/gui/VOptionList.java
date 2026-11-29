@@ -41,7 +41,7 @@ public class VOptionList extends GuiElement implements SettingsPageListener {
 
     @SuppressWarnings("unused")
     public void addButton(OptionWidget<?> widget) {
-        this.addEntry(new Entry(widget, this.itemMargin, null));
+        this.addEntry(new Entry(widget, widget.x, widget.width, this.itemMargin));
     }
 
     public void addAll(OptionBlock[] blocks) {
@@ -50,29 +50,31 @@ public class VOptionList extends GuiElement implements SettingsPageListener {
             int width = this.itemWidth;
             int height = this.itemHeight;
 
-
             String title = block.title();
             if (title != null && !title.isEmpty()) {
-                this.addEntry(new Entry(null, 8, title));
+                this.addEntry(Entry.text(Kind.TITLE, title, 10, 0xFFFFFFFF));
             }
 
             var options = block.options();
-            for (Option<?> option : options) {
-                int margin = this.itemMargin;
-                OptionWidget<?> widget = option.getWidget();
+            String[] subtitles = block.subtitles();
+            for (int i = 0; i < options.length; i++) {
+                if (subtitles != null && i < subtitles.length && subtitles[i] != null) {
+                    this.addEntry(Entry.text(Kind.SUBTITLE, subtitles[i], i == 0 ? 2 : 8, SUBTITLE_COLOUR));
+                }
+                OptionWidget<?> widget = options[i].getWidget();
                 widget.setDimensions(x0, 0, width, height);
-                this.addEntry(new Entry(widget, margin, null));
+                this.addEntry(new Entry(widget, x0, width, this.itemMargin));
             }
 
             String note = block.note();
             if (note != null && !note.isEmpty()) {
                 var font = Minecraft.getInstance().font;
                 for (var line : font.getSplitter().splitLines(note, width - 16, net.minecraft.network.chat.Style.EMPTY)) {
-                    this.addEntry(new Entry(null, 2, line.getString(), NOTE_COLOUR));
+                    this.addEntry(Entry.text(Kind.NOTE, line.getString(), 2, NOTE_COLOUR));
                 }
             }
 
-            this.addEntry(new Entry(null, 12, null));
+            this.addEntry(Entry.text(Kind.SPACER, null, 10, 0));
         }
     }
 
@@ -273,7 +275,11 @@ public class VOptionList extends GuiElement implements SettingsPageListener {
 
             if (rowTop + entry.getTotalHeight() >= this.y && rowTop <= (this.y + this.height)) {
                 boolean updateState = this.focused == null;
-                entry.render(rowTop, mouseX, mouseY, updateState, this.x);
+                entry.render(rowTop, mouseX, mouseY, updateState, this.x, this.itemWidth);
+            } else if (entry.widget != null) {
+                //2026-11-29: an option scrolled out of view still moves with the list, so the mouse (a hover, a click) cannot
+                // find it where it was last drawn
+                entry.widget.y = rowTop;
             }
 
             rowTop += entry.getTotalHeight();
@@ -290,41 +296,72 @@ public class VOptionList extends GuiElement implements SettingsPageListener {
 
     /** A block's note under its options: a warning colour. */
     private static final int NOTE_COLOUR = 0xFFFFC870;
+    /** 2026-11-29: a subtitle's text (grey, under the white titles), and the hairline under a block's title. */
+    private static final int SUBTITLE_COLOUR = 0xFFAAAAAA;
+    private static final int TITLE_RULE = 0x55FFFFFF;
+
+    /** What a row of the list is: an option, a block's title, a subtitle in a block, a line of a block's note, or a gap. */
+    enum Kind {WIDGET, TITLE, SUBTITLE, NOTE, SPACER}
 
     protected static class Entry implements GuiEventListener {
+        final Kind kind;
         final VAbstractWidget widget;
+        /** An option's x and width in the list (an option under a subtitle is indented). */
+        final int widgetX, widgetWidth;
+        /** The space above a text row, or below an option. */
         final int margin;
-        final String headerTitle;
+        final String text;
         final int textColour;
 
-        private Entry(OptionWidget<?> widget, int margin, String headerTitle) {
-            this(widget, margin, headerTitle, 0xFFFFFFFF);
+        private Entry(OptionWidget<?> widget, int widgetX, int widgetWidth, int margin) {
+            this(Kind.WIDGET, widget, widgetX, widgetWidth, margin, null, 0);
         }
 
-        private Entry(OptionWidget<?> widget, int margin, String headerTitle, int textColour) {
+        private Entry(Kind kind, VAbstractWidget widget, int widgetX, int widgetWidth, int margin, String text, int textColour) {
+            this.kind = kind;
             this.widget = widget;
+            this.widgetX = widgetX;
+            this.widgetWidth = widgetWidth;
             this.margin = margin;
-            this.headerTitle = headerTitle;
+            this.text = text;
             this.textColour = textColour;
         }
 
-        public void render(int y, int mouseX, int mouseY, boolean updateState, int listX) {
+        static Entry text(Kind kind, String text, int margin, int colour) {
+            return new Entry(kind, null, 0, 0, margin, text, colour);
+        }
 
-            if (headerTitle != null && !headerTitle.isEmpty()) {
-                int headerY = y + 4;
-                GuiRenderer.drawString(
-                        Minecraft.getInstance().font,
-                        Component.literal(headerTitle),
-                        listX + 8,
-                        headerY,
-                        this.textColour
-                );
-                return;
+        public void render(int y, int mouseX, int mouseY, boolean updateState, int listX, int listWidth) {
+            var font = Minecraft.getInstance().font;
+            switch (this.kind) {
+                case TITLE -> {
+                    //a block's title: bold, a hairline across the list under it
+                    int textY = y + this.margin;
+                    GuiRenderer.drawString(font, Component.literal(this.text).withStyle(net.minecraft.ChatFormatting.BOLD), listX + 2, textY, this.textColour);
+                    int ruleY = textY + font.lineHeight + 2;
+                    GuiRenderer.fill(listX + 2, ruleY, listX + listWidth, ruleY + 1, TITLE_RULE);
+                    return;
+                }
+                case SUBTITLE -> {
+                    //a subtitle: its name in grey, aligned with the options' names
+                    GuiRenderer.drawString(font, Component.literal(this.text), listX + 8, y + this.margin, this.textColour);
+                    return;
+                }
+                case NOTE -> {
+                    GuiRenderer.drawString(font, Component.literal(this.text), listX + 8, y + this.margin, this.textColour);
+                    return;
+                }
+                case SPACER -> {
+                    return;
+                }
+                default -> {
+                }
             }
 
-            if (widget == null)
-                return;
-
+            //an option: back in its own place if another list (the search results) moved it
+            if (widget.x != this.widgetX || widget.width != this.widgetWidth) {
+                ((OptionWidget<?>) widget).setDimensions(this.widgetX, y, this.widgetWidth, widget.height);
+            }
             widget.y = y;
 
             if (updateState)
@@ -334,13 +371,14 @@ public class VOptionList extends GuiElement implements SettingsPageListener {
         }
 
         public int getTotalHeight() {
-            if (headerTitle != null && !headerTitle.isEmpty()) {
-                return Minecraft.getInstance().font.lineHeight + margin;
-            }
-            if (widget != null)
-                return widget.height + margin;
-            else
-                return margin;
+            var font = Minecraft.getInstance().font;
+            return switch (this.kind) {
+                case TITLE -> this.margin + font.lineHeight + 8;
+                case SUBTITLE -> this.margin + font.lineHeight + 4;
+                case NOTE -> this.margin + font.lineHeight;
+                case SPACER -> this.margin;
+                case WIDGET -> widget.height + this.margin;
+            };
         }
 
         @Override
