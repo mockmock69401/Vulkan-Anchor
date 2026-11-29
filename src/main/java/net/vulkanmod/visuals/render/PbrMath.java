@@ -385,4 +385,21 @@ public final class PbrMath {
         float l = (float) Math.sqrt(dot(a, a));
         return new float[]{a[0] / l, a[1] / l, a[2] / l};
     }
+
+    /** A block atlas sprite's LabPBR map file: textures/PATH_n.png (normal) or textures/PATH_s.png (specular) in its namespace. */
+    public static net.minecraft.resources.ResourceLocation mapFile(net.minecraft.resources.ResourceLocation sprite, String suffix) {
+        return new net.minecraft.resources.ResourceLocation(sprite.getNamespace(), "textures/" + sprite.getPath() + suffix + ".png");
+    }
+
+    /**
+     * 2026-11-29 (the user: "PBR 옵션은 PBR 리소스팩을 적용한 경우에만 활성화"): whether any of the sprites has a normal or specular
+     * map that exists (exists: a lookup in the loaded resource packs); stops at the first.
+     */
+    public static boolean anyMap(Iterable<net.minecraft.resources.ResourceLocation> sprites,
+                                 java.util.function.Predicate<net.minecraft.resources.ResourceLocation> exists) {
+        for (net.minecraft.resources.ResourceLocation s : sprites) {
+            if (exists.test(mapFile(s, "_n")) || exists.test(mapFile(s, "_s"))) return true;
+        }
+        return false;
+    }
 }

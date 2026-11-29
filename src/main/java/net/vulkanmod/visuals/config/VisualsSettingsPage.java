@@ -4,6 +4,7 @@ import net.vulkanmod.visuals.config.VisualsOptionLayout.Item;
 import net.vulkanmod.visuals.dh.DhPresence;
 import net.vulkanmod.visuals.fsr.FsrSettings;
 import net.vulkanmod.visuals.fsr.FsrSupport;
+import net.vulkanmod.visuals.render.PbrAtlas;
 import net.vulkanmod.visuals.render.PostProcessSettings;
 import net.vulkanmod.visuals.render.ShaderColours;
 import net.vulkanmod.visuals.render.ShadingSettings;
@@ -64,6 +65,9 @@ public final class VisualsSettingsPage {
     /** Built each time the screen opens, from the current settings. */
     static List<OptionPage> pages() {
         DhPresence.State dh = DhPresence.current();
+        //2026-11-29 (the user: "PBR 옵션은 PBR 리소스팩을 적용한 경우에만 활성화"): the materials block is greyed out without a pack
+        // that has LabPBR maps, with a note saying so
+        boolean pbrPack = PbrAtlas.packHasMaps();
         Map<String, Option<?>> byKey = new HashMap<>();
         //Session 8 follow-up: every widget of a key (a palette's look settings have two: their own page's and the colours page's)
         Map<String, List<Option<?>>> allByKey = new HashMap<>();
@@ -102,7 +106,8 @@ public final class VisualsSettingsPage {
                     subtitles.add(at, null);
                 }
                 Option<?>[] options = list.toArray(Option<?>[]::new);
-                String noteKey = KEY_PREFIX + "block." + block.key() + ".note";
+                boolean noPbrPack = block.key().equals(VisualsOptionLayout.MATERIALS_BLOCK) && !pbrPack;
+                String noteKey = KEY_PREFIX + "block." + block.key() + (noPbrPack ? ".note_no_pack" : ".note");
                 String note = net.minecraft.locale.Language.getInstance().has(noteKey) ? Component.translatable(noteKey).getString() : null;
                 String[] subtitleArray = block.groups().isEmpty() ? null : subtitles.toArray(String[]::new);
                 blocks.add(new OptionBlock(Component.translatable(KEY_PREFIX + "block." + block.key()).getString(), options, note, subtitleArray));
@@ -118,6 +123,7 @@ public final class VisualsSettingsPage {
                     if (item.key().equals(VisualsOptionLayout.ENABLED)) continue;
                     Option<?> requires = item.requires() == null ? null : byKey.get(item.requires());
                     boolean master = VisualsOptionLayout.followsMasterSwitch(item);
+                    boolean needsPbrPack = block.key().equals(VisualsOptionLayout.MATERIALS_BLOCK);
                     //Session 8 follow-up: each widget of the key (a palette look setting has two)
                     for (Option<?> option : allByKey.get(item.key())) {
                         if (item.key().equals(VisualsOptionLayout.FSR_FRAME_GENERATION)) {
@@ -127,7 +133,7 @@ public final class VisualsSettingsPage {
                             option.setActivationFn(() -> fsr == FsrSupport.Reason.OK);
                             continue;
                         }
-                        option.setActivationFn(() -> (!master || on(enabled)) && (requires == null || on(requires)));
+                        option.setActivationFn(() -> (!master || on(enabled)) && (requires == null || on(requires)) && (!needsPbrPack || pbrPack));
                     }
                 }
             }

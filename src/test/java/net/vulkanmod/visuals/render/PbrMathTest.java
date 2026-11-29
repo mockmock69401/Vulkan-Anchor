@@ -347,4 +347,22 @@ class PbrMathTest {
         assertEquals(VisualsConfig.currentRevision(), read.revision);
         assertTrue(VisualsConfig.currentRevision() >= 8, "8 brought the PBR settings (9: the session 8 follow-up's colours)");
     }
+
+    //2026-11-29: the settings screen greys out PBR unless a loaded pack has a LabPBR map for a block atlas sprite
+    @Test
+    void mapFileIsTheSpritesTextureWithItsSuffix() {
+        ResourceLocation stone = new ResourceLocation("minecraft", "block/stone");
+        org.junit.jupiter.api.Assertions.assertEquals(new ResourceLocation("minecraft", "textures/block/stone_n.png"), PbrMath.mapFile(stone, "_n"));
+        org.junit.jupiter.api.Assertions.assertEquals(new ResourceLocation("minecraft", "textures/block/stone_s.png"), PbrMath.mapFile(stone, "_s"));
+    }
+
+    @Test
+    void anyMapFindsANormalOrASpecularMapAndNothingWithout() {
+        List<ResourceLocation> sprites = List.of(new ResourceLocation("minecraft", "block/stone"), new ResourceLocation("create", "block/gear"));
+        org.junit.jupiter.api.Assertions.assertFalse(PbrMath.anyMap(sprites, f -> false), "no pack: off");
+        org.junit.jupiter.api.Assertions.assertFalse(PbrMath.anyMap(List.of(), f -> true), "no sprites yet: off");
+        org.junit.jupiter.api.Assertions.assertTrue(PbrMath.anyMap(sprites, f -> f.getPath().equals("textures/block/gear_s.png")), "a specular map alone");
+        org.junit.jupiter.api.Assertions.assertTrue(PbrMath.anyMap(sprites, f -> f.getPath().equals("textures/block/stone_n.png")), "a normal map alone");
+        org.junit.jupiter.api.Assertions.assertFalse(PbrMath.anyMap(sprites, f -> f.getPath().equals("textures/block/stone.png")), "the colour texture is no map");
+    }
 }
