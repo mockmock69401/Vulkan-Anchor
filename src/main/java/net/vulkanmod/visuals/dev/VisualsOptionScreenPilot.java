@@ -80,8 +80,11 @@ final class VisualsOptionScreenPilot {
                 pages(screen(mc)).get(f.getInt(screen(mc))).getOptionList().setScrollAmount(Double.parseDouble(a[1]));
             }
             case "press" -> {
-                if (!(find(screen(mc), a[1]) instanceof ButtonOption b)) throw new IllegalArgumentException("not a button: " + a[1]);
-                b.press();
+                //2026-11-29: or a button inside a row (the reset in the preset's row)
+                var inline = inlineButton(screen(mc), a[1]);
+                if (inline != null) inline.pressInline();
+                else if (find(screen(mc), a[1]) instanceof ButtonOption b) b.press();
+                else throw new IllegalArgumentException("not a button: " + a[1]);
                 VisualsLog.info("Visuals pilot: VulkanMod button " + a[1] + " pressed");
             }
             //2026-11-29: show an option's tooltip popover as the mouse over it would (vm hover off: the real mouse again)
@@ -152,6 +155,18 @@ final class VisualsOptionScreenPilot {
     }
 
     /** key@N: the Nth widget of the key, from 1 (session 8 follow-up: a palette's look settings are on their page and on the colours page). */
+    /** The widget holding the inline button key (OptionWidget.setInlineButton), or null. */
+    private static net.vulkanmod.config.gui.widget.OptionWidget<?> inlineButton(VOptionScreen screen, String key) throws ReflectiveOperationException {
+        for (OptionPage page : pages(screen)) {
+            for (OptionBlock block : page.optionBlocks) {
+                for (Option<?> o : block.options()) {
+                    if (key.equals(o.getWidget().inlineKey())) return o.getWidget();
+                }
+            }
+        }
+        return null;
+    }
+
     private static Option<?> find(VOptionScreen screen, String key) throws ReflectiveOperationException {
         int at = key.indexOf('@');
         int skip = at < 0 ? 0 : Integer.parseInt(key.substring(at + 1)) - 1;

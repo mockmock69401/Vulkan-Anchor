@@ -95,11 +95,8 @@ public final class VisualsSettingsPage {
                     String group = block.groupStartingAt(item);
                     subtitles.add(group == null ? null : Component.translatable(KEY_PREFIX + "group." + group).getString());
                 }
-                //2026-11-10 (session 4): the first page's general block is the preset, then the reset
-                if (block.key().equals(VisualsOptionLayout.GENERAL)) {
-                    list.add(reset);
-                    subtitles.add(null);
-                }
+                //2026-11-10 (session 4): the first page's general block is the preset; 2026-11-29 (the user): its reset is a button in the
+                // preset's row, just left of its arrows (below), not a row of its own
                 if (block.key().equals(VisualsOptionLayout.COLOURS_FIRST)) {
                     int at = Math.min(1, list.size());
                     list.add(at, resetColours);
@@ -163,6 +160,10 @@ public final class VisualsSettingsPage {
             items.forEach(VisualsSettingsPage::showDefault);
             refresh.run();
         });
+        Option<?> presetOption = byKey.get(VisualsOptionLayout.PRESET);
+        if (presetOption != null) {
+            presetOption.getWidget().setInlineButton(VisualsOptionLayout.RESET, Component.translatable(KEY_PREFIX + VisualsOptionLayout.RESET), reset::press);
+        }
         //Session 8 follow-up: and the palette's look settings (the colours page shows them too), so it is the Default palette again
         resetColours.setOnPress(() -> {
             items.forEach((o, item) -> {

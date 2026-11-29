@@ -8,7 +8,7 @@
 
   "vulkanmod.options.buttons.apply": "Apply",
   "vulkanmod.options.buttons.undo": "Undo",
-  "vulkanmod.options.buttons.kofi": "Support me",
+  "vulkanmod.options.buttons.github": "GitHub",
   "vulkanmod.options.buttons.update_available": "Update available!",
 
   "vulkanmod.options.searchFieldPlaceholder": "Search Graphics Settings",
@@ -297,7 +297,7 @@
   "vulkanmod.visuals.fsr_frame_generation.unavailable.features": "The GPU lacks shader features FSR needs (storage image reads and writes without a format).",
   "vulkanmod.visuals.fsr_frame_generation.unavailable.failed": "FSR stopped after an error this session; see the log.",
   "vulkanmod.visuals.preset": "Preset",
-  "vulkanmod.visuals.preset.tooltip": "Sets the settings that cost GPU time at once: anti-aliasing, TAA, light shafts, clouds, auroras, shader weather, ambient occlusion, per-pixel light, sun shadows, water reflections; from High up also a round sun and moon. Other settings that only change the look keep their values. Changing any of those settings shows Custom",
+  "vulkanmod.visuals.preset.tooltip": "Sets the settings that cost GPU time at once: anti-aliasing, TAA, light shafts, clouds, auroras, shader weather, ambient occlusion, per-pixel light, sun shadows, water reflections; from High up also a round sun and moon. Potato and Low also turn off this mod's own extras (wakes, footprints, storms, auroras, glossy blocks, the desert and dimension skies, twinkling stars, meteors), keeping only what common shader packs show at their low profiles. Other settings that only change the look keep their values. Changing any of those settings shows Custom",
   "vulkanmod.visuals.preset.0": "Potato",
   "vulkanmod.visuals.preset.1": "Low",
   "vulkanmod.visuals.preset.2": "Medium",

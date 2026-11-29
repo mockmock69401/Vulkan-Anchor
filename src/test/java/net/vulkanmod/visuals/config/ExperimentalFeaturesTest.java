@@ -49,8 +49,11 @@ class ExperimentalFeaturesTest {
             assertTrue(ExperimentalFeatures.BLOCKS.contains(e.block()), e.item().key());
             assertEquals(1, ExperimentalFeatures.ENTRIES.stream().filter(o -> o.item().key().equals(e.item().key())).count());
         }
-        //not in the performance presets: the levels leave them alone
-        for (ExperimentalFeatures.Entry e : ExperimentalFeatures.ENTRIES) assertTrue(!VisualsPresets.VALUES.containsKey(e.item().key()), e.item().key());
+        //not in the performance presets (the levels leave them alone), but for the four extras Potato and Low turn off (2026-11-29)
+        java.util.Set<String> preset = java.util.Set.of("water_wakes", "lens_water", "star_twinkle", "meteors");
+        for (ExperimentalFeatures.Entry e : ExperimentalFeatures.ENTRIES) {
+            assertEquals(preset.contains(e.item().key()), VisualsPresets.VALUES.containsKey(e.item().key()), e.item().key());
+        }
     }
 
     @Test
