@@ -37,9 +37,15 @@ public class VOptionScreen extends Screen {
     private int currentListIdx = 0;
     private boolean isSearchActive = false;
 
-    private int tooltipX;
-    private int tooltipY;
-    private int tooltipWidth;
+    //2026-11-29 (the user: "sodium쪽 세팅 UI처럼 페이지 가로를 가운데로"): the page buttons, the list and its scrollbar form one column
+    // centred on the screen; contentLeft and contentRight are its edges, listLeft and listWidth the option list's
+    private int contentLeft;
+    private int contentRight;
+    private int listLeft;
+    private int listWidth;
+
+    /** Set only by VisualsOptionScreenPilot (vm hover): the widget the screen renders as hovered, to shoot its tooltip. */
+    private VAbstractWidget pilotHover;
 
     private VButtonWidget applyButton;
     private VButtonWidget undoButton;
@@ -78,32 +84,24 @@ public class VOptionScreen extends Screen {
         this.undoButton.visible = false;
     }
 
+    private static final int LIST_TOP = 32, LIST_BOTTOM = 40, ITEM_HEIGHT = 20, LIST_MAX_WIDTH = 420;
+    /** The gap between the page buttons and the list, and the scrollbar's room right of the list. */
+    private static final int PAGE_GAP = 6, SCROLLBAR_ROOM = 4;
+
+    private void computeColumn() {
+        int fixed = VGuiConstants.PAGE_BUTTON_WIDTH + PAGE_GAP + SCROLLBAR_ROOM;
+        this.listWidth = Math.max(120, Math.min(this.width - 2 * MARGIN - fixed, LIST_MAX_WIDTH));
+        int contentWidth = fixed + this.listWidth;
+        this.contentLeft = Math.max(MARGIN, (this.width - contentWidth) / 2);
+        this.contentRight = this.contentLeft + contentWidth;
+        this.listLeft = this.contentLeft + VGuiConstants.PAGE_BUTTON_WIDTH + PAGE_GAP;
+    }
+
     private void buildLayout() {
-        int top = 32;
-        int bottom = 60;
-        int itemHeight = 20;
-
-        int leftMargin = MARGIN + VGuiConstants.PAGE_BUTTON_WIDTH + 6;
-        int listWidth = Math.min(this.width - leftMargin - MARGIN, 420);
-        int listHeight = this.height - top - bottom;
-
-        this.buildLists(leftMargin, top, listWidth, listHeight, itemHeight);
+        this.computeColumn();
+        this.buildLists(this.listLeft, LIST_TOP, this.listWidth, this.height - LIST_TOP - LIST_BOTTOM, ITEM_HEIGHT);
 
         this.searchField = createSearchField();
-
-        int x = leftMargin + listWidth + 6;
-        int tooltipWidth = Math.min(this.width - x - 10, 420);
-        int y = top + itemHeight + 6;
-
-        if (tooltipWidth < 200) {
-            x = leftMargin + 3;
-            tooltipWidth = listWidth;
-            y = this.height - bottom + 10;
-        }
-
-        this.tooltipX = x;
-        this.tooltipY = y;
-        this.tooltipWidth = tooltipWidth;
 
         this.buildPage();
     }
@@ -119,22 +117,19 @@ public class VOptionScreen extends Screen {
     }
 
     private VTextInputWidget createSearchField() {
-        int rightMargin = 10;
         int padding = 10;
         int kofiWidth = Minecraft.getInstance().font.width(Component.translatable("vulkanmod.options.buttons.kofi")) + padding;
-        int topBarRight = this.width - kofiWidth - rightMargin;
+        int topBarRight = this.contentRight - kofiWidth - VGuiConstants.WIDGET_MARGIN;
 
         if (UpdateChecker.isUpdateAvailable()) {
             int updateWidth = minecraft.font.width(Component.translatable("vulkanmod.options.buttons.update_available")) + padding;
             topBarRight -= updateWidth + VGuiConstants.WIDGET_MARGIN;
         }
 
-
-        int leftMargin = VGuiConstants.PAGE_BUTTON_WIDTH + MARGIN + 6;
-        int width = Math.min(topBarRight - leftMargin - 4, 413);
+        int width = Math.max(40, topBarRight - this.listLeft);
 
         return new VTextInputWidget(
-                leftMargin, 4,
+                this.listLeft, 4,
                 width, VGuiConstants.WIDGET_HEIGHT,
                 Component.translatable("vulkanmod.options.searchFieldPlaceholder"),
                 widget -> performSearch(widget.getInput())
@@ -201,14 +196,7 @@ public class VOptionScreen extends Screen {
                 searchResults.toArray(new OptionBlock[0])
         );
 
-        int top = 32;
-        int bottom = 60;
-        int itemHeight = 20;
-        int leftMargin = MARGIN + VGuiConstants.PAGE_BUTTON_WIDTH + 6;
-        int listWidth = Math.min(this.width - leftMargin - MARGIN, 420);
-        int listHeight = this.height - top - bottom;
-
-        searchResultsPage.createList(leftMargin, top, listWidth, listHeight, itemHeight);
+        searchResultsPage.createList(this.listLeft, LIST_TOP, this.listWidth, this.height - LIST_TOP - LIST_BOTTOM, ITEM_HEIGHT);
 
         isSearchActive = true;
         buildPage();
@@ -225,7 +213,7 @@ public class VOptionScreen extends Screen {
 
         this.clearWidgets();
 
-        int x = MARGIN;
+        int x = this.contentLeft;
         int y = 4;
 
         int width = VGuiConstants.PAGE_BUTTON_WIDTH;
@@ -273,11 +261,10 @@ public class VOptionScreen extends Screen {
 
     @SuppressWarnings("DuplicatedCode")
     private void addButtonsWithSearchBar() {
-        int rightMargin = 10;
         int padding = 10;
         int buttonWidth = Minecraft.getInstance().font.width(CommonComponents.GUI_DONE) + 2 * padding;
-        int x0 = (this.width - buttonWidth - rightMargin);
-        int y0 = this.height - VGuiConstants.WIDGET_HEIGHT - 7;
+        int x0 = this.contentRight - buttonWidth;
+        int y0 = this.height - VGuiConstants.WIDGET_HEIGHT - 10;
 
         VButtonWidget doneButton = new VButtonWidget(x0, y0, buttonWidth, VGuiConstants.WIDGET_HEIGHT,
                 CommonComponents.GUI_DONE, button -> Minecraft.getInstance().setScreen(this.parent));
@@ -294,7 +281,7 @@ public class VOptionScreen extends Screen {
 
         int kofiWidth = Minecraft.getInstance().font.width(Component.translatable("vulkanmod.options.buttons.kofi")) + padding;
 
-        int kofiX = this.width - kofiWidth - rightMargin;
+        int kofiX = this.contentRight - kofiWidth;
         VButtonWidget supportButton = new VButtonWidget(kofiX, 4, kofiWidth, VGuiConstants.WIDGET_HEIGHT,
                 Component.translatable("vulkanmod.options.buttons.kofi"),
                 button -> Util.getPlatform().openUri("https://ko-fi.com/rindw"));
@@ -414,6 +401,11 @@ public class VOptionScreen extends Screen {
 
     @Override
     public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float delta) {
+        if (this.pilotHover != null) {
+            //over the option's name, left of its control (where the last frame drew it)
+            mouseX = this.pilotHover.x + this.pilotHover.width / 4;
+            mouseY = this.pilotHover.y + this.pilotHover.height / 2;
+        }
         GuiRenderer.guiGraphics = guiGraphics;
         this.renderBackground(guiGraphics);
 
@@ -466,50 +458,88 @@ public class VOptionScreen extends Screen {
         }
 
         if (hoveredWidget != null) {
-            this.renderTooltip(hoveredWidget, this.tooltipX, this.tooltipY);
+            //as the picker: the list's batched text first, so the popover covers it
+            guiGraphics.flush();
+            guiGraphics.pose().pushPose();
+            guiGraphics.pose().translate(0, 0, 400);
+            this.renderPopover(hoveredWidget);
+            guiGraphics.pose().popPose();
         }
     }
 
-    private void renderTooltip(VAbstractWidget widget, int x, int y) {
-        var list = this.getWidgetTooltip(widget);
+    private static final int POPOVER_PADDING = 5, POPOVER_GAP = 6, POPOVER_MAX_WIDTH = 220, POPOVER_MIN_WIDTH = 140, LINE_HEIGHT = 10;
 
-        if (list.isEmpty()) {
+    /**
+     * 2026-11-29 (the user: "툴팁은 호버할 때 팝오버로"): the hovered option's tooltip in a box beside it, at its height: right of the
+     * list when there is room, else left of it (over the page buttons), else under the option (or over it at the screen's bottom).
+     */
+    private void renderPopover(VAbstractWidget widget) {
+        int listRight = this.listLeft + this.listWidth + SCROLLBAR_ROOM;
+        int rightRoom = this.width - MARGIN - (listRight + POPOVER_GAP);
+        int leftRoom = this.listLeft - POPOVER_GAP - MARGIN;
+
+        int boxWidth;
+        int x;
+        boolean beside = true;
+        if (rightRoom >= POPOVER_MIN_WIDTH) {
+            boxWidth = Math.min(POPOVER_MAX_WIDTH, rightRoom);
+            x = listRight + POPOVER_GAP;
+        } else if (leftRoom >= POPOVER_MIN_WIDTH) {
+            boxWidth = Math.min(POPOVER_MAX_WIDTH, leftRoom);
+            x = this.listLeft - POPOVER_GAP - boxWidth;
+        } else {
+            boxWidth = Math.min(widget.width, this.width - 2 * MARGIN);
+            x = widget.x;
+            beside = false;
+        }
+
+        var lines = this.getWidgetTooltip(widget, boxWidth - 2 * POPOVER_PADDING);
+        if (lines.isEmpty()) {
             return;
         }
+        int textWidth = GuiRenderer.getMaxTextWidth(this.font, lines);
+        boxWidth = Math.min(boxWidth, textWidth + 2 * POPOVER_PADDING);
+        if (beside && x < this.listLeft) x = this.listLeft - POPOVER_GAP - boxWidth;
+        int boxHeight = lines.size() * LINE_HEIGHT + 2 * POPOVER_PADDING - 2;
 
-        int lines = list.size();
+        int y;
+        if (beside) {
+            y = widget.y + (widget.height - boxHeight) / 2;
+        } else {
+            y = widget.y + widget.height + 2;
+            if (y + boxHeight > this.height - 4) y = widget.y - boxHeight - 2;
+        }
+        y = Math.max(4, Math.min(y, this.height - boxHeight - 4));
 
-        int padding = 3;
-        int width = GuiRenderer.getMaxTextWidth(this.font, list);
-        int height = lines * 10;
-        float intensity = 0.05f;
-        int color = ColorUtil.ARGB.pack(intensity, intensity, intensity, 0.6f);
-        GuiRenderer.fill(x - padding, y - padding, x + width + padding, y + height + padding, color);
+        GuiRenderer.fill(x, y, x + boxWidth, y + boxHeight, ColorUtil.ARGB.pack(0.04f, 0.04f, 0.05f, 0.92f));
+        GuiRenderer.renderBorder(x, y, x + boxWidth, y + boxHeight, 1, VGuiConstants.COLOR_RED);
 
-        color = VGuiConstants.COLOR_RED;
-        GuiRenderer.renderBorder(x - padding, y - padding, x + width + padding, y + height + padding, 1, color);
-
-        int yOffset = 0;
-        for (var text : list) {
-            GuiRenderer.drawString(this.font, text, x, y + yOffset, 0xffffffff);
-            yOffset += 10;
+        int textY = y + POPOVER_PADDING;
+        for (var text : lines) {
+            GuiRenderer.drawString(this.font, text, x + POPOVER_PADDING, textY, 0xffffffff);
+            textY += LINE_HEIGHT;
         }
     }
 
-    private List<FormattedCharSequence> getWidgetTooltip(VAbstractWidget widget) {
+    private List<FormattedCharSequence> getWidgetTooltip(VAbstractWidget widget, int wrapWidth) {
         var tooltip = widget.getTooltip();
         var impact = widget.getImpact();
 
         List<FormattedCharSequence> textList = new ArrayList<>();
         if (tooltip != null) {
-            textList.addAll(this.font.split(tooltip, this.tooltipWidth));
+            textList.addAll(this.font.split(tooltip, wrapWidth));
         }
 
         if (impact != null) {
-            textList.addAll(this.font.split(Component.translatable("vulkanmod.options.performanceImpact", impact.component()), this.tooltipWidth));
+            textList.addAll(this.font.split(Component.translatable("vulkanmod.options.performanceImpact", impact.component()), wrapWidth));
         }
 
         return textList;
+    }
+
+    /** VisualsOptionScreenPilot (vm hover): render as if the mouse were over widget; null gives the mouse back. */
+    public void setPilotHover(VAbstractWidget widget) {
+        this.pilotHover = widget;
     }
 
     private void updateState() {
