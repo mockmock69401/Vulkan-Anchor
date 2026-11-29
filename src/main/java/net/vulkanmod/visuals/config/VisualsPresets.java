@@ -42,11 +42,11 @@ public final class VisualsPresets {
         v.put("far_clouds", new int[]{0, 1, 1, 1, 1});
         v.put("cloud_style", new int[]{0, 0, 0, 0, 1});
         v.put("cloud_quality", new int[]{1, 1, 1, 1, 2});
-        v.put("aurora", new int[]{0, 1, 1, 2, 2});
+        v.put("aurora", new int[]{0, 0, 1, 2, 2});
         //2026-11-23 (the user: "높음 이상인 경우 오로라 밤과 엔드로, 해와 달은 둥글게"): the round sun and moon from High up (a look with no
         // measurable cost; below High vanilla's squares)
         v.put("celestial_shape", new int[]{0, 0, 0, 1, 1});
-        v.put("shader_weather", new int[]{0, 1, 1, 1, 1});
+        v.put("shader_weather", new int[]{0, 0, 1, 1, 1});
         //session 14 follow-up: the far clouds and the shader weather at half resolution (on an AMD iGPU at 1280x720: rain 10.5 -> 2.9 ms,
         // realistic clouds 17.3 -> 7.9; RTX 5070 at 1440: about 0.6 ms each)
         v.put("half_res_effects", new int[]{1, 1, 1, 0, 0});
@@ -71,9 +71,28 @@ public final class VisualsPresets {
         // AMD iGPU +6.8 ms in full rain at 100, +2.7 ms at 50; at 2560x1440 on the RTX +0.85 ms)
         v.put("wet_ground", new int[]{0, 0, 50, 100, 100});
         //session 25: sandstorms and blizzards (in a thunderstorm only: the sand grains' walk and the veils in the weather pass)
-        v.put("storm_weather", new int[]{0, 100, 100, 100, 100});
+        v.put("storm_weather", new int[]{0, 0, 100, 100, 100});
         //session 25: footprints (four map reads on near top faces in the composite, a few texels uploaded per step)
-        v.put("footprints", new int[]{0, 100, 100, 100, 100});
+        v.put("footprints", new int[]{0, 0, 100, 100, 100});
+        //2026-11-29 (the user: "Potato, low는 엔티티 움직임에 따른 물결도 끄고 최소한의 비주얼만 남겨야 해. 두 프리셋에서는 complementary
+        // reimagined와 비교하여 없는 효과가 더 쓰이면 안돼"): below Medium the presets keep only the kinds of effect a common shader pack
+        // has at its low profiles (shading, shadows, water, fog, bloom, clouds, stars) and turn off this fork's own extras. Above, as
+        // VisualsConfig's defaults. Aurora, shader weather, sandstorms and blizzards and footprints go off at Low too (above). The
+        // palettes' look settings (caustics...) stay out: a palette sets them.
+        //the glossy blocks' highlights and reflections (block_reflections 2: both)
+        v.put("block_reflections", new int[]{0, 0, 2, 2, 2});
+        //the deserts' darker starry night and their cloudless sky
+        v.put("desert_night", new int[]{0, 0, 100, 100, 100});
+        v.put("desert_clouds", new int[]{0, 0, 100, 100, 100});
+        //the Nether's heat haze, nether portals' glow, the End's galaxy
+        v.put("nether_heat_haze", new int[]{0, 0, 100, 100, 100});
+        v.put("portal_glow", new int[]{0, 0, 100, 100, 100});
+        v.put("end_galaxy", new int[]{0, 0, 100, 100, 100});
+        //the experimental page's: wakes behind what moves through water, water on the lens, twinkling stars, meteors
+        v.put("water_wakes", new int[]{0, 0, 1, 1, 1});
+        v.put("lens_water", new int[]{0, 0, 1, 1, 1});
+        v.put("star_twinkle", new int[]{0, 0, 1, 1, 1});
+        v.put("meteors", new int[]{0, 0, 1, 1, 1});
         VALUES = Collections.unmodifiableMap(v);
     }
 

@@ -2,7 +2,6 @@ package net.vulkanmod.config.gui;
 
 import com.google.common.collect.Lists;
 import com.mojang.blaze3d.systems.RenderSystem;
-import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -12,13 +11,11 @@ import net.minecraft.client.gui.screens.options.VideoSettingsScreen;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
-import net.vulkanmod.config.UpdateChecker;
 import net.vulkanmod.Initializer;
 import net.vulkanmod.config.RenderScale;
 import net.vulkanmod.config.gui.page.OptionPageContent;
 import net.vulkanmod.config.gui.page.SettingsPageContent;
 import net.vulkanmod.config.gui.render.GuiRenderer;
-import net.vulkanmod.config.gui.util.SearchHelper;
 import net.vulkanmod.config.gui.util.VGuiConstants;
 import net.vulkanmod.config.gui.widget.*;
 import net.vulkanmod.config.option.*;
@@ -39,11 +36,9 @@ public class VOptionScreen extends Screen {
     private final List<SettingsPageContent> pageContents;
     private List<OptionDraft> pendingDraftsToRestore = List.of();
     private boolean applyingSettings;
-    private OptionPage searchResultsPage;
 
     private int currentListIdx = 0;
     private String selectedPageId;
-    private boolean isSearchActive = false;
 
     //2026-11-29 (the user: "sodium쪽 세팅 UI처럼 페이지 가로를 가운데로"): the page buttons, the list and its scrollbar form one column
     // centred on the screen; contentLeft and contentRight are its edges, listLeft and listWidth the option list's
@@ -57,8 +52,6 @@ public class VOptionScreen extends Screen {
 
     private VButtonWidget applyButton;
     private VButtonWidget undoButton;
-
-    private VTextInputWidget searchField;
 
     private final List<VAbstractWidget> iconWidgets = Lists.newArrayList();
     private final List<VButtonWidget> pageButtons = Lists.newArrayList();
@@ -81,10 +74,6 @@ public class VOptionScreen extends Screen {
     protected void init() {
         //a resize rebuilds the options: a picker open on the old ones is dropped
         this.popup = null;
-        if (this.isSearchActive) {
-            this.isSearchActive = false;
-            this.searchResultsPage = null;
-        }
         this.initOptionsPages();
 
         if (this.pageContents.isEmpty()) {
@@ -96,7 +85,8 @@ public class VOptionScreen extends Screen {
         this.updateState();
     }
 
-    private static final int LIST_TOP = 32, LIST_BOTTOM = 40, ITEM_HEIGHT = 20, LIST_MAX_WIDTH = 420;
+    //2026-11-29 (the user: "상단에 support me 영역과 검색 영역을 지워줘"): no top bar, the list starts level with the mod icon
+    private static final int LIST_TOP = 4, LIST_BOTTOM = 40, ITEM_HEIGHT = 20, LIST_MAX_WIDTH = 420;
     /** The gap between the page buttons and the list, and the scrollbar's room right of the list. */
     private static final int PAGE_GAP = 6, SCROLLBAR_ROOM = 4;
 
@@ -112,8 +102,6 @@ public class VOptionScreen extends Screen {
     private void buildLayout() {
         this.computeColumn();
         this.buildLists(this.listLeft, LIST_TOP, this.listWidth, this.height - LIST_TOP - LIST_BOTTOM, ITEM_HEIGHT);
-
-        this.searchField = createSearchField();
 
         this.buildPage();
     }
@@ -150,26 +138,6 @@ public class VOptionScreen extends Screen {
         }
     }
 
-    private VTextInputWidget createSearchField() {
-        int padding = 10;
-        int kofiWidth = Minecraft.getInstance().font.width(Component.translatable("vulkanmod.options.buttons.kofi")) + padding;
-        int topBarRight = this.contentRight - kofiWidth - VGuiConstants.WIDGET_MARGIN;
-
-        if (UpdateChecker.isUpdateAvailable()) {
-            int updateWidth = minecraft.font.width(Component.translatable("vulkanmod.options.buttons.update_available")) + padding;
-            topBarRight -= updateWidth + VGuiConstants.WIDGET_MARGIN;
-        }
-
-        int width = Math.max(40, topBarRight - this.listLeft);
-
-        return new VTextInputWidget(
-                this.listLeft, 4,
-                width, VGuiConstants.WIDGET_HEIGHT,
-                Component.translatable("vulkanmod.options.searchFieldPlaceholder"),
-                widget -> performSearch(widget.getInput())
-        );
-    }
-
     private void buildLists(int left, int top, int listWidth, int listHeight, int itemHeight) {
         for (SettingsPageContent page : this.pageContents) {
             page.initialize(left, top, listWidth, listHeight, itemHeight);
@@ -181,74 +149,10 @@ public class VOptionScreen extends Screen {
         }
     }
 
-    private void performSearch(String query) {
-        if (query == null || query.trim().isEmpty()) {
-            isSearchActive = false;
-            this.currentListIdx = 0;
-            this.selectedPageId = this.pageContents.getFirst().id();
-            buildPage();
-            return;
-        }
-
-        String searchTerm = query.toLowerCase().trim();
-        List<OptionBlock> searchResults = new ArrayList<>();
-
-        for (OptionPage page : this.optionPages) {
-            List<Option<?>> matchingOptions = new ArrayList<>();
-
-            for (OptionBlock block : page.optionBlocks) {
-                for (Option<?> option : block.options()) {
-                    boolean matches = false;
-
-                    String optionName = option.getName().getString().toLowerCase();
-                    String optionTooltip = option.getTooltip() != null ?
-                            option.getTooltip().getString().toLowerCase() : "";
-                    String displayedValue = option.getDisplayedValue().getString().toLowerCase();
-
-                    if (optionName.contains(searchTerm) ||
-                            optionTooltip.contains(searchTerm) ||
-                            displayedValue.contains(searchTerm)) {
-                        matches = true;
-                    }
-
-                    else if (option instanceof CyclingOption<?> cycling) {
-                        if (SearchHelper.matchesAnyValue(cycling, searchTerm)) {
-                            matches = true;
-                        }
-                    }
-
-                    if (matches) {
-                        matchingOptions.add(option);
-                    }
-                }
-            }
-
-            if (!matchingOptions.isEmpty()) {
-                searchResults.add(new OptionBlock("§l" + page.name,
-                        matchingOptions.toArray(new Option<?>[0])));
-                searchResults.add(new OptionBlock("", new Option<?>[0]));
-            }
-        }
-
-        searchResultsPage = new OptionPage(
-                "Search Results",
-                searchResults.toArray(new OptionBlock[0])
-        );
-
-        searchResultsPage.createList(this.listLeft, LIST_TOP, this.listWidth, this.height - LIST_TOP - LIST_BOTTOM, ITEM_HEIGHT);
-
-        isSearchActive = true;
-        buildPage();
-    }
-
     private void buildPage() {
         this.buttons.clear();
         this.pageButtons.clear();
         this.iconWidgets.clear();
-
-        String savedInput = this.searchField != null ? this.searchField.getInput() : "";
-        boolean savedFocused = this.searchField != null && this.searchField.focused;
-        boolean savedSelected = this.searchField != null && this.searchField.selected;
 
         this.setFocused(null);
         this.clearWidgets();
@@ -280,29 +184,24 @@ public class VOptionScreen extends Screen {
             }
         }
 
-        if (!isSearchActive) {
-            this.pageButtons.get(this.currentListIdx).setSelected(true);
-            this.addWidget(this.pageContents.get(this.currentListIdx).listener());
-        } else {
-            if (searchResultsPage != null) {
-                VOptionList searchList = searchResultsPage.getOptionList();
-                this.addWidget(searchList);
-                searchResultsPage.updateOptionStates();
-            }
-        }
+        //2026-11-29 (the user: "Experimental 아래쪽에 Github 바로가기 버튼"): the project's page, under the last page button
+        VButtonWidget github = new VButtonWidget(x, y + 6, width, VGuiConstants.WIDGET_HEIGHT, Component.translatable("vulkanmod.options.buttons.github"),
+                button -> Util.getPlatform().openUri(GITHUB_URL));
+        github.setTextLayout(false, 12);
+        this.buttons.add(github);
+        this.addWidget(github);
 
-        this.addButtonsWithSearchBar();
+        this.pageButtons.get(this.currentListIdx).setSelected(true);
+        this.addWidget(this.pageContents.get(this.currentListIdx).listener());
 
-        this.searchField.setInput(savedInput);
-        if (savedFocused) {
-            this.searchField.setFocused(true);
-            this.searchField.setSelected(savedSelected);
-        }
+        this.addBottomButtons();
         this.updateState();
     }
 
-    @SuppressWarnings("DuplicatedCode")
-    private void addButtonsWithSearchBar() {
+    /** The project's GitHub page (the GitHub button under the page buttons). */
+    public static final String GITHUB_URL = "https://github.com/mockmock69401/Vulkan-Anchor";
+
+    private void addBottomButtons() {
         int padding = 10;
         int buttonWidth = Minecraft.getInstance().font.width(CommonComponents.GUI_DONE) + 2 * padding;
         int x0 = this.contentRight - buttonWidth;
@@ -321,36 +220,14 @@ public class VOptionScreen extends Screen {
         this.undoButton = new VButtonWidget(x0, y0, buttonWidth, VGuiConstants.WIDGET_HEIGHT,
                 Component.translatable("vulkanmod.options.buttons.undo"), button -> undo());
 
-        int kofiWidth = Minecraft.getInstance().font.width(Component.translatable("vulkanmod.options.buttons.kofi")) + padding;
-
-        int kofiX = this.contentRight - kofiWidth;
-        VButtonWidget supportButton = new VButtonWidget(kofiX, 4, kofiWidth, VGuiConstants.WIDGET_HEIGHT,
-                Component.translatable("vulkanmod.options.buttons.kofi"),
-                button -> Util.getPlatform().openUri("https://ko-fi.com/rindw"));
-
         this.buttons.add(this.applyButton);
         this.buttons.add(doneButton);
-        this.buttons.add(supportButton);
         this.buttons.add(this.undoButton);
 
         this.addWidget(this.applyButton);
         this.addWidget(doneButton);
-        this.addWidget(supportButton);
         this.addWidget(this.undoButton);
-        this.addWidget(this.searchField);
 
-        if (UpdateChecker.isUpdateAvailable()) {
-            assert minecraft != null;
-            int updateWidth = minecraft.font.width(Component.translatable("vulkanmod.options.buttons.update_available")) + padding;
-            var updateButton = new VButtonWidget(
-                    kofiX - updateWidth - VGuiConstants.WIDGET_MARGIN, 4,
-                    updateWidth, VGuiConstants.WIDGET_HEIGHT,
-                    Component.translatable("vulkanmod.options.buttons.update_available").withStyle(ChatFormatting.UNDERLINE),
-                    button -> Util.getPlatform().openUri(UpdateChecker.RELEASES_URL)
-            );
-            this.buttons.add(updateButton);
-            this.addWidget(updateButton);
-        }
     }
 
     /** 2026-11-10 (session 8): shows the colour picker over the screen; it takes every click and key until it closes. */
@@ -457,17 +334,9 @@ public class VOptionScreen extends Screen {
         GuiRenderer.pose = guiGraphics.pose();
         RenderSystem.enableBlend();
 
-        VOptionList searchList = null;
-        SettingsPageContent currentContent = null;
-        if (isSearchActive && searchResultsPage != null) {
-            searchList = searchResultsPage.getOptionList();
-            searchList.updateState(mouseX, mouseY);
-            searchList.renderWidget(mouseX, mouseY);
-        } else {
-            currentContent = this.pageContents.get(this.currentListIdx);
-            currentContent.updateAvailability();
-            currentContent.render(guiGraphics, mouseX, mouseY, delta);
-        }
+        SettingsPageContent currentContent = this.pageContents.get(this.currentListIdx);
+        currentContent.updateAvailability();
+        currentContent.render(guiGraphics, mouseX, mouseY, delta);
 
         for (var widget : iconWidgets) {
             widget.render(mouseX, mouseY);
@@ -477,8 +346,6 @@ public class VOptionScreen extends Screen {
             button.updateState(mouseX, mouseY);
             button.render(mouseX, mouseY);
         }
-        searchField.updateState(mouseX, mouseY);
-        searchField.render(mouseX, mouseY);
 
         VAbstractWidget hoveredWidget = null;
 
@@ -490,11 +357,7 @@ public class VOptionScreen extends Screen {
         }
 
         if (hoveredWidget == null) {
-            if (searchList != null) {
-                hoveredWidget = searchList.getHoveredWidget(mouseX, mouseY);
-            } else if (currentContent != null) {
-                hoveredWidget = currentContent.getHoveredWidget(mouseX, mouseY);
-            }
+            hoveredWidget = currentContent.getHoveredWidget(mouseX, mouseY);
         }
 
         if (this.popup != null) {
@@ -517,49 +380,25 @@ public class VOptionScreen extends Screen {
         }
     }
 
-    private static final int POPOVER_PADDING = 5, POPOVER_GAP = 6, POPOVER_MAX_WIDTH = 220, POPOVER_MIN_WIDTH = 140, LINE_HEIGHT = 10;
+    private static final int POPOVER_PADDING = 5, POPOVER_GAP = 2, LINE_HEIGHT = 10;
 
     /**
-     * 2026-11-29 (the user: "툴팁은 호버할 때 팝오버로"): the hovered option's tooltip in a box beside it, at its height: right of the
-     * list when there is room, else left of it (over the page buttons), else under the option (or over it at the screen's bottom).
+     * 2026-11-29 (the user: "호버 툴팁은 해당 항목 아래쪽에 표기해줘. 공간이 없는 경우 위쪽에"): the hovered option's tooltip in a box
+     * right under it, as wide as the option at most, or right above it when the screen has no room below.
      */
     private void renderPopover(VAbstractWidget widget) {
-        int listRight = this.listLeft + this.listWidth + SCROLLBAR_ROOM;
-        int rightRoom = this.width - MARGIN - (listRight + POPOVER_GAP);
-        int leftRoom = this.listLeft - POPOVER_GAP - MARGIN;
-
-        int boxWidth;
-        int x;
-        boolean beside = true;
-        if (rightRoom >= POPOVER_MIN_WIDTH) {
-            boxWidth = Math.min(POPOVER_MAX_WIDTH, rightRoom);
-            x = listRight + POPOVER_GAP;
-        } else if (leftRoom >= POPOVER_MIN_WIDTH) {
-            boxWidth = Math.min(POPOVER_MAX_WIDTH, leftRoom);
-            x = this.listLeft - POPOVER_GAP - boxWidth;
-        } else {
-            boxWidth = Math.min(widget.width, this.width - 2 * MARGIN);
-            x = widget.x;
-            beside = false;
-        }
-
-        var lines = this.getWidgetTooltip(widget, boxWidth - 2 * POPOVER_PADDING);
+        int maxWidth = Math.min(widget.getWidth(), this.width - 2 * MARGIN);
+        var lines = this.getWidgetTooltip(widget, maxWidth - 2 * POPOVER_PADDING);
         if (lines.isEmpty()) {
             return;
         }
-        int textWidth = GuiRenderer.getMaxTextWidth(this.font, lines);
-        boxWidth = Math.min(boxWidth, textWidth + 2 * POPOVER_PADDING);
-        if (beside && x < this.listLeft) x = this.listLeft - POPOVER_GAP - boxWidth;
+        int boxWidth = Math.min(maxWidth, GuiRenderer.getMaxTextWidth(this.font, lines) + 2 * POPOVER_PADDING);
         int boxHeight = lines.size() * LINE_HEIGHT + 2 * POPOVER_PADDING - 2;
+        int x = Math.max(MARGIN, Math.min(widget.x, this.width - MARGIN - boxWidth));
 
-        int y;
-        if (beside) {
-            y = widget.y + (widget.height - boxHeight) / 2;
-        } else {
-            y = widget.y + widget.height + 2;
-            if (y + boxHeight > this.height - 4) y = widget.y - boxHeight - 2;
-        }
-        y = Math.max(4, Math.min(y, this.height - boxHeight - 4));
+        int y = widget.y + widget.getHeight() + POPOVER_GAP;
+        if (y + boxHeight > this.height - 4) y = widget.y - POPOVER_GAP - boxHeight;
+        y = Math.max(4, y);
 
         GuiRenderer.fill(x, y, x + boxWidth, y + boxHeight, ColorUtil.ARGB.pack(0.04f, 0.04f, 0.05f, 0.92f));
         GuiRenderer.renderBorder(x, y, x + boxWidth, y + boxHeight, 1, VGuiConstants.COLOR_RED);
@@ -606,10 +445,6 @@ public class VOptionScreen extends Screen {
         }
         this.currentListIdx = i;
         this.selectedPageId = this.pageContents.get(i).id();
-        this.isSearchActive = false;
-
-        this.searchField.setInput("");
-        this.searchField.setFocused(false);
 
         this.pageContents.get(i).onSelected();
 
@@ -657,9 +492,6 @@ public class VOptionScreen extends Screen {
     }
 
     private void rebuildPagesFromCurrentOptions() {
-        this.isSearchActive = false;
-        this.searchResultsPage = null;
-
         this.initOptionsPages();
         this.buildLayout();
 
@@ -768,26 +600,7 @@ public class VOptionScreen extends Screen {
             this.popup.keyPressed(keyCode);
             return this.afterPopup();
         }
-        if (Screen.hasControlDown() && keyCode == GLFW.GLFW_KEY_L) {
-            this.setFocused(searchField);
-            searchField.setFocused(true);
-            searchField.setSelected(true);
-
-            return true;
-        }
-
-        if (keyCode == GLFW.GLFW_KEY_ESCAPE && this.isSearchActive) {
-            this.isSearchActive = false;
-            this.searchField.setInput("");
-            this.searchField.setFocused(false);
-            this.buildPage();
-            this.pageButtons.get(this.currentListIdx).setSelected(true);
-            return true;
-        }
-
-
-        if (!this.searchField.focused
-                && keyCode == GLFW.GLFW_KEY_P
+        if (keyCode == GLFW.GLFW_KEY_P
                 && Screen.hasShiftDown()) {
             Minecraft.getInstance().setScreen(new VideoSettingsScreen(this, Minecraft.getInstance(), Minecraft.getInstance().options));
 
