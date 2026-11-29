@@ -103,6 +103,23 @@ public final class PbrAtlas {
         }
     }
 
+    private static long packCheckedGeneration = -1;
+    private static boolean packMaps;
+
+    /**
+     * 2026-11-29 (the user: the PBR settings only with a PBR resource pack): whether the loaded resource packs have a LabPBR map for
+     * any block atlas sprite. Looked up once per atlas (the settings screen asks when it opens), with PBR on or off; false before the
+     * block atlas is first loaded.
+     */
+    public static boolean packHasMaps() {
+        if (packCheckedGeneration != generation) {
+            ResourceManager resources = Minecraft.getInstance().getResourceManager();
+            packMaps = PbrMath.anyMap(sprites.stream().map(Sprite::name).toList(), file -> resources.getResource(file).isPresent());
+            packCheckedGeneration = generation;
+        }
+        return packMaps;
+    }
+
     /** Whether the atlases are built and hold at least one map (without any, PBR draws nothing different and stays off). */
     public static boolean active() {
         return normal != null && normalCount + specularCount > 0;
@@ -181,8 +198,7 @@ public final class PbrAtlas {
 
     /** Copies sprite's map (name + suffix) into atlas at the sprite's place, scaled to its size; false when there is none. */
     private static boolean stitch(ResourceManager resources, Sprite sprite, String suffix, ByteBuffer atlas, int atlasW) {
-        ResourceLocation name = sprite.name();
-        ResourceLocation file = ResourceLocation.fromNamespaceAndPath(name.getNamespace(), "textures/" + name.getPath() + suffix + ".png");
+        ResourceLocation file = PbrMath.mapFile(sprite.name(), suffix);
         Optional<Resource> resource = resources.getResource(file);
         if (resource.isEmpty()) return false;
         try (InputStream in = resource.get().open(); NativeImage image = NativeImage.read(in)) {

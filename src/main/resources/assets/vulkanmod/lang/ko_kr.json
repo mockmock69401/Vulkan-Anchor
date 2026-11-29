@@ -256,6 +256,7 @@
   "vulkanmod.visuals.block.light": "빛",
   "vulkanmod.visuals.block.materials": "재질 (PBR)",
   "vulkanmod.visuals.block.materials.note": "PBR에는 LabPBR 노멀(_n)·스페큘러(_s) 맵이 든 리소스팩이 필요합니다. 그런 팩이 없으면 이 설정은 아무것도 바꾸지 않고 비용도 없습니다.",
+  "vulkanmod.visuals.block.materials.note_no_pack": "적용된 리소스팩에 LabPBR 맵이 없어 이 설정은 꺼져 있습니다. LabPBR 노멀(_n)·스페큘러(_s) 맵이 든 리소스팩을 켜면 쓸 수 있습니다.",
   "vulkanmod.visuals.block.debug": "디버그",
   "vulkanmod.visuals.block.water": "물",
   "vulkanmod.visuals.block.wind": "바람",
