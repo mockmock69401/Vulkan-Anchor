@@ -561,13 +561,17 @@ public final class VisualsRenderer {
             CausticMath.setClock(flow);
             //2026-11-21: the stars' twinkle and the meteors too (SkyEventMath)
             SkyEventMath.setClock(flow);
+            //2026-11-30 (audit): each optional effect fails on its own (optional()); one that threw (a modded entity or fluid) dropped the
+            // whole atmosphere every frame (TAA, clouds, weather, reflections), warned once as "unavailable in this dimension"
+            float thunder = level.getThunderLevel(partialTick);
             //Session 25: the camera's desert share (the desert's night sky, stars and clear sky)
-            BiomeSky.update(level, cameraX, cameraY, cameraZ, flow, level.getThunderLevel(partialTick));
+            this.optional(OPTIONAL_BIOME_SKY, "biome sky", () -> BiomeSky.update(level, cameraX, cameraY, cameraZ, flow, thunder));
             //Session 25: the players' footprints in snow and sand
-            Footprints.update(level, flow);
+            this.optional(OPTIONAL_FOOTPRINTS, "footprints", () -> Footprints.update(level, flow));
             //Session 26: the wakes of what moves through the water; the water on the lens after the camera comes out of it
-            Wakes.update(level, flow, partialTick, new Vec3(cameraX, cameraY, cameraZ));
-            LensWater.update(Minecraft.getInstance().gameRenderer.getMainCamera().getFluidInCamera() == net.minecraft.world.level.material.FogType.WATER, flow);
+            this.optional(OPTIONAL_WAKES, "wakes", () -> Wakes.update(level, flow, partialTick, new Vec3(cameraX, cameraY, cameraZ)));
+            boolean inWater = Minecraft.getInstance().gameRenderer.getMainCamera().getFluidInCamera() == net.minecraft.world.level.material.FogType.WATER;
+            this.optional(OPTIONAL_LENS_WATER, "lens water", () -> LensWater.update(inWater, flow));
             if (FrameRecorder.ON) FrameRecorder.set(FrameRecorder.WIND_PHASE, (long) (FoliageWind.phase0() * 1e6));
             Matrix4fc lodProjection = this.lod != null && this.lod.projection() != null ? this.lod.projection() : projection;
             return AtmosphereFrame.of(VkFrames.serial(), projection, lodProjection, modelView, cameraY, level.getSeaLevel(),
@@ -583,6 +587,21 @@ public final class VisualsRenderer {
                 VisualsLog.warn("Visuals atmosphere unavailable in this dimension, drawn without it: " + e);
             }
             return null;
+        }
+    }
+
+    static final int OPTIONAL_BIOME_SKY = 1, OPTIONAL_FOOTPRINTS = 2, OPTIONAL_WAKES = 4, OPTIONAL_LENS_WATER = 8;
+    /** The optional effects that failed in this world (bits OPTIONAL_*): each is skipped from then on, warned once. */
+    private int optionalFailed;
+
+    /** Runs one optional effect's update unless it failed before in this world; a failure turns it off for the world, named in one warning. */
+    private void optional(int bit, String name, Runnable update) {
+        if ((this.optionalFailed & bit) != 0) return;
+        try {
+            update.run();
+        } catch (RuntimeException e) {
+            this.optionalFailed |= bit;
+            VisualsLog.warn("Visuals " + name + " failed and is off until the world is reloaded: " + e);
         }
     }
 
