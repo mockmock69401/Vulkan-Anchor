@@ -68,21 +68,41 @@ public final class VanillaShadowCasters {
      */
     public static List<Area> collect(Iterable<? extends Section> sections, Matrix4f viewProjection, double camX, double camY, double camZ,
                                      float casterRadius) {
-        Map<Object, Area> areas = new IdentityHashMap<>();
-        List<Area> order = new ArrayList<>();
-        for (Section s : sections) {
-            if (s == null || !s.drawable()) continue;
-            float cx = (float) (s.blockX() + 8 - camX), cy = (float) (s.blockY() + 8 - camY), cz = (float) (s.blockZ() + 8 - camZ);
-            if (Math.max(Math.abs(cx), Math.abs(cz)) > casterRadius + 8) continue;
-            if (!inLightBox(viewProjection, cx, cy, cz)) continue;
-            Area a = areas.get(s.area());
-            if (a == null) {
-                a = new Area(s.area(), new ArrayList<>());
-                areas.put(s.area(), a);
-                order.add(a);
+        return new Collector().collect(sections, viewProjection, camX, camY, camZ, casterRadius);
+    }
+
+    /**
+     * collect with its grouping kept between calls (2026-11-30: the far refresh collects a slice every frame, and a new map and a list
+     * per area each time were a tenth of the render thread's garbage). The returned list and its areas' lists are valid until the
+     * next call; forget() drops the areas (a new section grid has new ones).
+     */
+    public static final class Collector {
+        private final Map<Object, Area> areas = new IdentityHashMap<>();
+        private final List<Area> order = new ArrayList<>();
+
+        public List<Area> collect(Iterable<? extends Section> sections, Matrix4f viewProjection, double camX, double camY, double camZ,
+                                  float casterRadius) {
+            for (int i = 0; i < this.order.size(); i++) this.order.get(i).sections().clear();
+            this.order.clear();
+            for (Section s : sections) {
+                if (s == null || !s.drawable()) continue;
+                float cx = (float) (s.blockX() + 8 - camX), cy = (float) (s.blockY() + 8 - camY), cz = (float) (s.blockZ() + 8 - camZ);
+                if (Math.max(Math.abs(cx), Math.abs(cz)) > casterRadius + 8) continue;
+                if (!inLightBox(viewProjection, cx, cy, cz)) continue;
+                Area a = this.areas.get(s.area());
+                if (a == null) {
+                    a = new Area(s.area(), new ArrayList<>());
+                    this.areas.put(s.area(), a);
+                }
+                if (a.sections().isEmpty()) this.order.add(a);
+                a.sections().add(s);
             }
-            a.sections().add(s);
+            return this.order;
         }
-        return order;
+
+        public void forget() {
+            this.order.clear();
+            this.areas.clear();
+        }
     }
 }
