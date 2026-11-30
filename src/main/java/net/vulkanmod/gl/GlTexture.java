@@ -391,27 +391,50 @@ public class GlTexture {
     }
 
     public static void getTexImage(int tex, int level, int format, int type, long pixels) {
+        getTexImage(tex, level, format, type, pixels, -1L, 4);
+    }
+
+    /**
+     * 2026-11-30 (audit): the copy writes the whole image at its own texel size, which overran the caller's memory when GL's size is
+     * smaller (RGBA8 read as GL_RGB or GL_RED, a mip level above 0) and a pixel pack buffer shorter than the image. The caller's
+     * memory is clientBytes (a buffer's remaining bytes) or, for a raw pointer (-1), the level's pixels at pixelBytes each (GL's size
+     * for the format and type); a read that does not fit is skipped with one warning.
+     */
+    public static void getTexImage(int tex, int level, int format, int type, long pixels, long clientBytes, int pixelBytes) {
         if (boundTexture == null || boundTexture.vulkanImage == null) {
             GlEmulationLog.warnOnce("getTexImage.unbound", "glGetTexImage without an allocated bound texture; readback skipped");
             return;
         }
 
         VulkanImage image = boundTexture.vulkanImage;
+        long written = (long) image.width * image.height * image.formatSize;
 
         GlBuffer buffer = GlBuffer.getPixelPackBufferBound();
-        long ptr;
+        long ptr, available;
         if (buffer != null) {
 
             if (buffer.data == null) {
                 GlEmulationLog.warnOnce("getTexImage.emptyPbo", "glGetTexImage into an unallocated pixel pack buffer; readback skipped");
                 return;
             }
+            if (pixels < 0 || pixels > buffer.data.capacity()) {
+                GlEmulationLog.warnOnce("getTexImage.pboOffset", "glGetTexImage at an offset outside its pixel pack buffer; readback skipped");
+                return;
+            }
 
-            buffer.data.position((int) pixels);
-
-            ptr = MemoryUtil.memAddress(buffer.data);
+            ptr = MemoryUtil.memAddress0(buffer.data) + pixels;
+            available = buffer.data.capacity() - pixels;
         } else {
             ptr = pixels;
+            int shift = Math.max(0, Math.min(level, 31));
+            available = clientBytes >= 0 ? clientBytes
+                    : (long) Math.max(1, image.width >> shift) * Math.max(1, image.height >> shift) * pixelBytes;
+        }
+
+        if (written > available) {
+            GlEmulationLog.warnOnce("getTexImage.destination",
+                    "glGetTexImage: the texture does not fit the requested level, format, type or buffer; readback skipped");
+            return;
         }
 
         ImageUtil.downloadTextureGl(image, ptr);

@@ -197,17 +197,18 @@ public class GL11M {
 
     @Overwrite(remap = false)
     public static void glGetTexImage(@NativeType("GLenum") int tex, @NativeType("GLint") int level, @NativeType("GLenum") int format, @NativeType("GLenum") int type, @NativeType("void *") long pixels) {
-        GlTexture.getTexImage(tex, level, format, type, pixels);
+        GlTexture.getTexImage(tex, level, format, type, pixels, -1L, bytesPerPixel(format, type));
     }
 
     @Overwrite(remap = false)
     public static void glGetTexImage(@NativeType("GLenum") int tex, @NativeType("GLint") int level, @NativeType("GLenum") int format, @NativeType("GLenum") int type, @NativeType("void *") ByteBuffer pixels) {
-        GlTexture.getTexImage(tex, level, format, type, MemoryUtil.memAddress(pixels));
+        GlTexture.getTexImage(tex, level, format, type, MemoryUtil.memAddress(pixels), pixels.remaining(), bytesPerPixel(format, type));
     }
 
     @Overwrite(remap = false)
     public static void glGetTexImage(@NativeType("GLenum") int tex, @NativeType("GLint") int level, @NativeType("GLenum") int format, @NativeType("GLenum") int type, @NativeType("void *") IntBuffer pixels) {
-        GlTexture.getTexImage(tex, level, format, type, MemoryUtil.memAddress(pixels));
+        GlTexture.getTexImage(tex, level, format, type, MemoryUtil.memAddress(pixels), (long) pixels.remaining() * Integer.BYTES,
+                bytesPerPixel(format, type));
     }
 
     @Overwrite(remap = false)
@@ -401,6 +402,9 @@ public class GL11M {
     @Overwrite(remap = false)
     public static void glReadPixels(@NativeType("GLint") int x, @NativeType("GLint") int y, @NativeType("GLsizei") int width, @NativeType("GLsizei") int height, @NativeType("GLenum") int format, @NativeType("GLenum") int type, @NativeType("void *") long pixels) {
         int byteCount = readPixelsByteCount(width, height, format, type);
+        if (GlBuffer.zeroPixelPack(pixels, byteCount)) {
+            return;
+        }
         if (pixels != 0L && byteCount > 0) {
             MemoryUtil.memSet(pixels, 0, byteCount);
         }

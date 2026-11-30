@@ -229,6 +229,22 @@ public class GlBuffer {
         return pixelPackBufferBound;
     }
 
+    /**
+     * 2026-11-30 (audit): glReadPixels with a pixel pack buffer bound takes an offset into it, not an address; its fallback zeros were
+     * written through the offset as a pointer (a crash at any offset but 0). Zeroes byteCount bytes at offset in the bound buffer's
+     * storage, where glMapBuffer finds them. False when no pixel pack buffer is bound.
+     */
+    public static boolean zeroPixelPack(long offset, int byteCount) {
+        GlBuffer pack = pixelPackBufferBound;
+        if (pack == null) return false;
+        if (pack.data != null && offset >= 0 && byteCount > 0 && offset <= pack.data.capacity() - (long) byteCount) {
+            MemoryUtil.memSet(MemoryUtil.memAddress0(pack.data) + offset, 0, byteCount);
+        } else if (byteCount > 0) {
+            GlEmulationLog.warnOnce("readPixels.packBufferRange", "glReadPixels into a pixel pack buffer outside its storage; skipped");
+        }
+        return true;
+    }
+
     public static GlBuffer getArrayBufferBound() {
         return arrayBufferBound;
     }
