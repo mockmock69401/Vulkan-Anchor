@@ -60,6 +60,7 @@ import java.util.List;
  * size WIDTH HEIGHT    resize the game window (the swapchain and the main target follow on the next frames)
  * window fullscreen    switch between fullscreen and the window, as F11 does
  * window vsync on|off  turn vsync on or off, as the video settings do
+ * window minimize|restore   minimise the window (a 0x0 swapchain) or bring it back
  * f3                   log the visuals' F3 lines (the renderer's and each extension's)
  * frames start|stop NAME   record every frame's time, phases and work counts (FrameRecorder); stop logs the spike figures, writes NAME.csv
  * fgburst NAME N      the pacer captures its next N presents (N up to 32) to NAME_i_real|gen.png in the game directory; in
@@ -412,8 +413,12 @@ public final class VisualsPilot {
                         boolean on = a[1].equals("on");
                         mc.options.enableVsync().set(on);
                         mc.getWindow().updateVsync(on);
+                    } else if (a[0].equals("minimize")) {
+                        org.lwjgl.glfw.GLFW.glfwIconifyWindow(mc.getWindow().getWindow());
+                    } else if (a[0].equals("restore")) {
+                        org.lwjgl.glfw.GLFW.glfwRestoreWindow(mc.getWindow().getWindow());
                     } else {
-                        throw new IllegalArgumentException("window fullscreen | window vsync on|off: " + arg);
+                        throw new IllegalArgumentException("window fullscreen | window vsync on|off | window minimize|restore: " + arg);
                     }
                     VisualsLog.info("Visuals pilot: window " + arg);
                     return 1;
