@@ -29,6 +29,16 @@ public class BakedQuadDeduplicator {
         BAKE_DEPTH.get()[0] = 0;
     }
 
+    /**
+     * 2026-11-30 (audit): ModelBakery.bakeModels returned (ModelBakeryM): the cache is dropped. Sharing matters only within a bake and
+     * the arrays stay with their quads; kept, every reload that changed the atlas layout or the models added a generation of arrays
+     * (tens of MB in big packs) that nothing freed.
+     */
+    public static void bakesDone() {
+        resetBake();
+        VERTICES_CACHE.clear();
+    }
+
     public static int[] deduplicateVertices(int[] vertices) {
         if (vertices == null || BAKE_DEPTH.get()[0] == 0) return vertices;
         return VERTICES_CACHE.computeIfAbsent(new IntArrayKey(vertices), key -> key.array);

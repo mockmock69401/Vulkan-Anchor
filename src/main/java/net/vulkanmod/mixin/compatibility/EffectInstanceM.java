@@ -86,6 +86,14 @@ public class EffectInstanceM {
             uniform.close();
         }
 
+        //2026-11-30 (audit): the Vulkan pipeline was left behind: every post chain rebuilt (each reload's blur, entity outline and
+        // transparency, spectator effects, mods' chains) leaked one with its layouts, modules and descriptor pools. It goes once the
+        // frames that may still use it are done
+        if (this.pipeline != null) {
+            if (lastPipeline == this.pipeline) lastPipeline = null;
+            this.pipeline.scheduleCleanUp();
+            this.pipeline = null;
+        }
     }
 
     private void createShaders(ResourceProvider resourceManager, String vertexShader, String fragShader) {
