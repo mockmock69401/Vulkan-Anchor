@@ -67,6 +67,14 @@ public final class LightVolumeSystem {
             LightUpdates.holdForMeshes(true);//2026-10-15: Reforged reports its mesh uploads (the TaskDispatcher source hook)
         }
         if (this.volume == null) return null;
+        //2026-11-30 (audit): collection is global; the renderer an in-frame allChanged replaced (render distance, F3+T, a server's view
+        // distance) frees its system later, and that free turned it off under this volume, which then missed every light change for the
+        // rest of the world. Turned on again, the changes dropped meanwhile are made up by uploading every section again
+        if (!LightUpdates.collecting()) {
+            LightUpdates.collect(true);
+            LightUpdates.holdForMeshes(true);
+            this.sections.forgetAll();
+        }
         LightUpdates.drainInto(this.sections);
         ClientChunkCache chunks = level.getChunkSource();
         this.sections.centre(SectionPos.blockToSectionCoord(Mth.floor(x)), SectionPos.blockToSectionCoord(Mth.floor(y)),
