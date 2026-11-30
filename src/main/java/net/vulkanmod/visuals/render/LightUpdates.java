@@ -35,6 +35,10 @@ public final class LightUpdates {
         if (!on) clear();
     }
 
+    public static boolean collecting() {
+        return collecting;
+    }
+
     /** 2026-10-15: on when Reforged builds the meshes (its uploads are reported); off takes every change at once. */
     public static void holdForMeshes(boolean on) {
         holdForMeshes = on;
