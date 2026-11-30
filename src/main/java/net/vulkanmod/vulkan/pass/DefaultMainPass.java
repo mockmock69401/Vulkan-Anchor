@@ -10,6 +10,7 @@ import net.vulkanmod.vulkan.Vulkan;
 import net.vulkanmod.vulkan.framebuffer.Framebuffer;
 import net.vulkanmod.vulkan.framebuffer.RenderPass;
 import net.vulkanmod.vulkan.framebuffer.SwapChain;
+import net.vulkanmod.vulkan.texture.AttachmentSampling;
 import net.vulkanmod.vulkan.texture.VTextureSelector;
 import net.vulkanmod.vulkan.texture.VulkanImage;
 import net.vulkanmod.vulkan.util.DrawUtil;
@@ -518,7 +519,11 @@ public class DefaultMainPass implements MainPass {
                 VTextureSelector.bindTexture(this.uiFramebuffers[this.uiSlot].getColorAttachment());
             } else {
                 ensureMainFramebuffer();
-                VTextureSelector.bindTexture(this.mainFramebuffer.getColorAttachment());
+                //null while there is no swapchain (minimised window): nothing to read
+                VulkanImage colour = this.mainFramebuffer.getColorAttachment();
+                if (colour != null) {
+                    VTextureSelector.bindTexture(colour);
+                }
             }
             return;
         }
@@ -540,8 +545,15 @@ public class DefaultMainPass implements MainPass {
         VkCommandBuffer commandBuffer = Renderer.getCommandBuffer();
 
         RenderPass boundRenderPass = Renderer.getInstance().getBoundRenderPass();
-        if(boundRenderPass == this.mainRenderPass || boundRenderPass == this.auxRenderPass)
+        if(boundRenderPass == this.mainRenderPass || boundRenderPass == this.auxRenderPass) {
             Renderer.getInstance().endRenderPass(commandBuffer);
+        } else if (boundRenderPass != null) {
+            //2026-11-30 (audit): a mod bound its own framebuffer, then mainTarget.bindRead(); a layout transition may not be
+            //recorded inside its render pass. AttachmentSampling suspends the pass around the barrier (or samples a copy when
+            //the main image is one of that pass's attachments), as for any texture a pass samples.
+            VTextureSelector.bindTexture(AttachmentSampling.prepare(this.mainFramebuffer.getColorAttachment()));
+            return;
+        }
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
             this.mainFramebuffer.getColorAttachment().transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);

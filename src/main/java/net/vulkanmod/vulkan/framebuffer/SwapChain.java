@@ -63,6 +63,10 @@ public class SwapChain extends Framebuffer {
         if (this.depthAttachment != null) {
             this.depthAttachment.free();
             this.depthAttachment = null;
+            //2026-11-30: a minimised window (0x0) makes no new depth image, so the id must not keep the freed one
+            if (this.depthAttachmentGlId != -1) {
+                GlTexture.setVulkanImage(this.depthAttachmentGlId, null);
+            }
         }
 
         if (!DYNAMIC_RENDERING) {
@@ -187,8 +191,23 @@ public class SwapChain extends Framebuffer {
         this.swapChainImages.forEach(image -> vkDestroyImageView(device, image.getImageView(), null));
         //the views are gone: a releaseSwapchain after a failed destroy (FSR's stop) must not destroy them again
         this.swapChainImages = new ArrayList<>();
+        unbindGlIds();
         SwapchainFunctions.current().destroy(device, this.swapChainId);
         this.swapChainId = VK_NULL_HANDLE;
+    }
+
+    /**
+     * 2026-11-30 (pc-sunlit crash, validation "image must be a valid VkImage handle"): with no swapchain (minimised window, FSR's
+     * hand-over) the window's ids kept the destroyed images, and a screenshot from a client tick recorded a barrier and a copy on a
+     * dead handle, which crashed the driver. Unbound, a read of the window finds no image and fails in Java (ScreenshotRecorderM).
+     * createGlIds binds the same ids again.
+     */
+    private void unbindGlIds() {
+        if (this.glIds != null) {
+            for (int id : this.glIds) {
+                GlTexture.setVulkanImage(id, null);
+            }
+        }
     }
 
     /**
@@ -202,6 +221,7 @@ public class SwapChain extends Framebuffer {
         VkDevice device = Vulkan.getVkDevice();
         this.swapChainImages.forEach(image -> vkDestroyImageView(device, image.getImageView(), null));
         this.swapChainImages = new ArrayList<>();
+        unbindGlIds();
         long swapchain = this.swapChainId;
         this.swapChainId = VK_NULL_HANDLE;
         return swapchain;
@@ -334,19 +354,18 @@ public class SwapChain extends Framebuffer {
         }
 
         destroySwapchain();
-
-        if (this.glIds != null) {
-            for (int id : this.glIds) {
-                GlTexture.setVulkanImage(id, null);
-            }
-        }
+        unbindGlIds();
 
         if (this.depthAttachmentGlId != -1) {
             GlTexture.setVulkanImage(this.depthAttachmentGlId, null);
             this.depthAttachmentGlId = -1;
         }
 
-        this.depthAttachment.free();
+        //null after a recreation at 0x0 (the window was minimised when the game closed)
+        if (this.depthAttachment != null) {
+            this.depthAttachment.free();
+            this.depthAttachment = null;
+        }
         this.createInfo.free();
         MemoryUtil.memFree(this.createInfoFamilies);
     }
@@ -367,8 +386,10 @@ public class SwapChain extends Framebuffer {
         return this.extent2D;
     }
 
+    /** The current image; null while there is no swapchain (minimised window, FSR's hand-over), when ticks may still ask. */
     public VulkanImage getColorAttachment() {
-        return this.swapChainImages.get(Renderer.getCurrentImage());
+        int image = Renderer.getCurrentImage();
+        return image < this.swapChainImages.size() ? this.swapChainImages.get(image) : null;
     }
 
     /** Swapchain image image (the frame generation pacer presents by index; Renderer.getCurrentImage is the render thread's). */
