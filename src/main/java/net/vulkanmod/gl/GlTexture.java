@@ -508,6 +508,15 @@ public class GlTexture {
     }
 
     public static void getTexImage(int tex, int level, int format, int type, long pixels) {
+        getTexImage(tex, level, format, type, pixels, -1L);
+    }
+
+    /**
+     * 2026-11-30 (audit): the copy writes the image's own texel size, which overran the caller's memory when GL's size for format and
+     * type is smaller (RGBA8 read as GL_RGB or GL_RED, depth as GL_UNSIGNED_SHORT). Client memory is now bounded by clientBytes (a
+     * buffer's remaining bytes) or, for a raw pointer (-1), by what GL would write; a read that does not fit is skipped.
+     */
+    public static void getTexImage(int tex, int level, int format, int type, long pixels, long clientBytes) {
         if (boundTexture == null || boundTexture.vulkanImage == null) {
             GlEmulationLog.warnOnce("getTexImage.unbound", "glGetTexImage without an allocated bound texture; readback skipped");
             return;
@@ -531,15 +540,35 @@ public class GlTexture {
             ptr = MemoryUtil.memAddress0(buffer.data) + pixels;
         } else {
             ptr = pixels;
+            destinationBytes = clientBytes >= 0 ? clientBytes : glPackBytes(image, level, format, type);
         }
 
-        ImageUtil.downloadTextureGl(image, level, ptr,
-                GlPixelStore.getInteger(GlPixelStore.GL_PACK_ROW_LENGTH),
-                GlPixelStore.getInteger(GlPixelStore.GL_PACK_SKIP_ROWS),
-                GlPixelStore.getInteger(GlPixelStore.GL_PACK_SKIP_PIXELS),
-                GlPixelStore.getInteger(GlPixelStore.GL_PACK_ALIGNMENT), destinationBytes,
-                GlPixelPack.permutation(image.format, format, type,
-                        GlPixelStore.getInteger(GlPixelStore.GL_PACK_SWAP_BYTES) != 0, ByteOrder.nativeOrder()));
+        try {
+            ImageUtil.downloadTextureGl(image, level, ptr,
+                    GlPixelStore.getInteger(GlPixelStore.GL_PACK_ROW_LENGTH),
+                    GlPixelStore.getInteger(GlPixelStore.GL_PACK_SKIP_ROWS),
+                    GlPixelStore.getInteger(GlPixelStore.GL_PACK_SKIP_PIXELS),
+                    GlPixelStore.getInteger(GlPixelStore.GL_PACK_ALIGNMENT), destinationBytes,
+                    GlPixelPack.permutation(image.format, format, type,
+                            GlPixelStore.getInteger(GlPixelStore.GL_PACK_SWAP_BYTES) != 0, ByteOrder.nativeOrder()));
+        } catch (IllegalArgumentException outOfBounds) {
+            GlEmulationLog.warnOnce("getTexImage.destination",
+                    "glGetTexImage: the texture does not fit the requested format, type or buffer; readback skipped");
+        }
+    }
+
+    /** The bytes GL writes for level of image in format and type under the current pack state (rows, skips, alignment). */
+    private static long glPackBytes(VulkanImage image, int level, int format, int type) {
+        int pixelBytes = GlReadPixels.bytesPerPixel(format, type);
+        int width = Math.max(1, image.width >> Math.max(0, Math.min(level, 31)));
+        int height = Math.max(1, image.height >> Math.max(0, Math.min(level, 31)));
+        int rowLength = GlPixelStore.getInteger(GlPixelStore.GL_PACK_ROW_LENGTH);
+        int alignment = Math.max(1, GlPixelStore.getInteger(GlPixelStore.GL_PACK_ALIGNMENT));
+        long rowBytes = (long) (rowLength > 0 ? rowLength : width) * pixelBytes;
+        long rowStride = (rowBytes + alignment - 1) / alignment * alignment;
+        return (long) Math.max(0, GlPixelStore.getInteger(GlPixelStore.GL_PACK_SKIP_ROWS)) * rowStride
+                + (long) Math.max(0, GlPixelStore.getInteger(GlPixelStore.GL_PACK_SKIP_PIXELS)) * pixelBytes
+                + (height - 1L) * rowStride + (long) width * pixelBytes;
     }
 
     public static void setVulkanImage(int id, VulkanImage vulkanImage) {

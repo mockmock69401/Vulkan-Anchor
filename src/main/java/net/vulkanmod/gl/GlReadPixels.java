@@ -24,6 +24,11 @@ public final class GlReadPixels {
     }
 
     public static void readPixels(int x, int y, int width, int height, int format, int type, long pixels) {
+        GlBuffer pack = GlBuffer.getPixelPackBufferBound();
+        if (pack != null) {
+            readPixelsIntoPackBuffer(pack, x, y, width, height, format, type, pixels);
+            return;
+        }
         if (!readPixelsFromFramebuffer(x, y, width, height, format, type, pixels)) {
             int byteCount = readPixelsByteCount(width, height, format, type);
             if (pixels != 0L && byteCount > 0) {
@@ -39,6 +44,27 @@ public final class GlReadPixels {
     public static void readPixels(int x, int y, int width, int height, int format, int type, FloatBuffer pixels) {
         if (!readPixelsFromFramebuffer(x, y, width, height, format, type, pixels)) {
             zeroReadPixelsFallback(width, height, format, type, pixels);
+        }
+    }
+
+    /**
+     * 2026-11-30 (audit): with a pixel pack buffer bound, pixels is an offset into it, not an address: it was written through as a
+     * pointer (a crash at any offset but 0, nothing read at 0). The read goes into the buffer's memory, where glMapBuffer finds it.
+     */
+    private static void readPixelsIntoPackBuffer(GlBuffer pack, int x, int y, int width, int height, int format, int type, long offset) {
+        ByteBuffer data = pack.data;
+        int byteCount = readPixelsByteCount(width, height, format, type);
+        if (byteCount <= 0) {
+            return;
+        }
+        if (data == null || offset < 0 || offset > data.capacity() - (long) byteCount) {
+            GlEmulationLog.warnOnce("readPixels.packBufferRange",
+                    "glReadPixels into a pixel pack buffer outside its storage; readback skipped");
+            return;
+        }
+        long address = MemoryUtil.memAddress0(data) + offset;
+        if (!readPixelsFromFramebuffer(x, y, width, height, format, type, address)) {
+            MemoryUtil.memSet(address, 0, byteCount);
         }
     }
 
@@ -93,6 +119,15 @@ public final class GlReadPixels {
         try {
             if (format == GL11.GL_DEPTH_COMPONENT && type == GL11.GL_FLOAT) {
                 return readDepthPixels(readImage, pixels, x, y, width, height);
+            }
+            //2026-11-30 (audit): the copy writes the image's own texel size, and a region past the image made the GPU write
+            //past the caller's width * height * 4 bytes; only 4-byte colour inside the image is copied
+            VulkanImage image = readImage.image();
+            if (image.formatSize != 4 || x < 0 || y < 0 || width > image.width || height > image.height
+                    || x > image.width - width || y > image.height - height) {
+                GlEmulationLog.warnOnce("readPixels.colourRegion",
+                        "glReadPixels outside the image or from a colour format wider than RGBA8; returning safe fallback data");
+                return false;
             }
             ImageUtil.downloadTextureRegion(readImage.image(), pixels, x, y, width, height, readImage.aspectMask(), bytesPerPixel(format, type));
             return true;
@@ -187,7 +222,8 @@ public final class GlReadPixels {
         return byteCount > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) byteCount;
     }
 
-    private static int bytesPerPixel(int format, int type) {
+    /** The bytes GL gives one pixel of format and type in client memory (also GlTexture.getTexImage). */
+    static int bytesPerPixel(int format, int type) {
         int packedSize = packedTypeBytes(type);
         if (packedSize > 0) {
             return packedSize;

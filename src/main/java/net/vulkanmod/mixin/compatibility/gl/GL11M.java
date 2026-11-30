@@ -205,12 +205,12 @@ public class GL11M {
 
     @Overwrite(remap = false)
     public static void glGetTexImage(@NativeType("GLenum") int tex, @NativeType("GLint") int level, @NativeType("GLenum") int format, @NativeType("GLenum") int type, @NativeType("void *") ByteBuffer pixels) {
-        GlTexture.getTexImage(tex, level, format, type, MemoryUtil.memAddress(pixels));
+        GlTexture.getTexImage(tex, level, format, type, MemoryUtil.memAddress(pixels), pixels.remaining());
     }
 
     @Overwrite(remap = false)
     public static void glGetTexImage(@NativeType("GLenum") int tex, @NativeType("GLint") int level, @NativeType("GLenum") int format, @NativeType("GLenum") int type, @NativeType("void *") IntBuffer pixels) {
-        GlTexture.getTexImage(tex, level, format, type, MemoryUtil.memAddress(pixels));
+        GlTexture.getTexImage(tex, level, format, type, MemoryUtil.memAddress(pixels), (long) pixels.remaining() * Integer.BYTES);
     }
 
     @Overwrite(remap = false)
