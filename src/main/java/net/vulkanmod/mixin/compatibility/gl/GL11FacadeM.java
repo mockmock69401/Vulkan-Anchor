@@ -1822,52 +1822,52 @@ public class GL11FacadeM {
     @Overwrite(remap = false)
     public static void glGenTextures(@NativeType("GLuint *") IntBuffer textures) {
         for (int i = textures.position(); i < textures.limit(); ++i) {
-            textures.put(i, GL11M.glGenTextures());
+            textures.put(i, GL11C.glGenTextures());
         }
     }
 
     @Overwrite(remap = false)
     public static void glGenTextures(@NativeType("GLuint *") int[] textures) {
         for (int i = 0; i < textures.length; ++i) {
-            textures[i] = GL11M.glGenTextures();
+            textures[i] = GL11C.glGenTextures();
         }
     }
 
     @Overwrite(remap = false)
     public static void glDeleteTextures(@NativeType("GLuint const *") IntBuffer textures) {
-        GL11M.glDeleteTextures(textures);
+        GL11C.glDeleteTextures(textures);
     }
 
     @Overwrite(remap = false)
     public static void glDeleteTextures(@NativeType("GLuint const *") int[] textures) {
         for (int texture : textures) {
-            GL11M.glDeleteTextures(texture);
+            GL11C.glDeleteTextures(texture);
         }
     }
 
     @Overwrite(remap = false)
     public static void glDrawElements(@NativeType("GLenum") int mode, @NativeType("GLsizei") int count, @NativeType("GLenum") int type, @NativeType("void const *") long indices) {
-        GL11M.glDrawElements(mode, count, type, indices);
+        GL11C.glDrawElements(mode, count, type, indices);
     }
 
     @Overwrite(remap = false)
     public static void glDrawElements(@NativeType("GLenum") int mode, @NativeType("GLenum") int type, @NativeType("void const *") ByteBuffer indices) {
-        GL11M.glDrawElements(mode, indices != null ? indices.remaining() : 0, type, 0L);
+        GL11C.glDrawElements(mode, indices != null ? indices.remaining() : 0, type, 0L);
     }
 
     @Overwrite(remap = false)
     public static void glDrawElements(@NativeType("GLenum") int mode, @NativeType("GLubyte const *") ByteBuffer indices) {
-        GL11M.glDrawElements(mode, indices != null ? indices.remaining() : 0, GL11.GL_UNSIGNED_BYTE, 0L);
+        GL11C.glDrawElements(mode, indices != null ? indices.remaining() : 0, GL11.GL_UNSIGNED_BYTE, 0L);
     }
 
     @Overwrite(remap = false)
     public static void glDrawElements(@NativeType("GLenum") int mode, @NativeType("GLushort const *") ShortBuffer indices) {
-        GL11M.glDrawElements(mode, indices != null ? indices.remaining() : 0, GL11.GL_UNSIGNED_SHORT, 0L);
+        GL11C.glDrawElements(mode, indices != null ? indices.remaining() : 0, GL11.GL_UNSIGNED_SHORT, 0L);
     }
 
     @Overwrite(remap = false)
     public static void glDrawElements(@NativeType("GLenum") int mode, @NativeType("GLuint const *") IntBuffer indices) {
-        GL11M.glDrawElements(mode, indices != null ? indices.remaining() : 0, GL11.GL_UNSIGNED_INT, 0L);
+        GL11C.glDrawElements(mode, indices != null ? indices.remaining() : 0, GL11.GL_UNSIGNED_INT, 0L);
     }
 
     @Overwrite(remap = false)
@@ -2095,42 +2095,42 @@ public class GL11FacadeM {
 
     @Overwrite(remap = false)
     public static void glTexImage2D(@NativeType("GLenum") int target, @NativeType("GLint") int level, @NativeType("GLint") int internalformat, @NativeType("GLsizei") int width, @NativeType("GLsizei") int height, @NativeType("GLint") int border, @NativeType("GLenum") int format, @NativeType("GLenum") int type, @Nullable @NativeType("void const *") ShortBuffer pixels) {
-        GL11M.glTexImage2D(target, level, internalformat, width, height, border, format, type, vulkanmod$copyBytes(pixels));
+        GL11C.glTexImage2D(target, level, internalformat, width, height, border, format, type, vulkanmod$copyBytes(pixels));
     }
 
     @Overwrite(remap = false)
     public static void glTexImage2D(@NativeType("GLenum") int target, @NativeType("GLint") int level, @NativeType("GLint") int internalformat, @NativeType("GLsizei") int width, @NativeType("GLsizei") int height, @NativeType("GLint") int border, @NativeType("GLenum") int format, @NativeType("GLenum") int type, @Nullable @NativeType("void const *") IntBuffer pixels) {
-        GL11M.glTexImage2D(target, level, internalformat, width, height, border, format, type, vulkanmod$copyBytes(pixels));
+        GL11C.glTexImage2D(target, level, internalformat, width, height, border, format, type, vulkanmod$copyBytes(pixels));
     }
 
     @Overwrite(remap = false)
     public static void glTexImage2D(@NativeType("GLenum") int target, @NativeType("GLint") int level, @NativeType("GLint") int internalformat, @NativeType("GLsizei") int width, @NativeType("GLsizei") int height, @NativeType("GLint") int border, @NativeType("GLenum") int format, @NativeType("GLenum") int type, @Nullable @NativeType("void const *") FloatBuffer pixels) {
-        GL11M.glTexImage2D(target, level, internalformat, width, height, border, format, type, vulkanmod$copyBytes(pixels));
+        GL11C.glTexImage2D(target, level, internalformat, width, height, border, format, type, vulkanmod$copyBytes(pixels));
     }
 
     @Overwrite(remap = false)
     public static void glTexImage2D(@NativeType("GLenum") int target, @NativeType("GLint") int level, @NativeType("GLint") int internalformat, @NativeType("GLsizei") int width, @NativeType("GLsizei") int height, @NativeType("GLint") int border, @NativeType("GLenum") int format, @NativeType("GLenum") int type, @Nullable @NativeType("void const *") DoubleBuffer pixels) {
-        GL11M.glTexImage2D(target, level, internalformat, width, height, border, format, type, vulkanmod$copyBytes(pixels));
+        GL11C.glTexImage2D(target, level, internalformat, width, height, border, format, type, vulkanmod$copyBytes(pixels));
     }
 
     @Overwrite(remap = false)
     public static void glTexImage2D(@NativeType("GLenum") int target, @NativeType("GLint") int level, @NativeType("GLint") int internalformat, @NativeType("GLsizei") int width, @NativeType("GLsizei") int height, @NativeType("GLint") int border, @NativeType("GLenum") int format, @NativeType("GLenum") int type, @Nullable @NativeType("void const *") short[] pixels) {
-        GL11M.glTexImage2D(target, level, internalformat, width, height, border, format, type, vulkanmod$copyBytes(pixels));
+        GL11C.glTexImage2D(target, level, internalformat, width, height, border, format, type, vulkanmod$copyBytes(pixels));
     }
 
     @Overwrite(remap = false)
     public static void glTexImage2D(@NativeType("GLenum") int target, @NativeType("GLint") int level, @NativeType("GLint") int internalformat, @NativeType("GLsizei") int width, @NativeType("GLsizei") int height, @NativeType("GLint") int border, @NativeType("GLenum") int format, @NativeType("GLenum") int type, @Nullable @NativeType("void const *") int[] pixels) {
-        GL11M.glTexImage2D(target, level, internalformat, width, height, border, format, type, vulkanmod$copyBytes(pixels));
+        GL11C.glTexImage2D(target, level, internalformat, width, height, border, format, type, vulkanmod$copyBytes(pixels));
     }
 
     @Overwrite(remap = false)
     public static void glTexImage2D(@NativeType("GLenum") int target, @NativeType("GLint") int level, @NativeType("GLint") int internalformat, @NativeType("GLsizei") int width, @NativeType("GLsizei") int height, @NativeType("GLint") int border, @NativeType("GLenum") int format, @NativeType("GLenum") int type, @Nullable @NativeType("void const *") float[] pixels) {
-        GL11M.glTexImage2D(target, level, internalformat, width, height, border, format, type, vulkanmod$copyBytes(pixels));
+        GL11C.glTexImage2D(target, level, internalformat, width, height, border, format, type, vulkanmod$copyBytes(pixels));
     }
 
     @Overwrite(remap = false)
     public static void glTexImage2D(@NativeType("GLenum") int target, @NativeType("GLint") int level, @NativeType("GLint") int internalformat, @NativeType("GLsizei") int width, @NativeType("GLsizei") int height, @NativeType("GLint") int border, @NativeType("GLenum") int format, @NativeType("GLenum") int type, @Nullable @NativeType("void const *") double[] pixels) {
-        GL11M.glTexImage2D(target, level, internalformat, width, height, border, format, type, vulkanmod$copyBytes(pixels));
+        GL11C.glTexImage2D(target, level, internalformat, width, height, border, format, type, vulkanmod$copyBytes(pixels));
     }
 
     @Overwrite(remap = false)
@@ -2175,69 +2175,69 @@ public class GL11FacadeM {
 
     @Overwrite(remap = false)
     public static void glTexSubImage2D(@NativeType("GLenum") int target, @NativeType("GLint") int level, @NativeType("GLint") int xoffset, @NativeType("GLint") int yoffset, @NativeType("GLsizei") int width, @NativeType("GLsizei") int height, @NativeType("GLenum") int format, @NativeType("GLenum") int type, @Nullable @NativeType("void const *") ShortBuffer pixels) {
-        GL11M.glTexSubImage2D(target, level, xoffset, yoffset, width, height, format, type, vulkanmod$copyBytes(pixels));
+        GL11C.glTexSubImage2D(target, level, xoffset, yoffset, width, height, format, type, vulkanmod$copyBytes(pixels));
     }
 
     @Overwrite(remap = false)
     public static void glTexSubImage2D(@NativeType("GLenum") int target, @NativeType("GLint") int level, @NativeType("GLint") int xoffset, @NativeType("GLint") int yoffset, @NativeType("GLsizei") int width, @NativeType("GLsizei") int height, @NativeType("GLenum") int format, @NativeType("GLenum") int type, @Nullable @NativeType("void const *") IntBuffer pixels) {
-        GL11M.glTexSubImage2D(target, level, xoffset, yoffset, width, height, format, type, vulkanmod$copyBytes(pixels));
+        GL11C.glTexSubImage2D(target, level, xoffset, yoffset, width, height, format, type, vulkanmod$copyBytes(pixels));
     }
 
     @Overwrite(remap = false)
     public static void glTexSubImage2D(@NativeType("GLenum") int target, @NativeType("GLint") int level, @NativeType("GLint") int xoffset, @NativeType("GLint") int yoffset, @NativeType("GLsizei") int width, @NativeType("GLsizei") int height, @NativeType("GLenum") int format, @NativeType("GLenum") int type, @Nullable @NativeType("void const *") FloatBuffer pixels) {
-        GL11M.glTexSubImage2D(target, level, xoffset, yoffset, width, height, format, type, vulkanmod$copyBytes(pixels));
+        GL11C.glTexSubImage2D(target, level, xoffset, yoffset, width, height, format, type, vulkanmod$copyBytes(pixels));
     }
 
     @Overwrite(remap = false)
     public static void glTexSubImage2D(@NativeType("GLenum") int target, @NativeType("GLint") int level, @NativeType("GLint") int xoffset, @NativeType("GLint") int yoffset, @NativeType("GLsizei") int width, @NativeType("GLsizei") int height, @NativeType("GLenum") int format, @NativeType("GLenum") int type, @Nullable @NativeType("void const *") DoubleBuffer pixels) {
-        GL11M.glTexSubImage2D(target, level, xoffset, yoffset, width, height, format, type, vulkanmod$copyBytes(pixels));
+        GL11C.glTexSubImage2D(target, level, xoffset, yoffset, width, height, format, type, vulkanmod$copyBytes(pixels));
     }
 
     @Overwrite(remap = false)
     public static void glTexSubImage2D(@NativeType("GLenum") int target, @NativeType("GLint") int level, @NativeType("GLint") int xoffset, @NativeType("GLint") int yoffset, @NativeType("GLsizei") int width, @NativeType("GLsizei") int height, @NativeType("GLenum") int format, @NativeType("GLenum") int type, @Nullable @NativeType("void const *") short[] pixels) {
-        GL11M.glTexSubImage2D(target, level, xoffset, yoffset, width, height, format, type, vulkanmod$copyBytes(pixels));
+        GL11C.glTexSubImage2D(target, level, xoffset, yoffset, width, height, format, type, vulkanmod$copyBytes(pixels));
     }
 
     @Overwrite(remap = false)
     public static void glTexSubImage2D(@NativeType("GLenum") int target, @NativeType("GLint") int level, @NativeType("GLint") int xoffset, @NativeType("GLint") int yoffset, @NativeType("GLsizei") int width, @NativeType("GLsizei") int height, @NativeType("GLenum") int format, @NativeType("GLenum") int type, @Nullable @NativeType("void const *") int[] pixels) {
-        GL11M.glTexSubImage2D(target, level, xoffset, yoffset, width, height, format, type, vulkanmod$copyBytes(pixels));
+        GL11C.glTexSubImage2D(target, level, xoffset, yoffset, width, height, format, type, vulkanmod$copyBytes(pixels));
     }
 
     @Overwrite(remap = false)
     public static void glTexSubImage2D(@NativeType("GLenum") int target, @NativeType("GLint") int level, @NativeType("GLint") int xoffset, @NativeType("GLint") int yoffset, @NativeType("GLsizei") int width, @NativeType("GLsizei") int height, @NativeType("GLenum") int format, @NativeType("GLenum") int type, @Nullable @NativeType("void const *") float[] pixels) {
-        GL11M.glTexSubImage2D(target, level, xoffset, yoffset, width, height, format, type, vulkanmod$copyBytes(pixels));
+        GL11C.glTexSubImage2D(target, level, xoffset, yoffset, width, height, format, type, vulkanmod$copyBytes(pixels));
     }
 
     @Overwrite(remap = false)
     public static void glTexSubImage2D(@NativeType("GLenum") int target, @NativeType("GLint") int level, @NativeType("GLint") int xoffset, @NativeType("GLint") int yoffset, @NativeType("GLsizei") int width, @NativeType("GLsizei") int height, @NativeType("GLenum") int format, @NativeType("GLenum") int type, @Nullable @NativeType("void const *") double[] pixels) {
-        GL11M.glTexSubImage2D(target, level, xoffset, yoffset, width, height, format, type, vulkanmod$copyBytes(pixels));
+        GL11C.glTexSubImage2D(target, level, xoffset, yoffset, width, height, format, type, vulkanmod$copyBytes(pixels));
     }
 
     @Overwrite(remap = false)
     public static void glTexParameteriv(@NativeType("GLenum") int target, @NativeType("GLenum") int pname, @NativeType("GLint const *") int[] params) {
         if (params != null && params.length > 0) {
-            GL11M.glTexParameteri(target, pname, params[0]);
+            GL11C.glTexParameteri(target, pname, params[0]);
         }
     }
 
     @Overwrite(remap = false)
     public static void glTexParameterfv(@NativeType("GLenum") int target, @NativeType("GLenum") int pname, @NativeType("GLfloat const *") float[] params) {
         if (params != null && params.length > 0) {
-            GL11M.glTexParameterf(target, pname, params[0]);
+            GL11C.glTexParameterf(target, pname, params[0]);
         }
     }
 
     @Overwrite(remap = false)
     public static void glGetTexParameteriv(@NativeType("GLenum") int target, @NativeType("GLenum") int pname, @NativeType("GLint *") int[] params) {
         if (params != null && params.length > 0) {
-            params[0] = GL11M.glGetTexParameteri(target, pname);
+            params[0] = GL11C.glGetTexParameteri(target, pname);
         }
     }
 
     @Overwrite(remap = false)
     public static void glGetTexParameterfv(@NativeType("GLenum") int target, @NativeType("GLenum") int pname, @NativeType("GLfloat *") float[] params) {
         if (params != null && params.length > 0) {
-            params[0] = GL11M.glGetTexParameterf(target, pname);
+            params[0] = GL11C.glGetTexParameterf(target, pname);
         }
     }
 
