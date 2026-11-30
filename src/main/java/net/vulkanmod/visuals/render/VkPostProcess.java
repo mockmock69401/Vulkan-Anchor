@@ -894,7 +894,8 @@ public final class VkPostProcess {
         if (this.galaxyMap == null) {
             this.galaxyMap = VkImage2D.create(VK_FORMAT_R8G8B8A8_UNORM, GalaxyMap.WIDTH, GalaxyMap.HEIGHT, 1,
                     VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
-            this.galaxySampler = VkSamplers.linearClamp();
+            //2026-11-30 (audit): the anime band map may have made it already (the same linear clamp); a second one leaked the first
+            if (this.galaxySampler == 0) this.galaxySampler = VkSamplers.linearClamp();
             this.galaxyChunks = new long[(GalaxyMap.HEIGHT + GALAXY_ROWS - 1) / GALAXY_ROWS];
             java.util.Arrays.fill(this.galaxyChunks, -1);
         }
@@ -1710,6 +1711,8 @@ public final class VkPostProcess {
         if (this.animeMap != null) this.animeMap.free();
         if (this.paintedAtlas != null) this.paintedAtlas.free();
         if (this.galaxySampler != 0) VkSamplers.free(this.galaxySampler);
+        //2026-11-30 (audit): the painted clouds' sampler was never freed (one leaked per renderer rebuild that drew them)
+        if (this.paintedSampler != 0) VkSamplers.free(this.paintedSampler);
         if (this.weather != null) this.weather.free();
         if (this.weatherRound != null) this.weatherRound.free();
         if (this.weatherUniformBuffer != null) this.weatherUniformBuffer.free();

@@ -16,6 +16,6 @@ public class ModelBakeryM {
 
     @Inject(method = "bakeModels", at = @At("RETURN"), require = 0)
     private void vulkanmod$endBakes(CallbackInfo ci) {
-        BakedQuadDeduplicator.resetBake();
+        BakedQuadDeduplicator.bakesDone();
     }
 }
