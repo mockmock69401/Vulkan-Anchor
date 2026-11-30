@@ -145,6 +145,9 @@ public final class VisualsRenderer {
     private TerrainLightTarget terrainLight;
     private VkEdgeCover edgeCover;
     private VkShadowMaps shadows;
+    /** Whether this world's dimension can have sun or star shadows (ensureShadows makes the maps), and frames since they were last wanted. */
+    private boolean shadowsAllowed;
+    private int shadowsIdle;
     //2026-10-29: the entity shadow map; null without sun shadows or when it could not be built
     private VkEntityShadows entityShadows;
     private VkPostProcess post;
@@ -184,11 +187,10 @@ public final class VisualsRenderer {
             this.heldLight = new HeldLightSystem();
             this.terrainLight = new TerrainLightTarget(this.deferred);
             this.edgeCover = createEdgeCover();
-            //P7j final review: a dimension without sky light never draws them; 2026-11-24: but the End, whose bright star casts (EndStarLight)
-            this.shadows = DimensionSkies.skyLit(level) || level.effects().skyType() == DimensionSpecialEffects.SkyType.END
-                    ? createShadowMaps() : null;
-            //2026-10-29: with the sun shadows only
-            this.entityShadows = this.shadows != null ? VkEntityShadows.create() : null;
+            //P7j final review: a dimension without sky light never draws them; 2026-11-24: but the End, whose bright star casts (EndStarLight).
+            // 2026-11-30 (audit): the maps (seven 8192x2048 depth images, ~450 MB, and the entity map) are made by ensureShadows the
+            // first frame that wants them; they were made for every such dimension, with the post-process or the sun shadows off too
+            this.shadowsAllowed = DimensionSkies.skyLit(level) || level.effects().skyType() == DimensionSpecialEffects.SkyType.END;
             this.post = createPostProcess(this.deferred);
             if (this.post != null) {
                 //After 3b: the noise map follows the cloud size and count (refreshCloudMap rebuilds it when they change)
@@ -201,7 +203,7 @@ public final class VisualsRenderer {
             this.depthCapture = this.post == null ? null : createDepthCapture(this.deferred);
             VkFrames.addListener(this.frameListener);
             this.listening = true;
-            VisualsLog.info("Visuals renderer created: sun shadows " + (this.shadows != null ? "on" : "off") + ", edge cover "
+            VisualsLog.info("Visuals renderer created: sun shadows " + (this.shadowsAllowed ? "when on" : "none here") + ", edge cover "
                     + (this.edgeCover != null ? "on" : "off") + ", " + ShadingSettings.from(VisualsConfig.get()).describe() + ", post-process "
                     + (this.post != null ? PostProcessSettings.from(VisualsConfig.get()).describe() : "unavailable"));
         } catch (RuntimeException | LinkageError e) {
@@ -262,6 +264,38 @@ public final class VisualsRenderer {
     }
 
     /**
+     * 2026-11-30 (audit): the shadow maps and the entity map exist while this frame (serial) wants sun or star shadows: made the
+     * first frame that does, retired (freed once the GPU is past serial) after SHADOWS_IDLE_FRAMES frames without. A map that cannot
+     * be made turns the shadows off for the world, as a failed draw does.
+     */
+    private void ensureShadows(boolean want, long serial) {
+        if (!this.shadowsAllowed || this.shadowsFailed) return;
+        if (want) {
+            this.shadowsIdle = 0;
+            if (this.shadows != null) return;
+            this.shadows = createShadowMaps();
+            if (this.shadows == null) {
+                this.shadowsFailed = true;
+                return;
+            }
+            //2026-10-29: with the sun shadows only
+            this.entityShadows = VkEntityShadows.create();
+        } else if (this.shadows != null && ++this.shadowsIdle >= SHADOWS_IDLE_FRAMES) {
+            VkShadowMaps maps = this.shadows;
+            VkEntityShadows entity = this.entityShadows;
+            this.shadows = null;
+            this.entityShadows = null;
+            this.deferred.retire(() -> {
+                maps.free();
+                if (entity != null) entity.free();
+            }, serial);
+        }
+    }
+
+    /** Frames without sun shadows before their maps are freed: a setting switched off and on again keeps them. */
+    static final int SHADOWS_IDLE_FRAMES = 600;
+
+    /**
      * WorldRenderer.renderSectionLayer after the cutout terrain: this frame's shading choice and sun views, the extensions' and
      * the shadows' work outside the main pass, the extensions' composite and the edge cover inside it, then the atmosphere.
      */
@@ -303,9 +337,10 @@ public final class VisualsRenderer {
                 BlockPos camera = BlockPos.containing(cameraX, cameraY, cameraZ);
                 this.skyExposure.update(SkyExposure.target(level.getBrightness(LightLayer.SKY, camera) / 15f, airAbove(level, camera)), System.nanoTime());
             }
+            boolean end = level != null && level.effects().skyType() == DimensionSpecialEffects.SkyType.END;
+            this.ensureShadows(settings.enabled() && (plan.shadows() || EndStarLight.on(settings, end)), serial);
             //2026-11-24 (EndStarLight): in the End under the Anime sky its bright star casts the shadows
-            boolean starLight = this.shadowsOn() && level != null && EndStarLight.on(settings,
-                    level.effects().skyType() == DimensionSpecialEffects.SkyType.END);
+            boolean starLight = this.shadowsOn() && level != null && EndStarLight.on(settings, end);
             EndStarLight.use(starLight);
             this.lightingChoice = starLight ? LightingChoice.star(serial, this.post != null && !this.postFailed, this.atmosphere != null)
                     : LightingChoice.of(serial, settings, this.post != null && !this.postFailed, this.atmosphere != null, fogCoversAll, hasSky);
