@@ -208,8 +208,12 @@ public abstract class GameRendererMixin {
             pairs.add(
                     Pair.of(new ShaderInstance(provider, "rendertype_eyes", DefaultVertexFormat.NEW_ENTITY),
                     (shaderInstance) -> rendertypeEyesShader = shaderInstance));
+            //2026-11-30 (audit): one instance for the energy swirl and the breeze wind (vanilla's breeze_wind shader does not compile here),
+            // as for entity_no_cull: a second one under the same name displaced the first from the shader map, which then leaked a pipeline
+            // on every reload
+            ShaderInstance energySwirl = new ShaderInstance(provider, "rendertype_energy_swirl", DefaultVertexFormat.NEW_ENTITY);
             pairs.add(
-                    Pair.of(new ShaderInstance(provider, "rendertype_energy_swirl", DefaultVertexFormat.NEW_ENTITY),
+                    Pair.of(energySwirl,
                     (shaderInstance) -> rendertypeEnergySwirlShader = shaderInstance));
             pairs.add(
                     Pair.of(new ShaderInstance(provider, "rendertype_leash", DefaultVertexFormat.POSITION_COLOR_LIGHTMAP),
@@ -293,7 +297,7 @@ public abstract class GameRendererMixin {
                     Pair.of(positionColor,
                     (shaderInstance) -> rendertypeGuiGhostRecipeOverlayShader = shaderInstance));
             pairs.add(
-                    Pair.of(new ShaderInstance(provider, "rendertype_energy_swirl", DefaultVertexFormat.NEW_ENTITY),
+                    Pair.of(energySwirl,
                     (shaderInstance) -> rendertypeBreezeWindShader = shaderInstance));
 
             this.loadBlurEffect(provider);
