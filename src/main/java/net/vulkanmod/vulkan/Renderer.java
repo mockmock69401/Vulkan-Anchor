@@ -790,6 +790,9 @@ public class Renderer {
             blendConstantsApplied = false;
             //a pipeline with a static line width leaves the dynamic one undefined for the next line pipeline
             if (!currentState.drawsLines()) lineWidthValid = false;
+            //2026-11-30 (audit): so does one without the stencil test for the stencil reference and masks (static there): a stencil
+            // pipeline bound again with the same values drew with them undefined (minimap and portal masks)
+            stencilStateApplied = false;
         }
 
         if (!lineWidthValid && currentState.drawsLines()) {
@@ -877,6 +880,7 @@ public class Renderer {
         boundPipeline = null;
         boundPipelineHandle = 0;
         lineWidthValid = false;
+        stencilStateApplied = false;
     }
 
     private static void resetDynamicState(VkCommandBuffer commandBuffer) {
