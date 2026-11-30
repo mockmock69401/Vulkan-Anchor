@@ -83,8 +83,8 @@ public final class LodTarget {
                     VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
             depth = VkImage2D.createDepth(this.depthFormat, width, height,
                     VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
-            //The snapshot's copies of the LOD before the translucents (snapshotBeforeTranslucents)
-            bandColour = VkImage2D.create(COLOUR_FORMAT, width, height, 1, VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
+            //The snapshot's copy of the LOD depth before the translucents (snapshotBeforeTranslucents); 2026-11-30 (audit): its colour
+            // copy only once a snapshot asks for the band (bandColourImage): no caller does, and it was a full-size image never written
             bandDepth = VkImage2D.createDepth(this.depthFormat, width, height, VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
             light = VkImage2D.create(LIGHT_FORMAT, width, height, 1, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
             framebuffer = createFramebuffer(this.clearPass, colour.view(), depth.view(), light.view(), width, height);
@@ -99,7 +99,7 @@ public final class LodTarget {
         }
         this.colour = colour;
         this.depth = depth;
-        this.bandColour = bandColour;
+        this.bandColour = null;
         this.bandDepth = bandDepth;
         this.light = light;
         this.framebuffer = framebuffer;
@@ -168,16 +168,25 @@ public final class LodTarget {
                 VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
                 VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
         if (!band) return;
+        VkImage2D bandColour = this.bandColourImage();
         this.colour.transition(cmd, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                 VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
         //Last frame's reader; the copy rewrites it whole
-        this.bandColour.transitionFromUndefined(cmd, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+        bandColour.transitionFromUndefined(cmd, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
                 VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
-        copy(cmd, this.colour, this.bandColour, VK_IMAGE_ASPECT_COLOR_BIT, this.width, this.height);
-        this.bandColour.transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+        copy(cmd, this.colour, bandColour, VK_IMAGE_ASPECT_COLOR_BIT, this.width, this.height);
+        bandColour.transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
                 VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
         this.colour.transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
                 VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+    }
+
+    /** The band's colour copy at the target's size, made the first time a snapshot takes the band (ensureSize drops it). */
+    private VkImage2D bandColourImage() {
+        if (this.bandColour == null) {
+            this.bandColour = VkImage2D.create(COLOUR_FORMAT, this.width, this.height, 1, VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
+        }
+        return this.bandColour;
     }
 
     private static void copy(VkCommandBuffer cmd, VkImage2D src, VkImage2D dst, int aspect, int width, int height) {
@@ -217,7 +226,7 @@ public final class LodTarget {
         if (this.colour == null) return;
         this.colour.tick();
         this.depth.tick();
-        this.bandColour.tick();
+        if (this.bandColour != null) this.bandColour.tick();
         this.bandDepth.tick();
         this.light.tick();
     }

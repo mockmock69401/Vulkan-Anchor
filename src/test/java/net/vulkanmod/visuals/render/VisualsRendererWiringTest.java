@@ -258,7 +258,11 @@ class VisualsRendererWiringTest {
         assertTrue(calls(SYSTEM, "prepareShadows").contains("VkShadowMaps.prepare"));
         assertTrue(calls(SYSTEM, "drawShadows").contains("VkShadowMaps.draw"));
         assertTrue(calls(SYSTEM, "onRecordingStarted").contains("VkShadowMaps.tick"));
-        assertTrue(inOrder(calls(SYSTEM, "<init>"), List.of("DimensionSkies.skyLit", "VisualsRenderer.createShadowMaps")), calls(SYSTEM, "<init>").toString());
+        //2026-11-30: made the first frame that wants them, before the frame plans its shadow views; retired after a while without
+        assertTrue(inOrder(frame, List.of("VisualsRenderer.ensureShadows", "ShadowFrame.of")), frame.toString());
+        List<String> ensure = calls(SYSTEM, "ensureShadows");
+        assertTrue(ensure.contains("VisualsRenderer.createShadowMaps") && ensure.contains("VkEntityShadows.create")
+                && ensure.contains("DeferredFree.retire"), ensure.toString());
     }
 
     /** Design 3.3, review focus 5: the lighting reads this frame's cascades, or the main depth in their place (PostInputs). */

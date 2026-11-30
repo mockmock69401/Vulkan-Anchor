@@ -59,13 +59,20 @@ class NoSkyDimensionTest {
         assertFalse(VisualsRenderer.Plan.of(false, PostProcessSettings.from(new VisualsConfig())).cloudLayer(), "no sky light, no clouds");
     }
 
-    /** The frame and the post-process both decide by the plan; the shadow maps are only built in a dimension with sky light. */
+    /**
+     * The frame and the post-process both decide by the plan; the shadow maps are only built in a dimension with sky light (the
+     * constructor checks it), and 2026-11-30 only once a frame wants them (ensureShadows, after the plan).
+     */
     @Test
     void theRendererFollowsThePlan() throws Exception {
-        assertTrue(calls(RENDERER, "frame").contains("VisualsRenderer$Plan.of"), calls(RENDERER, "frame").toString());
+        List<String> frame = calls(RENDERER, "frame");
+        assertTrue(frame.contains("VisualsRenderer$Plan.of"), frame.toString());
         assertTrue(calls(RENDERER, "postProcess").contains("VisualsRenderer$Plan.of"), calls(RENDERER, "postProcess").toString());
         List<String> init = calls(RENDERER, "<init>");
-        assertTrue(Bytecode.inOrder(init, List.of("DimensionSkies.skyLit", "VisualsRenderer.createShadowMaps")), init.toString());
+        assertTrue(init.contains("DimensionSkies.skyLit"), init.toString());
+        assertFalse(init.contains("VisualsRenderer.createShadowMaps"), init.toString());
+        assertTrue(Bytecode.inOrder(frame, List.of("VisualsRenderer$Plan.of", "VisualsRenderer.ensureShadows")), frame.toString());
+        assertTrue(calls(RENDERER, "ensureShadows").contains("VisualsRenderer.createShadowMaps"));
         assertTrue(calls(RENDERER, "createShadowMaps").contains("VkShadowMaps.<init>"));
     }
 }
