@@ -10,6 +10,8 @@ import net.vulkanmod.gl.GlVertexArray;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL40C;
+import org.lwjgl.opengl.GL41C;
 import org.lwjgl.opengl.GL45C;
 import org.lwjgl.system.NativeType;
 import org.spongepowered.asm.mixin.Mixin;
@@ -579,14 +581,14 @@ public class GL45M {
 
     @Overwrite(remap = false)
     public static int glCreateProgramPipelines() {
-        return GL41M.glGenProgramPipelines();
+        return GL41C.glGenProgramPipelines();
     }
 
     @Overwrite(remap = false)
     public static void glCreateProgramPipelines(int[] p0) {
         if (p0 != null) {
             for (int i = 0; i < p0.length; i++) {
-                p0[i] = GL41M.glGenProgramPipelines();
+                p0[i] = GL41C.glGenProgramPipelines();
             }
         }
     }
@@ -595,7 +597,7 @@ public class GL45M {
     public static void glCreateProgramPipelines(java.nio.IntBuffer p0) {
         if (p0 != null) {
             for (int i = p0.position(); i < p0.limit(); i++) {
-                p0.put(i, GL41M.glGenProgramPipelines());
+                p0.put(i, GL41C.glGenProgramPipelines());
             }
         }
     }
@@ -638,14 +640,14 @@ public class GL45M {
 
     @Overwrite(remap = false)
     public static int glCreateTransformFeedbacks() {
-        return GL40M.glGenTransformFeedbacks();
+        return GL40C.glGenTransformFeedbacks();
     }
 
     @Overwrite(remap = false)
     public static void glCreateTransformFeedbacks(int[] p0) {
         if (p0 != null) {
             for (int i = 0; i < p0.length; i++) {
-                p0[i] = GL40M.glGenTransformFeedbacks();
+                p0[i] = GL40C.glGenTransformFeedbacks();
             }
         }
     }
@@ -654,7 +656,7 @@ public class GL45M {
     public static void glCreateTransformFeedbacks(java.nio.IntBuffer p0) {
         if (p0 != null) {
             for (int i = p0.position(); i < p0.limit(); i++) {
-                p0.put(i, GL40M.glGenTransformFeedbacks());
+                p0.put(i, GL40C.glGenTransformFeedbacks());
             }
         }
     }
