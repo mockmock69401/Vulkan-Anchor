@@ -35,8 +35,7 @@ public class ChunkAreaManager {
 
         int t = (width >> AREA_SH_XZ) + 2;
 
-        int relativeHeight = height - (minHeight >> 4);
-        this.ySize = (relativeHeight & 0x5) == 0 ? (relativeHeight >> AREA_SH_Y) : (relativeHeight >> AREA_SH_Y) + 1;
+        this.ySize = areaLayers(height);
 
 
         if ((t & 1) == 0)
@@ -175,6 +174,15 @@ public class ChunkAreaManager {
         chunkArea = this.chunkAreasArr[this.getAreaIndex(x1, AreaY, z1)];
 
         return chunkArea;
+    }
+
+    /**
+     * 2026-11-30 (audit): the area layers that hold sectionLayers sections, counted from the level's bottom as getChunkArea does.
+     * The old formula, (height - minY / 16) rounded up with a bit test, gave too few layers for some dimensions (minY 64 with 12
+     * sections, a 32-block dimension: an index out of bounds on the render thread) and one layer too many for the overworld.
+     */
+    static int areaLayers(int sectionLayers) {
+        return Math.max(1, (sectionLayers + HEIGHT - 1) >> AREA_SH_Y);
     }
 
     public ChunkArea getChunkArea(int idx) {
