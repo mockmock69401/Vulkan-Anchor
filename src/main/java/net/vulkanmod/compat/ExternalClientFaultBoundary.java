@@ -94,7 +94,7 @@ public final class ExternalClientFaultBoundary {
     }
 
     private static void logSuppressedFailure(String key, RuntimeException exception) {
-        Initializer.LOGGER.warn("Suppressed external failure at {}. Gameplay may continue with that external feature disabled for this session.",
+        Initializer.LOGGER.warn("Suppressed external failure at {}: the rest of that step is skipped each time it fails (logged once).",
                 key, exception);
     }
 }
