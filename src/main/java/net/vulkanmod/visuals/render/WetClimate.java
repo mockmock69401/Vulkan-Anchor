@@ -24,6 +24,16 @@ public final class WetClimate {
      * Once a frame: while wanted (it rains, or the ground is wet) the map around the camera; otherwise it stays as it is (its cells stay
      * right: biomes do not move). A failure (a modded level) leaves no map: the wetness is then the camera's alone, as before.
      */
+    /** 2026-11-30 (audit): on leaving a world (Visuals.levelChanged): the level and its cached chunk were kept until the next world's update. */
+    public static void forget() {
+        level = null;
+        columns = null;
+        MAP.clear();
+        ready = false;
+        changed = true;
+        lastNanos = Long.MIN_VALUE;
+    }
+
     static void update(ClientLevel lvl, BlockPos camera, boolean wanted, boolean rainsHere) {
         rainsAtCamera = rainsHere;
         cameraX = camera.getX() + 0.5;

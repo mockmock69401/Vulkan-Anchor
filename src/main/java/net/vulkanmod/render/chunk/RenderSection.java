@@ -407,6 +407,18 @@ public class RenderSection {
         this.updateGlobalBlockEntities(Set.of());
     }
 
+    /**
+     * 2026-11-30 (audit): the map is static, keyed by section: a grid dropped by allChanged (render distance, resource reload, F3+A,
+     * dimension change, leaving the world) stayed reachable through its sections that held a block entity drawn outside its section
+     * (beacons, structure blocks, big modded block entities), and with them the previous ClientLevel. WorldRenderer forgets them all when
+     * it drops its grid; vanilla's LevelRenderer set is cleared there too.
+     */
+    public static void forgetGlobalBlockEntities() {
+        synchronized (globalBlockEntitiesMap) {
+            globalBlockEntitiesMap.clear();
+        }
+    }
+
     private void resetDrawParameters() {
         if (this.chunkArea == null)
             return;

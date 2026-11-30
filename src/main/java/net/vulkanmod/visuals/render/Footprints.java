@@ -184,6 +184,11 @@ public final class Footprints {
         prints = RING.size();
     }
 
+    /** 2026-11-30 (audit): on leaving a world (Visuals.levelChanged): the level was kept until the next world's update. */
+    public static void forget() {
+        reset(null);
+    }
+
     private static void reset(ClientLevel lvl) {
         RING.clear();
         LAST.clear();

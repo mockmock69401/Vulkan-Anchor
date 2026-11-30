@@ -81,7 +81,8 @@ public final class StepSmoothing {
                 && !p.isInWater() && !p.isInLava() && !p.isSwimming() && !p.onClimbable() && !p.isAutoSpinAttack();
     }
 
-    private static void forget() {
+    /** 2026-11-30 (audit): on leaving a world (Visuals.levelChanged): the player and its level were kept until the next camera setup. */
+    public static void forget() {
         MATH.reset();
         entity = null;
         level = null;

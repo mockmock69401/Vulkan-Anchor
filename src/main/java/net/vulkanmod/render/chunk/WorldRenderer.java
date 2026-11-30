@@ -297,6 +297,7 @@ public class WorldRenderer {
             synchronized (this.globalBlockEntities) {
                 this.globalBlockEntities.clear();
             }
+            RenderSection.forgetGlobalBlockEntities();
 
             this.sectionGrid = new SectionGrid(this.level, this.renderDistance);
             this.sectionGraph = new SectionGraph(this.level, this.sectionGrid, this.taskDispatcher);
@@ -316,6 +317,7 @@ public class WorldRenderer {
     public void setLevel(@Nullable ClientLevel level) {
         //The visuals free everything of the old level first; allChanged builds them again
         Visuals.shutdown();
+        Visuals.levelChanged();
         this.lastCameraX = Float.MIN_VALUE;
         this.lastCameraY = Float.MIN_VALUE;
         this.lastCameraZ = Float.MIN_VALUE;
@@ -333,6 +335,7 @@ public class WorldRenderer {
                 this.sectionGrid.releaseAllBuffers();
                 this.sectionGrid = null;
             }
+            RenderSection.forgetGlobalBlockEntities();
 
             this.taskDispatcher.stopThreads();
 

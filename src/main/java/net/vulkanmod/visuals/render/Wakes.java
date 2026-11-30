@@ -46,6 +46,12 @@ public final class Wakes {
     }
 
     /** One frame at the flow clock's seconds: every entity at the surface moves its trail on. */
+    /** 2026-11-30 (audit): on leaving a world (Visuals.levelChanged): the level and the trails were kept until the next world's update. */
+    public static void forget() {
+        TRAILS.clear();
+        level = null;
+    }
+
     public static void update(ClientLevel lvl, double seconds, float partialTick, Vec3 camera) {
         now = seconds;
         if (lvl == null || strength() <= 0) {

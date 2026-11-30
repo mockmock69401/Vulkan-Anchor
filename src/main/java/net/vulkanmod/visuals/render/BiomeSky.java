@@ -99,6 +99,12 @@ public final class BiomeSky {
     }
 
     /** As update, with the frame's thunder level (cover()). */
+    /** 2026-11-30 (audit): on leaving a world (Visuals.levelChanged): the sampled level was kept until the next world's update. */
+    public static void forget() {
+        sampledLevel = null;
+        lastSeconds = Double.NaN;
+    }
+
     public static void update(ClientLevel level, double x, double y, double z, double seconds, float thunderLevel) {
         thunder = Float.isFinite(thunderLevel) ? thunderLevel : 0;
         boolean sky = level != null && level.dimensionType().hasSkyLight() && level.effects().skyType() == DimensionSpecialEffects.SkyType.NORMAL;
