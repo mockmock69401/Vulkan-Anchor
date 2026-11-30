@@ -66,9 +66,9 @@ public final class VkVanillaShadows {
 
     /**
      * Inside a cascade's render pass, after the extensions' casters. Sections farther than casterRadius blocks from the camera
-     * (horizontally) are left out.
+     * (horizontally) are left out, and of a sliced refresh's (slices > 1) only those of slice (ShadowMath.vanillaSlice) are drawn.
      */
-    public void draw(VkCommandBuffer cmd, long renderPass, ShadowMath.Cascade cascade, float casterRadius) {
+    public void draw(VkCommandBuffer cmd, long renderPass, ShadowMath.Cascade cascade, float casterRadius, int slice, int slices) {
         this.lastSections = 0;
         this.lastSkipped = 0;
         if (this.disabled || cascade == null) return;
@@ -76,7 +76,11 @@ public final class VkVanillaShadows {
             WorldRenderer world = WorldRenderer.getInstance();
             SectionGrid grid = world == null ? null : world.getSectionGrid();
             if (grid == null || grid.sections == null) return;
-            List<VanillaShadowCasters.Area> areas = VanillaShadowCasters.collect(sections(grid.sections, cascade.cameraX(), cascade.cameraZ(), casterRadius), cascade.viewProjection(),
+            if (grid != this.collectorGrid.get()) {
+                this.collector.forget();//the old grid's chunk areas
+                this.collectorGrid = new java.lang.ref.WeakReference<>(grid);
+            }
+            List<VanillaShadowCasters.Area> areas = this.collector.collect(sections(grid, cascade.cameraX(), cascade.cameraZ(), casterRadius, slice, slices), cascade.viewProjection(),
                     cascade.cameraX(), cascade.cameraY(), cascade.cameraZ(), casterRadius);
             if (areas.isEmpty()) return;
             long atlas = atlasView();
@@ -137,29 +141,68 @@ public final class VkVanillaShadows {
      * VulkanMod draws (ChunkStatusMap.chunkRenderReady, as the edge cover checks): a section over a chunk not ready can hold an old
      * build, which VulkanMod does not draw and so should not cast either.
      */
-    private List<VanillaShadowCasters.Section> sections(RenderSection[] grid, double camX, double camZ, float casterRadius) {
+    private List<VanillaShadowCasters.Section> sections(SectionGrid sectionGrid, double camX, double camZ, float casterRadius, int slice, int slices) {
         //2026-11-21 (the user's 1% lows, JFR): a view per section and a new list per cascade drawn were 2% of the render thread's garbage;
         // the list is this object's (draw uses it before it returns) and a grid slot's view is kept while it holds the same section
+        RenderSection[] grid = sectionGrid.sections;
         if (this.views.length != grid.length) this.views = new SectionView[grid.length];
         List<VanillaShadowCasters.Section> out = this.casters;
         out.clear();
         float reach = casterRadius + 16;
+        int width = sectionGrid.getGridWidth(), height = sectionGrid.getGridHeight();
+        if (width <= 0 || height <= 0 || grid.length != width * height * width) return out;
+        //2026-11-30: only the section columns within reach (the close and near cascades' 64 blocks are ~300 of ~57,000 slots at
+        // render distance 24), and of a sliced refresh only its slice's columns (every 8th along x): every slot was visited for every
+        // cascade drawn, which over a refresh's 8 slices would have been 8 whole walks
+        int x0 = firstColumn(camX, reach, width), nx = columnCount(camX, reach, width);
+        int z0 = firstColumn(camZ, reach, width), nz = columnCount(camZ, reach, width);
+        int step = Math.max(1, slices);
         net.vulkanmod.render.chunk.ChunkStatusMap ready = net.vulkanmod.render.chunk.ChunkStatusMap.INSTANCE;
-        for (int i = 0; i < grid.length; i++) {
-            RenderSection s = grid[i];
-            if (s == null || !s.isCompiled() || s.isCompletelyEmpty()) continue;
-            if (Math.abs(s.xOffset() + 8 - camX) > reach || Math.abs(s.zOffset() + 8 - camZ) > reach) continue;
-            if (ready != null && !ready.chunkRenderReady(s.xOffset() >> 4, s.zOffset() >> 4)) continue;
-            SectionView v = this.views[i];
-            if (v == null || v.section() != s) this.views[i] = v = new SectionView(s);
-            out.add(v);
+        for (int z = z0; z < z0 + nz; z++) {
+            int gz = Math.floorMod(z, width);
+            for (int x = x0 + firstInSlice(x0, z, slice, slices); x < x0 + nx; x += step) {
+                int gx = Math.floorMod(x, width);
+                for (int y = 0; y < height; y++) {
+                    int i = (gz * height + y) * width + gx;
+                    RenderSection s = grid[i];
+                    if (s == null || !s.isCompiled() || s.isCompletelyEmpty()) continue;
+                    //a slot not yet moved to this column holds another section, drawn (or not) with its own column
+                    if (ShadowMath.vanillaSlice(s.xOffset() >> 4, s.zOffset() >> 4, slices) != slice) continue;
+                    if (Math.abs(s.xOffset() + 8 - camX) > reach || Math.abs(s.zOffset() + 8 - camZ) > reach) continue;
+                    if (ready != null && !ready.chunkRenderReady(s.xOffset() >> 4, s.zOffset() >> 4)) continue;
+                    SectionView v = this.views[i];
+                    if (v == null || v.section() != s) this.views[i] = v = new SectionView(s);
+                    out.add(v);
+                }
+            }
         }
         return out;
     }
 
-    /** sections()'s list and kept views (by grid index). */
+    /**
+     * The first section column (x or z) whose centre may lie within reach of cam; columnCount follow it. A reach that spans the
+     * grid gives the width columns around the camera, one per grid slot.
+     */
+    static int firstColumn(double cam, float reach, int width) {
+        int first = (int) Math.floor((cam - reach - 8) / 16), last = (int) Math.floor((cam + reach - 8) / 16) + 1;
+        return last - first + 1 >= width ? (int) Math.floor(cam / 16) - width / 2 : first;
+    }
+
+    static int columnCount(double cam, float reach, int width) {
+        int first = (int) Math.floor((cam - reach - 8) / 16), last = (int) Math.floor((cam + reach - 8) / 16) + 1;
+        return Math.min(width, last - first + 1);
+    }
+
+    /** The offset from x0 of the first column x >= x0 of row z in slice (ShadowMath.vanillaSlice), 0 when unsliced. */
+    static int firstInSlice(int x0, int z, int slice, int slices) {
+        return slices <= 1 ? 0 : Math.floorMod(slice - 3 * z - x0, slices);
+    }
+
+    /** sections()'s list, kept views (by grid index) and the collector's grouping (for collectorGrid's areas). */
     private final List<VanillaShadowCasters.Section> casters = new ArrayList<>();
     private SectionView[] views = new SectionView[0];
+    private final VanillaShadowCasters.Collector collector = new VanillaShadowCasters.Collector();
+    private java.lang.ref.WeakReference<SectionGrid> collectorGrid = new java.lang.ref.WeakReference<>(null);
 
     private record SectionView(RenderSection section) implements VanillaShadowCasters.Section {
         @Override
@@ -198,6 +241,9 @@ public final class VkVanillaShadows {
     }
 
     public void free() {
+        this.collector.forget();
+        this.casters.clear();
+        this.views = new SectionView[0];
         this.program.free();
         VkSamplers.free(this.sampler);
     }

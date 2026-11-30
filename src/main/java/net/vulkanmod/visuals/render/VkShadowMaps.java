@@ -297,7 +297,7 @@ public final class VkShadowMaps {
      * then the depth-only pass with the extensions' casters and the vanilla terrain (when vanillaOn, out to
      * ShadowMath.vanillaRadius), then the map is made readable by the lighting pass. Ruling R12: the context (one per cascade,
      * shared by the compute and the casters) carries both streams. A refresh slice (performance, 2026-10-21) draws into the spare
-     * image, the first clearing it and taking the vanilla casters, the others loading it; the last makes it readable and swaps it
+     * image, the first clearing it, the others loading it, each with its share of the vanilla casters; the last makes it readable and swaps it
      * in for the refreshed map.
      */
     public void draw(VkCommandBuffer cmd, VkUploadStream upload, VkDownloadStream download, boolean vanillaOn, int renderDistanceChunks,
@@ -336,11 +336,12 @@ public final class VkShadowMaps {
                 e.drawShadowCasters(cmd, pass, ctx);
             }
             //Fork design 4.3: VulkanMod's vanilla terrain casts into every cascade (the far one too: without LODs it is the only caster);
-            // a refresh takes it with its first slice
-            if (vanillaOn && this.vanilla != null && slice == 0) {
+            // 2026-11-30: a refresh spreads it over its slices as it does the LOD casters (ShadowMath.vanillaSlice); its first slice
+            // took it all, the render thread's slowest frame every 8 frames
+            if (vanillaOn && this.vanilla != null) {
                 VkGpuTimer.mark(cmd, c.vanillaLabel);
                 this.vanilla.draw(cmd, this.renderPass, c.pending, ShadowMath.vanillaRadius(c.which, renderDistanceChunks,
-                        ShadowMath.nearReach(VisualsConfig.get().shadowDistance, renderDistanceChunks)));
+                        ShadowMath.nearReach(VisualsConfig.get().shadowDistance, renderDistanceChunks)), slice, slices);
                 c.vanillaStats = this.vanilla.stats();
             }
             vkCmdEndRenderPass(cmd);

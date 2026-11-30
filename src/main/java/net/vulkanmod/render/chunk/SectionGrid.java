@@ -313,5 +313,15 @@ public class SectionGrid {
     public int getSectionCount() {
         return this.sections.length;
     }
+
+    /** Sections along x and along z: sections[(z * height + y) * width + x], x and z the section coordinates modulo the width. */
+    public int getGridWidth() {
+        return this.gridWidth;
+    }
+
+    /** Sections along y, from the level's bottom. */
+    public int getGridHeight() {
+        return this.gridHeight;
+    }
 }
 

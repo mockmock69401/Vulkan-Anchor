@@ -89,6 +89,15 @@ public final class ShadowMath {
      */
     public static final int SHADOW_DISTANCE_MIN = 2, SHADOW_DISTANCE_MAX = (int) (NEAR_RADIUS / 16);
 
+    /**
+     * 2026-11-30 (frame-time CSVs, framedrop rt2: the far refresh's first slice took every vanilla caster out to the render distance,
+     * 1 to 1.5 ms more render thread every 8th frame, which made most of the slowest 1% of frames): the slice of a sliced refresh that
+     * draws the vanilla sections of column (sectionX, sectionZ). Diagonal stripes split any square around the camera evenly.
+     */
+    static int vanillaSlice(int sectionX, int sectionZ, int slices) {
+        return slices <= 1 ? 0 : Math.floorMod(sectionX + 3 * sectionZ, slices);
+    }
+
     /** How far from the camera (horizontally, in blocks) vanilla sections cast into a cascade, at the default shadow distance. */
     public static float vanillaRadius(Which which, int renderDistanceChunks) {
         return vanillaRadius(which, renderDistanceChunks, VanillaShadowCasters.REACH);
