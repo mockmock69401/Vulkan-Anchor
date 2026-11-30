@@ -56,6 +56,19 @@ public final class Visuals {
     }
 
     /**
+     * 2026-11-30 (audit): WorldRenderer.setLevel (another world, or none after leaving one): the visuals' static per-level state lets
+     * go of the old level, its chunks and player. Footprints, Wakes, WetClimate, BiomeSky and StepSmoothing replaced it only when the
+     * next world updated them, so the whole old world stayed in memory on the menus and through the next join.
+     */
+    public static void levelChanged() {
+        net.vulkanmod.visuals.render.Footprints.forget();
+        net.vulkanmod.visuals.render.Wakes.forget();
+        net.vulkanmod.visuals.render.WetClimate.forget();
+        net.vulkanmod.visuals.render.BiomeSky.forget();
+        net.vulkanmod.visuals.camera.StepSmoothing.forget();
+    }
+
+    /**
      * 2026-10-31 (the user: turning on a font resource pack in game froze it): a reload's allChanged runs inside a frame (its
      * LoadingOverlay renders it), whose commands, not yet submitted, use the old renderer's buffers and images (VK_ERROR_DEVICE_LOST
      * once they were destroyed). Inside a frame they are freed after it completes (afterFrame: MemoryManager's frame ops, run once
