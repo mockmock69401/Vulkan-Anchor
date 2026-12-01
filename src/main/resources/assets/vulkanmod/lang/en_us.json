@@ -81,7 +81,7 @@
   "vulkanmod.options.textAntialiasing.tooltip": "Smooths font text so signs stay readable from far away or at an angle, and text from font packs looks clean. Applies immediately; uses slightly more video memory.",
   "vulkanmod.options.textureAnimations.tooltip": "Updates animated textures such as water, lava, fire, and portals. Disabling it makes those textures static and reduces animation-update work.",
   "vulkanmod.options.renderScale": "Render Scale",
-  "vulkanmod.options.renderScale.tooltip": "Renders the 3D scene at a percentage of the window resolution, then scales it to the display. Lower values greatly reduce GPU load but make the world look softer; the interface stays readable.",
+  "vulkanmod.options.renderScale.tooltip": "Renders the 3D scene at a percentage of the window resolution, then scales it to the display. Lower values greatly reduce GPU load but make the world look softer; the interface stays readable. Unavailable while FSR 3.1 Upscaling is on, which sets the resolution itself.",
   "vulkanmod.options.builderThreads": "Chunk Builder Threads",
   "vulkanmod.options.builderThreads.auto": "Auto",
   "vulkanmod.options.builderThreads.tooltip": "Controls background chunk-building workers. Auto leaves CPU headroom for Minecraft and the integrated server; higher manual values can build chunks faster but compete with other work.",

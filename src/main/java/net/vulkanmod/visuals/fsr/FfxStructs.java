@@ -15,6 +15,7 @@ import static org.lwjgl.system.MemoryUtil.*;
  * the stack allocation so unset fields are zero. Pointer-typed members take raw addresses; C bool is one byte.
  */
 public final class FfxStructs {
+    public static final int FORMAT_R16G16B16A16_FLOAT = 4;
     public static final int FORMAT_R8G8B8A8_UNORM = 10;
     public static final int FORMAT_B8G8R8A8_UNORM = 14;
     public static final int FORMAT_R16G16_FLOAT = 18;

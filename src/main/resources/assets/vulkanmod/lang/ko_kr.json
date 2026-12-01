@@ -408,7 +408,7 @@
   "vulkanmod.options.textAntialiasing": "텍스트 안티앨리어싱",
   "vulkanmod.options.textAntialiasing.tooltip": "글자를 부드럽게 그려 멀리서나 비스듬히 봐도 표지판을 읽을 수 있고 폰트 팩 글자도 깔끔하게 보입니다. 바로 적용되며 비디오 메모리를 조금 더 씁니다.",
   "vulkanmod.options.renderScale": "렌더 배율",
-  "vulkanmod.options.renderScale.tooltip": "Minecraft를 더 낮은 내부 해상도로 그린 뒤 지금 창이나 전체 화면 크기로 늘립니다.",
+  "vulkanmod.options.renderScale.tooltip": "Minecraft를 더 낮은 내부 해상도로 그린 뒤 지금 창이나 전체 화면 크기로 늘립니다. FSR 3.1 업스케일링이 켜져 있으면 FSR이 해상도를 정하므로 쓸 수 없습니다.",
   "vulkanmod.options.animateOnlyVisibleTextures": "보이는 텍스처만 애니메이션",
   "vulkanmod.options.animateOnlyVisibleTextures.tooltip": "움직이는 텍스처(물, 용암, 불, 차원문, 모드 블록)는 화면에서 쓰일 때만 갱신해 클라이언트 틱 시간을 아낍니다. 애니메이션이 멈춘 채로 있으면 끄세요.",
   "vulkanmod.options.narration.disabled": "비활성화됨",

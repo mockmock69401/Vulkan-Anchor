@@ -1,7 +1,7 @@
 package net.vulkanmod.vulkan.texture;
 
-import it.unimi.dsi.fastutil.shorts.Short2LongMap;
-import it.unimi.dsi.fastutil.shorts.Short2LongOpenHashMap;
+import it.unimi.dsi.fastutil.ints.Int2LongMap;
+import it.unimi.dsi.fastutil.ints.Int2LongOpenHashMap;
 import net.vulkanmod.vulkan.device.DeviceManager;
 import org.apache.commons.lang3.Validate;
 import org.lwjgl.system.MemoryStack;
@@ -21,8 +21,11 @@ import static org.lwjgl.vulkan.VK12.VK_SAMPLER_REDUCTION_MODE_MIN;
 
 public abstract class SamplerManager {
     static final float MIP_BIAS = -0.5f;
+    /** The extra LOD bias is kept in steps of 1 / BIAS_STEPS level, at most MAX_EXTRA_BIAS levels down. */
+    public static final int BIAS_STEPS = 16;
+    static final float MAX_EXTRA_BIAS = 4.0f;
 
-    static final Short2LongMap SAMPLERS = new Short2LongOpenHashMap();
+    static final Int2LongMap SAMPLERS = new Int2LongOpenHashMap();
     private static final Map<SamplerKey, Long> GL_SAMPLERS = new HashMap<>();
 
     public record SamplerKey(int minFilter, int magFilter,
@@ -31,16 +34,47 @@ public abstract class SamplerManager {
                              int compareMode, int compareFunc) {
     }
 
+    /**
+     * 2026-12-01 (FSR upscaling): the LOD bias added to every mipmapped sampler's MIP_BIAS, in BIAS_STEPS-ths of a level (0 or
+     * below). FsrUpscale sets it for the frame: the world drawn at a lower resolution picks the mip levels of the display's. The GL
+     * sampler objects (getTextureSampler(SamplerKey), a mod's glBindSampler) keep the bias they were given.
+     */
+    private static int lodBiasStep;
+
+    /** The extra LOD bias now, in BIAS_STEPS-ths of a level; VulkanImage takes a new sampler when it changes. */
+    public static int lodBiasStep() {
+        return lodBiasStep;
+    }
+
+    /** The extra LOD bias (levels, 0 or below) of the mipmapped samplers handed out from now on. */
+    public static void setLodBias(float levels) {
+        lodBiasStep = biasStep(levels);
+    }
+
+    /** levels as steps: rounded to 1 / BIAS_STEPS, never above 0 or below -MAX_EXTRA_BIAS (0 for NaN). */
+    static int biasStep(float levels) {
+        if (!(levels < 0)) return 0;
+        return Math.round(Math.max(levels, -MAX_EXTRA_BIAS) * BIAS_STEPS);
+    }
+
     public static long getTextureSampler(byte maxLod, byte flags) {
-        short key = (short) (flags | (maxLod << 8));
+        //only the mipmapped samplers take the extra bias (it changes nothing without mip levels)
+        int bias = (flags & USE_MIPMAPS_BIT) != 0 ? lodBiasStep : 0;
+        int key = (flags & 0xFF) | (maxLod & 0xFF) << 8 | (bias & 0xFFFF) << 16;
         long sampler = SAMPLERS.getOrDefault(key, 0L);
 
         if (sampler == 0L) {
-            sampler = createTextureSampler(maxLod, flags);
+            sampler = createTextureSampler(maxLod, flags, bias);
             SAMPLERS.put(key, sampler);
         }
 
         return sampler;
+    }
+
+    /** MIP_BIAS plus the extra steps, within the device's limit (|mipLodBias| <= maxSamplerLodBias, VUID-VkSamplerCreateInfo-mipLodBias-01069). */
+    static float mipLodBias(int biasSteps, float deviceLimit) {
+        float bias = MIP_BIAS + biasSteps / (float) BIAS_STEPS;
+        return Math.max(-deviceLimit, Math.min(deviceLimit, bias));
     }
 
     public static long getTextureSampler(SamplerKey key) {
@@ -115,7 +149,7 @@ public abstract class SamplerManager {
         };
     }
 
-    private static long createTextureSampler(byte maxLod, byte flags) {
+    private static long createTextureSampler(byte maxLod, byte flags, int biasSteps) {
         Validate.isTrue(
                 (flags & (REDUCTION_MIN_BIT | REDUCTION_MAX_BIT)) != (REDUCTION_MIN_BIT | REDUCTION_MAX_BIT)
         );
@@ -162,7 +196,8 @@ public abstract class SamplerManager {
                 }
                 samplerInfo.maxLod(maxLod);
                 samplerInfo.minLod(0.0F);
-                samplerInfo.mipLodBias(MIP_BIAS);
+                float limit = DeviceManager.deviceProperties != null ? DeviceManager.deviceProperties.limits().maxSamplerLodBias() : 2.0f;
+                samplerInfo.mipLodBias(mipLodBias(biasSteps, limit));
             }
 
 

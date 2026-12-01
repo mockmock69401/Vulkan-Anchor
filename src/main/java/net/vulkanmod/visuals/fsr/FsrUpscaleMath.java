@@ -79,4 +79,14 @@ public final class FsrUpscaleMath {
     public static float sharpness(int percent) {
         return Math.max(0, Math.min(100, percent)) / 100f;
     }
+
+    /**
+     * The extra texture LOD bias (levels, 0 or below) for a world drawn renderWidth wide and shown displayWidth wide: log2 of their
+     * ratio, so a texture picks the mip level it would at the display's size (AMD's FSR guide; its further -1 is left out, as
+     * Reforged's samplers already have -0.5 and Minecraft's 16-pixel textures shimmer sooner than photographic ones).
+     */
+    public static float mipBias(int renderWidth, int displayWidth) {
+        if (renderWidth <= 0 || displayWidth <= 0 || renderWidth >= displayWidth) return 0f;
+        return (float) (Math.log((double) renderWidth / displayWidth) / Math.log(2));
+    }
 }

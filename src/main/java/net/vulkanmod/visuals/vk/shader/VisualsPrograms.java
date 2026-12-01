@@ -102,6 +102,8 @@ final class VisualsPrograms {
         //FSR frame generation (FSR design 4.5): the depth and camera motion vectors FSR reads (FsrInputs), the HUD-less colour (FsrCapture)
         add(c, "fsrInputs", defs("USE_ZERO_ONE_DEPTH", ""), c.compute("fsr/fsr_inputs.comp"));
         add(c, "fsrHudless", defs(), c.compute("fsr/fsr_hudless.comp"));
+        //FSR upscaling (2026-12-01): its float output rounded into the swapchain (FsrUpscale.drawOutput)
+        add(c, "fsrBlit", defs(), c.vertex("post/fullscreen.vert"), c.fragment("fsr/fsr_blit.frag"));
         return c;
     }
 

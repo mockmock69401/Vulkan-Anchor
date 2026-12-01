@@ -39,6 +39,11 @@ public class VulkanImage {
     private long[] sampledLevelImageViews;
 
     private long sampler;
+    //2026-12-01 (FSR upscaling): what the sampler was made from (SamplerManager), so getSampler follows its LOD bias; samplerBias is
+    // UNMANAGED for a sampler set from elsewhere (setSampler)
+    private byte samplerLod, samplerFlags;
+    private int samplerBias = UNMANAGED;
+    private static final int UNMANAGED = Integer.MIN_VALUE;
 
     public final int format;
     public final int aspect;
@@ -91,7 +96,7 @@ public class VulkanImage {
         this.usage = usage;
         this.aspect = getAspect(this.format);
 
-        this.sampler = SamplerManager.getTextureSampler((byte) this.mipLevels, (byte) 0);
+        this.useSampler((byte) this.mipLevels, (byte) 0);
     }
 
     private VulkanImage(Builder builder) {
@@ -110,7 +115,7 @@ public class VulkanImage {
         image.createImage(builder.mipLevels, builder.width, builder.height, builder.format, builder.usage);
         image.mainImageView = createImageView(image.id, builder.format, image.aspect, builder.mipLevels);
 
-        image.sampler = SamplerManager.getTextureSampler(builder.mipLevels, builder.samplerFlags);
+        image.useSampler(builder.mipLevels, builder.samplerFlags);
 
         if (builder.levelViews) {
             image.levelImageViews = new long[builder.mipLevels];
@@ -352,7 +357,14 @@ public class VulkanImage {
     public void updateTextureSampler(int maxLod, byte flags) {
         //2026-10-30: a font page's sampler follows the text anti-aliasing option only (FontPages.manages)
         if (net.vulkanmod.render.text.FontPages.manages(this)) return;
-        this.sampler = SamplerManager.getTextureSampler((byte) maxLod, flags);
+        this.useSampler((byte) maxLod, flags);
+    }
+
+    private void useSampler(byte maxLod, byte flags) {
+        this.samplerLod = maxLod;
+        this.samplerFlags = flags;
+        this.samplerBias = SamplerManager.lodBiasStep();
+        this.sampler = SamplerManager.getTextureSampler(maxLod, flags);
     }
 
     public void transitionImageLayout(MemoryStack stack, VkCommandBuffer commandBuffer, int newLayout) {
@@ -593,12 +605,17 @@ public class VulkanImage {
     }
 
     public long getSampler() {
+        //2026-12-01 (FSR upscaling): a mipmapped sampler made before the LOD bias changed is swapped for the current one
+        if (this.samplerBias != UNMANAGED && this.samplerBias != SamplerManager.lodBiasStep() && (this.samplerFlags & USE_MIPMAPS_BIT) != 0) {
+            this.useSampler(this.samplerLod, this.samplerFlags);
+        }
         return sampler;
     }
 
     /** 2026-10-30: a sampler chosen elsewhere (FontPages: the text anti-aliasing option). */
     public void setSampler(long sampler) {
         this.sampler = sampler;
+        this.samplerBias = UNMANAGED;
     }
 
     public static Builder builder(int width, int height) {

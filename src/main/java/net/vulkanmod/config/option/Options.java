@@ -500,7 +500,9 @@ public abstract class Options {
                                 },
                                 () -> RenderScale.clamp(config.renderScale))
                                 .setKey(OptionKeys.RENDER_SCALE)
-                                .setTooltip(Component.translatable("vulkanmod.options.renderScale.tooltip")),
+                                .setTooltip(Component.translatable("vulkanmod.options.renderScale.tooltip"))
+                                //2026-12-01: FSR upscaling decides the world's resolution in its place while it is on
+                                .setActivationFn(() -> !net.vulkanmod.visuals.fsr.FsrUpscale.replacesRenderScale()),
                         new RangeOption(Component.translatable("vulkanmod.options.frameQueue"),
                                 Config.MIN_FRAME_QUEUE_SIZE, Config.MAX_FRAME_QUEUE_SIZE, 1,
                                 value -> {

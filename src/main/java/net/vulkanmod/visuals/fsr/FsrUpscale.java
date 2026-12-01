@@ -5,20 +5,25 @@ import net.vulkanmod.visuals.Visuals;
 import net.vulkanmod.visuals.VisualsLog;
 import net.vulkanmod.visuals.config.VisualsConfig;
 import net.vulkanmod.visuals.dev.VisualsPilot;
+import net.vulkanmod.visuals.render.PostMath;
 import net.vulkanmod.visuals.render.ReforgedProjection;
 import net.vulkanmod.visuals.render.TaaJitter;
 import net.vulkanmod.visuals.render.TaaMath;
 import net.vulkanmod.visuals.vk.DeferredFree;
 import net.vulkanmod.visuals.vk.ImageViewCache;
+import net.vulkanmod.visuals.vk.LooseUniformWriter;
 import net.vulkanmod.visuals.vk.VkBarriers;
+import net.vulkanmod.visuals.vk.VkBindings;
 import net.vulkanmod.visuals.vk.VkContext;
 import net.vulkanmod.visuals.vk.VkFrames;
 import net.vulkanmod.visuals.vk.VkGpuTimer;
+import net.vulkanmod.visuals.vk.VkGraphicsProgram;
 import net.vulkanmod.visuals.vk.VkImage2D;
+import net.vulkanmod.visuals.vk.VkSamplers;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.Vulkan;
 import net.vulkanmod.vulkan.framebuffer.SwapChain;
-import net.vulkanmod.vulkan.texture.VulkanImage;
+import net.vulkanmod.vulkan.texture.SamplerManager;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.lwjgl.system.MemoryStack;
@@ -36,29 +41,43 @@ import static org.lwjgl.vulkan.VK10.*;
  * already loads).
  *
  * <p>The frame: DefaultMainPass draws the world into its offscreen framebuffer at {@link #renderSize} (the mode's size, in place of the
- * Render Scale slider). Before the hand (GameRendererFrameGenMixin, where FSR frame generation's capture runs too) {@link #beforeHand}
- * records FSR's depth and camera motion vectors at the render size (FsrInputs, as that capture does), dispatches the upscaler from the
- * world's colour into a display-size image, and has the main pass draw that image into the swapchain and go on there
- * (MainPass.presentUpscaled), so the hand and the GUI are drawn at the display size and never pass through the upscaler. The level
- * projection is jittered with FSR's sequence (TaaJitter.setUpscalePhases); VisualsRenderer keeps TAA and SMAA off meanwhile.
+ * Render Scale slider), whose colour is {@link #WORLD_COLOUR_FORMAT} float. Before the hand (GameRendererFrameGenMixin, where FSR frame
+ * generation's capture runs too) {@link #beforeHand} records FSR's depth and camera motion vectors at the render size (FsrInputs, as that
+ * capture does), dispatches the upscaler from the world's colour into a display-size float image, and has the main pass go on in the
+ * swapchain after a blit of that image (MainPass.presentUpscaled), so the hand and the GUI are drawn at the display size and never pass
+ * through the upscaler. The level projection is jittered with FSR's sequence (TaaJitter.setUpscalePhases); VisualsRenderer keeps TAA
+ * and SMAA off meanwhile.
  *
- * <p>Not used in menus, with a screen open, or while either frame generation runs ({@link #active}). A failure turns it off for the
+ * <p>2026-12-01 (phase 1): the colour stays float from the world to the blit, which rounds it to the swapchain's 8 bits with the
+ * Output Dither setting's mode (the post-process does not dither meanwhile: PostUniforms.ditherMode), so neither 8-bit steps nor
+ * dither noise reach FSR. Textures take a LOD bias of log2(render / display) meanwhile (SamplerManager.setLodBias), as AMD's guide asks.
+ *
+ * <p>Not used in menus or while either frame generation runs ({@link #active}); a screen open over the world (chat, the inventory,
+ * the pause menu) keeps it, so opening one neither changes the render size nor restarts FSR's history. A failure turns it off for the
  * session (FsrSupport.markUpscalingFailed): that frame finishes as with the render scale (the world blitted up, the HUD at the render
  * size) and the next ones draw at the display size again. Render thread only.
  *
- * <p>Known limits of the prototype: the motion vectors are the camera's only (moving mobs, swaying leaves, water and particles have none
- * of their own, so they can trail), there is no reactive mask, and the post-process' dither and vignette are applied before FSR.
+ * <p>Known limits: the motion vectors are the camera's only (moving mobs, swaying leaves, water and particles have none of their own,
+ * so they can trail), there is no reactive mask, and the post-process' vignette is applied before FSR.
  */
 public final class FsrUpscale {
-    /** The output: RGBA8 UNORM like the world's colour (Framebuffer.DEFAULT_FORMAT), a storage format every device supports. */
-    static final int OUTPUT_FORMAT = VK_FORMAT_R8G8B8A8_UNORM;
-    /** Written by FSR (storage), sampled by the blit into the swapchain, copied by screenshots. */
-    static final int OUTPUT_USAGE = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    /**
+     * The world's colour while FSR upscales (DefaultMainPass's offscreen framebuffer): float, so the post-process' final colour reaches
+     * FSR without 8-bit steps; every device can draw and blend into it and sample it.
+     */
+    public static final int WORLD_COLOUR_FORMAT = VK_FORMAT_R16G16B16A16_SFLOAT;
+    /** The output: float as the world's colour, a storage format every device supports; the blit rounds it into the swapchain. */
+    static final int OUTPUT_FORMAT = VK_FORMAT_R16G16B16A16_SFLOAT;
+    /** Written by FSR (storage), sampled by the blit into the swapchain. */
+    static final int OUTPUT_USAGE = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    /** The blit over the whole swapchain image: no depth, no blending (as the post-process' final draw). */
+    private static final VkGraphicsProgram.State BLIT_STATE = new VkGraphicsProgram.State(false, false, VK_COMPARE_OP_ALWAYS,
+            VkGraphicsProgram.RGBA, false, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP);
     /** As frame generation's prepare (FsrFrame) and the SDK sample: with inverted infinite depth, near = FLT_MAX and far = the near plane. */
     private static final float INFINITE_NEAR = Float.MAX_VALUE;
     /** A longer frame (a hitch, the game paused) is passed as this many milliseconds. */
     private static final float MAX_FRAME_MS = 100f;
-    /** Dispatch flags: the world's colour is display-referred sRGB in an UNORM image (no HDR). */
+    /** Dispatch flags: the world's colour is display-referred sRGB values (no HDR), in float or UNORM. */
     private static final int DISPATCH_FLAGS = FfxStructs.UPSCALE_FLAG_NON_LINEAR_COLOR_SRGB;
 
     //This frame's camera (onCamera), and the last upscaled frame's camera and camera state
@@ -70,13 +89,18 @@ public final class FsrUpscale {
     private static long lastUpscaleNanos;
     private static int lastRenderWidth, lastRenderHeight;
     private static long upscaled, resets;
+    //The serial of the last frame whose final colour the visuals' post-process drew (the blit then dithers as its setting asks)
+    private static long finalColourSerial = -1;
 
     //Resources, made on first use; the context and the output follow the display size
     private static FfxApi api;
     private static DeferredFree deferred;
     private static ImageViewCache mainDepthViews;
     private static FsrInputs inputs;
-    private static VulkanImage output;
+    private static VkImage2D output;
+    private static VkGraphicsProgram blit;
+    private static LooseUniformWriter blitUniforms;
+    private static long blitSampler;
     /** The ffxContext slot (a void* the DLL fills) of the live context, 0 without one. */
     private static long context;
     private static int contextWidth, contextHeight;
@@ -87,16 +111,31 @@ public final class FsrUpscale {
 
     // ---- what the frame asks ----
 
-    /** The mode FSR upscales this frame with, OFF when it does not run (saved off, unsupported, failed, frame generation, menus, screens). */
+    /** The mode FSR upscales this frame with, OFF when it does not run (saved off, unsupported, failed, frame generation, menus). */
     static FsrUpscaleMath.Mode mode() {
+        FsrUpscaleMath.Mode mode = savedMode();
+        if (mode == FsrUpscaleMath.Mode.OFF) return mode;
+        //2026-12-01 (phase 1): a screen over the world keeps it (the GUI is drawn after the upscale, at the display size)
+        return Minecraft.getInstance().level == null ? FsrUpscaleMath.Mode.OFF : mode;
+    }
+
+    /** The saved mode when FSR can upscale (supported, not failed, neither frame generation saved on), else OFF; no world needed. */
+    private static FsrUpscaleMath.Mode savedMode() {
         VisualsConfig c = VisualsConfig.get();
         FsrUpscaleMath.Mode mode = FsrUpscaleMath.mode(c.fsrUpscaling);
         if (mode == FsrUpscaleMath.Mode.OFF || FsrSupport.currentForUpscaling() != FsrSupport.Reason.OK) return FsrUpscaleMath.Mode.OFF;
-        //the prototype leaves both frame generations alone: either one saved on keeps FSR upscaling off
+        //both frame generations are left alone: either one saved on keeps FSR upscaling off
         if (c.frameGeneration || c.fsrFrameGeneration) return FsrUpscaleMath.Mode.OFF;
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null || mc.screen != null) return FsrUpscaleMath.Mode.OFF;
         return mode;
+    }
+
+    /** VulkanMod's Render Scale option: inactive while FSR upscaling decides the world's size in its place. */
+    public static boolean replacesRenderScale() {
+        try {
+            return savedMode() != FsrUpscaleMath.Mode.OFF;
+        } catch (RuntimeException | LinkageError e) {
+            return false;
+        }
     }
 
     /** Whether FSR upscales this frame: VisualsRenderer keeps TAA and SMAA off then (FSR resolves the jitter itself). */
@@ -110,8 +149,19 @@ public final class FsrUpscale {
      */
     public static int[] renderSize(int displayWidth, int displayHeight) {
         FsrUpscaleMath.Mode mode = mode();
-        if (mode == FsrUpscaleMath.Mode.OFF || displayWidth <= 0 || displayHeight <= 0) return null;
-        return FsrUpscaleMath.renderSize(displayWidth, displayHeight, mode);
+        if (mode == FsrUpscaleMath.Mode.OFF || displayWidth <= 0 || displayHeight <= 0) {
+            SamplerManager.setLodBias(0);
+            return null;
+        }
+        int[] size = FsrUpscaleMath.renderSize(displayWidth, displayHeight, mode);
+        //the world's textures pick the mip levels they would at the display's size (the hand and the GUI, magnified, are unaffected)
+        SamplerManager.setLodBias(FsrUpscaleMath.mipBias(size[0], displayWidth) + VisualsConfig.fsrMipBiasExtra);
+        return size;
+    }
+
+    /** VisualsRenderer, right after the post-process drew its final colour into the world's colour this frame. */
+    public static void finalColourDrawn() {
+        finalColourSerial = VkFrames.serial();
     }
 
     // ---- frame ----
@@ -200,8 +250,9 @@ public final class FsrUpscale {
             VkGpuTimer.mark(cmd, "fsr.upscale");
             inputs.record(cmd, colourView, mainDepth, lod != null ? lod.depthView() : 0, lod != null, prevFromView, invProj, invLodProj, near);
             //rewritten whole: discard (the last frame's blit into the swapchain read it in a fragment shader, earlier on this queue)
-            VulkanImage.transitionLayout(stack, cmd, output, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
-                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+            output.tick();
+            output.transitionFromUndefined(cmd, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                    VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
 
             int renderW = main.width(), renderH = main.height();
             VkImage2D depth = inputs.depthImage(), motion = inputs.motionImage();
@@ -211,7 +262,7 @@ public final class FsrUpscale {
                     renderW, renderH, 1, 1, 0, FfxStructs.RESOURCE_USAGE_READ_ONLY, FfxStructs.RESOURCE_STATE_PIXEL_COMPUTE_READ);
             long motionRes = FfxStructs.resource(stack, motion.handle(), FfxStructs.RESOURCE_TYPE_TEXTURE2D, FfxStructs.FORMAT_R16G16_FLOAT,
                     renderW, renderH, 1, 1, 0, FfxStructs.RESOURCE_USAGE_READ_ONLY, FfxStructs.RESOURCE_STATE_PIXEL_COMPUTE_READ);
-            long outputRes = FfxStructs.resource(stack, output.getId(), FfxStructs.RESOURCE_TYPE_TEXTURE2D, FfxStructs.FORMAT_R8G8B8A8_UNORM,
+            long outputRes = FfxStructs.resource(stack, output.handle(), FfxStructs.RESOURCE_TYPE_TEXTURE2D, FfxStructs.FORMAT_R16G16B16A16_FLOAT,
                     displayWidth, displayHeight, 1, 1, 0, FfxStructs.RESOURCE_USAGE_UAV, FfxStructs.RESOURCE_STATE_UNORDERED_ACCESS);
             //motion vectors are previous UV minus current UV (FsrInputs): the scale is the render size
             long desc = FfxStructs.dispatchUpscale(stack, new FfxStructs.UpscaleDispatch(cmd.address(), colourRes, depthRes, motionRes, outputRes,
@@ -219,14 +270,16 @@ public final class FsrUpscale {
                     frameMs, reset, INFINITE_NEAR, near, FsrFrame.fovY(now.projection()), 1f, DISPATCH_FLAGS));
             FfxApi.check(api.dispatch(context, desc), "ffxDispatch (upscale)");
 
-            VulkanImage.transitionLayout(stack, cmd, output, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+            output.transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
+                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
             //the transitions back to attachments (next frame's begin of the main pass) wait for fragment shaders only
             VkBarriers.mainColourAfterCompute(cmd);
             VkBarriers.mainDepthAfterCompute(cmd);
-            //FSR bound its own pipelines and descriptors: Reforged binds its own again before the blit
+            //FSR bound its own pipelines and descriptors: Reforged binds its own again after the blit
             VkContext.invalidatePipelineCache();
-            presented = Renderer.getInstance().getMainPass().presentUpscaled(output);
+            //the Output Dither setting's mode when the post-process drew the final colour (it did not dither it); vanilla's colour as it is
+            float dither = finalColourSerial == serial ? PostMath.ditherMode(c.outputDither) : PostMath.DITHER_OFF;
+            presented = Renderer.getInstance().getMainPass().presentUpscaled(displayWidth, displayHeight, blitCmd -> drawOutput(blitCmd, dither));
             if (!presented) throw new FsrException("the main pass did not take the upscaled image");
         } finally {
             if (!presented) {
@@ -251,9 +304,17 @@ public final class FsrUpscale {
         TaaJitter.setUpscalePhases(FsrUpscaleMath.jitterPhaseCount(main.width(), displayWidth));
     }
 
-    /** The FFX format of the world's colour; FSR reads it as it is (RGBA8 or BGRA8 UNORM). */
+    /** Inside the swapchain's present pass (MainPass.presentUpscaled): the output over the whole image, rounded to 8 bits by dither. */
+    private static void drawOutput(VkCommandBuffer cmd, float dither) {
+        blitUniforms.putVec4(0, dither, 0, 0, 0);
+        blit.bind(cmd, VkContext.boundRenderPassHandle(), VkContext.boundRenderPassKey(), new VkBindings().sampled(0, output, blitSampler), blitUniforms);
+        vkCmdDraw(cmd, 4, 1, 0, 0);
+    }
+
+    /** The FFX format of the world's colour; FSR reads it as it is (RGBA16 float, or RGBA8 or BGRA8 UNORM). */
     static int ffxColourFormat(int vkFormat) {
         return switch (vkFormat) {
+            case VK_FORMAT_R16G16B16A16_SFLOAT -> FfxStructs.FORMAT_R16G16B16A16_FLOAT;
             case VK_FORMAT_R8G8B8A8_UNORM -> FfxStructs.FORMAT_R8G8B8A8_UNORM;
             case VK_FORMAT_B8G8R8A8_UNORM -> FfxStructs.FORMAT_B8G8R8A8_UNORM;
             default -> throw new FsrException("the world's colour has VkFormat " + vkFormat + ", which FSR upscaling does not take");
@@ -263,6 +324,7 @@ public final class FsrUpscale {
     /** FSR does not upscale this frame: the jitter goes back to TAA and the next upscaled frame resets; release frees the GPU memory too. */
     private static void stop(boolean release) {
         TaaJitter.setUpscalePhases(0);
+        SamplerManager.setLodBias(0);
         previousCamera = null;
         previousState = null;
         if (release) release();
@@ -273,11 +335,21 @@ public final class FsrUpscale {
     private static void createResources() {
         if (inputs != null) return;
         FsrNative dll = FsrNative.instance().orElseThrow(() -> new FsrException("the FSR DLL is not loaded"));
-        DeferredFree d = new DeferredFree();
+        //kept across a release: it may still hold what release retired
+        DeferredFree d = deferred != null ? deferred : new DeferredFree();
+        VkGraphicsProgram program = VkGraphicsProgram.of("fsrBlit", BLIT_STATE);
+        LooseUniformWriter uniforms = program.looseUniforms();
+        if (uniforms.inUniformBuffer()) {
+            program.free();
+            throw new FsrException("fsrBlit: loose uniforms too large for push constants");
+        }
         inputs = new FsrInputs(d);
         api = new FfxApi(dll);
         deferred = d;
         mainDepthViews = new ImageViewCache(VkContext::createMainDepthView, VkImage2D::destroyView);
+        blit = program;
+        blitUniforms = uniforms;
+        blitSampler = VkSamplers.nearestClamp();
     }
 
     /** The upscale context for a display of width x height (also the largest render size: Native AA); remade when the display size changes. */
@@ -335,21 +407,33 @@ public final class FsrUpscale {
 
     private static void ensureOutput(int width, int height) {
         if (output != null && output.width == width && output.height == height) return;
-        //Reforged's MemoryManager frees the old one after the frames in flight
-        if (output != null) output.free();
+        retireOutput();
+        output = VkImage2D.create(OUTPUT_FORMAT, width, height, 1, OUTPUT_USAGE);
+    }
+
+    /** The output is freed once every frame that wrote or read it has completed. */
+    private static void retireOutput() {
+        VkImage2D old = output;
         output = null;
-        output = VulkanImage.builder(width, height).setFormat(OUTPUT_FORMAT).setUsage(OUTPUT_USAGE).setLinearFiltering(false).setClamp(true)
-                .createVulkanImage();
+        if (old != null) deferred.retire(old::free, VkFrames.serial());
     }
 
     /** Frees the context, the output and the inputs (the setting turned off, or a failure); made again on the next upscaled frame. */
     private static void release() {
         if (inputs == null) return;
         retireContext();
-        if (output != null) output.free();
-        output = null;
+        retireOutput();
         inputs.free();
         inputs = null;
+        VkGraphicsProgram program = blit;
+        long sampler = blitSampler;
+        deferred.retire(() -> {
+            program.free();
+            VkSamplers.free(sampler);
+        }, VkFrames.serial());
+        blit = null;
+        blitUniforms = null;
+        blitSampler = 0;
         //the views may still be read by the frames in flight
         ImageViewCache views = mainDepthViews;
         deferred.retire(views::free, VkFrames.serial());

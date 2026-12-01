@@ -826,4 +826,9 @@ public class VisualsConfig {
      * a measurement turns it off (set fsrUpscaleChecks false) to time what players run. Static like terrainLight.
      */
     public static boolean fsrUpscaleChecks = true;
+    /**
+     * 2026-12-01 (FSR upscaling), pilot only: levels added to FSR's texture LOD bias (FsrUpscaleMath.mipBias), to compare AMD's further
+     * -1 or -0.5 against none in one run. Static like terrainLight.
+     */
+    public static float fsrMipBiasExtra = 0f;
 }
