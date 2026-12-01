@@ -636,6 +636,11 @@ public final class VkPostProcess {
         return this.precipitationSerial < 0 || VkFrames.isDropped(this.precipitationSerial);
     }
 
+    /** 2026-12-02: the shader weather overlay (in the read layout after compute; drawn this frame when weatherDrawn), for FSR's masks. */
+    public VkImage2D weatherImage() {
+        return this.weatherImage;
+    }
+
     /** 2026-11-09 (session 6): whether this frame drew the weather overlay (the final draw blends it). */
     public boolean weatherDrawn() {
         return this.weatherDrawn;

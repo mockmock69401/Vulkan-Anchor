@@ -123,7 +123,7 @@ class FfxStructsTest {
             long mv = FfxStructs.resource(stack, 0xE0L, 2, FfxStructs.FORMAT_R16G16_FLOAT, 1280, 720, 1, 1, 0, 0, 12);
             long out = FfxStructs.resource(stack, 0xF0L, 2, FfxStructs.FORMAT_R8G8B8A8_UNORM, 2560, 1440, 1, 1, 0,
                     FfxStructs.RESOURCE_USAGE_UAV, FfxStructs.RESOURCE_STATE_UNORDERED_ACCESS);
-            long d = FfxStructs.dispatchUpscale(stack, new FfxStructs.UpscaleDispatch(0xC0DEL, colour, depth, mv, out, 0.25f, -0.125f,
+            long d = FfxStructs.dispatchUpscale(stack, new FfxStructs.UpscaleDispatch(0xC0DEL, colour, depth, mv, out, 0, 0, 0.25f, -0.125f,
                     1280f, 720f, 1280, 720, 2560, 1440, true, 0.5f, 16.6f, true, Float.MAX_VALUE, 0.05f, 1.2f, 1f, 2));
             assertEquals(0x10001L, memGetLong(d));
             assertEquals(0L, memGetLong(d + 8));
@@ -138,6 +138,14 @@ class FfxStructsTest {
             assertEquals(0L, memGetAddress(d + FfxStructs.OFF_FFX_DISPATCH_DESC_UPSCALE_EXPOSURE));
             assertEquals(0L, memGetAddress(d + FfxStructs.OFF_FFX_DISPATCH_DESC_UPSCALE_REACTIVE));
             assertEquals(0L, memGetAddress(d + FfxStructs.OFF_FFX_DISPATCH_DESC_UPSCALE_TRANSPARENCY_AND_COMPOSITION));
+            //2026-12-02: FsrMasks' two masks, when given, at their own fields
+            long reactive = FfxStructs.resource(stack, 0xA1L, 2, FfxStructs.FORMAT_R32_FLOAT, 1280, 720, 1, 1, 0, 0, 12);
+            long composition = FfxStructs.resource(stack, 0xA2L, 2, FfxStructs.FORMAT_R32_FLOAT, 1280, 720, 1, 1, 0, 0, 12);
+            long masked = FfxStructs.dispatchUpscale(stack, new FfxStructs.UpscaleDispatch(0xC0DEL, colour, depth, mv, out, reactive, composition,
+                    0f, 0f, 1280f, 720f, 1280, 720, 2560, 1440, false, 0f, 16.6f, false, Float.MAX_VALUE, 0.05f, 1.2f, 1f, 2));
+            assertEquals(0xA1L, memGetAddress(masked + FfxStructs.OFF_FFX_DISPATCH_DESC_UPSCALE_REACTIVE));
+            assertEquals(0xA2L, memGetAddress(masked + FfxStructs.OFF_FFX_DISPATCH_DESC_UPSCALE_TRANSPARENCY_AND_COMPOSITION));
+            assertEquals(0L, memGetAddress(masked + FfxStructs.OFF_FFX_DISPATCH_DESC_UPSCALE_EXPOSURE));
             assertEquals(0.25f, memGetFloat(d + FfxStructs.OFF_FFX_DISPATCH_DESC_UPSCALE_JITTER_OFFSET));
             assertEquals(-0.125f, memGetFloat(d + FfxStructs.OFF_FFX_DISPATCH_DESC_UPSCALE_JITTER_OFFSET + 4));
             assertEquals(720f, memGetFloat(d + FfxStructs.OFF_FFX_DISPATCH_DESC_UPSCALE_MOTION_VECTOR_SCALE + 4));

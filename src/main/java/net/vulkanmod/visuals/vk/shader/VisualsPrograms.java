@@ -102,6 +102,8 @@ final class VisualsPrograms {
         add(c, "fsrHudless", defs(), c.compute("fsr/fsr_hudless.comp"));
         //FSR upscaling (2026-12-01): its float output rounded into the swapchain (FsrUpscale.drawOutput)
         add(c, "fsrBlit", defs(), c.vertex("post/fullscreen.vert"), c.fragment("fsr/fsr_blit.frag"));
+        //FSR upscaling (2026-12-02): its reactive and composition masks, from the post-process' inputs (FsrMasks)
+        add(c, "fsrMasks", defs(), c.compute("fsr/fsr_masks.comp"));
         return c;
     }
 

@@ -470,10 +470,12 @@ public final class FfxStructs {
     }
 
     /**
-     * One ffxDispatchDescUpscale's values. The resources are FfxApiResource addresses ({@link #resource}); exposure, reactive and
-     * transparency-and-composition are left empty (no resource). Jitter in render pixels, frame time in milliseconds.
+     * One ffxDispatchDescUpscale's values. The resources are FfxApiResource addresses ({@link #resource}); exposure is left empty (no
+     * resource), and 2026-12-02 reactive and composition are FsrMasks' resources, 0 for none (the field stays empty). Jitter in render
+     * pixels, frame time in milliseconds.
      */
-    public record UpscaleDispatch(long commandList, long color, long depth, long motion, long output, float jitterX, float jitterY,
+    public record UpscaleDispatch(long commandList, long color, long depth, long motion, long output, long reactive, long composition,
+                                  float jitterX, float jitterY,
                                   float mvScaleX, float mvScaleY, int renderW, int renderH, int upscaleW, int upscaleH, boolean sharpen,
                                   float sharpness, float frameTimeMs, boolean reset, float cameraNear, float cameraFar, float fovY,
                                   float metersPerUnit, int flags) {
@@ -486,6 +488,8 @@ public final class FfxStructs {
         putResource(p + OFF_FFX_DISPATCH_DESC_UPSCALE_DEPTH, d.depth());
         putResource(p + OFF_FFX_DISPATCH_DESC_UPSCALE_MOTION_VECTORS, d.motion());
         putResource(p + OFF_FFX_DISPATCH_DESC_UPSCALE_OUTPUT, d.output());
+        if (d.reactive() != 0) putResource(p + OFF_FFX_DISPATCH_DESC_UPSCALE_REACTIVE, d.reactive());
+        if (d.composition() != 0) putResource(p + OFF_FFX_DISPATCH_DESC_UPSCALE_TRANSPARENCY_AND_COMPOSITION, d.composition());
         memPutFloat(p + OFF_FFX_DISPATCH_DESC_UPSCALE_JITTER_OFFSET, d.jitterX());
         memPutFloat(p + OFF_FFX_DISPATCH_DESC_UPSCALE_JITTER_OFFSET + 4, d.jitterY());
         memPutFloat(p + OFF_FFX_DISPATCH_DESC_UPSCALE_MOTION_VECTOR_SCALE, d.mvScaleX());
