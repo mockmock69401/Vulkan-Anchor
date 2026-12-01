@@ -735,6 +735,14 @@ public class VisualsConfig {
     public boolean frameGeneration = false;
     /** FSR design 7: AMD FSR 3.1 frame generation, off by default; exclusive with frameGeneration (FsrSettings). */
     public boolean fsrFrameGeneration = false;
+    /**
+     * 2026-12-01 (FSR upscaling prototype): AMD FSR 3.1 upscaling, FsrUpscaleMath.Mode's ordinal (0 off, 1 Native AA, 2 Quality,
+     * 3 Balanced, 4 Performance); off by default. It sets the world's render size itself (the Render Scale slider is not used while it
+     * runs) and does not depend on the post-process. Not used while either frame generation runs.
+     */
+    public int fsrUpscaling = 0;
+    /** FSR upscaling's sharpening (RCAS) in percent; 0 turns the sharpening pass off. */
+    public int fsrSharpness = 50;
     /** Presented frames per real frame; 2 in phases 1 and 2 (not on the page yet). */
     public int frameGenerationFactor = 2;
     /**
@@ -813,4 +821,9 @@ public class VisualsConfig {
     public static volatile int fgView = 0;
     /** Gate G1.2, pilot only: real frames go through the UI layer composite and nothing is generated (PauseRules "forced"). */
     public static boolean fgForcePause = false;
+    /**
+     * 2026-12-01 (FSR upscaling prototype), pilot only: FSR checks the upscaler's API use when its context is made under the pilot;
+     * a measurement turns it off (set fsrUpscaleChecks false) to time what players run. Static like terrainLight.
+     */
+    public static boolean fsrUpscaleChecks = true;
 }

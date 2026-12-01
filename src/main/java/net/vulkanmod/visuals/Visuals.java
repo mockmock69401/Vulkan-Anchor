@@ -117,5 +117,6 @@ public final class Visuals {
     public static void addDebugInfo(List<String> lines) {
         if (current != null) current.addDebugInfo(lines);
         FrameGen.addDebugInfo(lines);
+        net.vulkanmod.visuals.fsr.FsrUpscale.addDebugInfo(lines);
     }
 }

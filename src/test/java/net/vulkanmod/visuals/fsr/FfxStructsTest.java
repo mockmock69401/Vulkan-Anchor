@@ -106,4 +106,53 @@ class FfxStructsTest {
             assertEquals(0x1234L, memGetAddress(chained + 8));
         }
     }
+
+    @Test void upscaleWritersPutValuesAtTheProbedOffsets() {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            //FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE, the backend desc chained behind it
+            long create = FfxStructs.createUpscale(stack, 0xBEEFL, 0x118, 2560, 1440, 2560, 1440, 0x77L);
+            assertEquals(0x10000L, memGetLong(create));
+            assertEquals(0xBEEFL, memGetAddress(create + 8));
+            assertEquals(0x118, memGetInt(create + FfxStructs.OFF_FFX_CREATE_CONTEXT_DESC_UPSCALE_FLAGS));
+            assertEquals(2560, memGetInt(create + FfxStructs.OFF_FFX_CREATE_CONTEXT_DESC_UPSCALE_MAX_RENDER_SIZE));
+            assertEquals(1440, memGetInt(create + FfxStructs.OFF_FFX_CREATE_CONTEXT_DESC_UPSCALE_MAX_UPSCALE_SIZE + 4));
+            assertEquals(0x77L, memGetAddress(create + FfxStructs.OFF_FFX_CREATE_CONTEXT_DESC_UPSCALE_FP_MESSAGE));
+
+            long colour = FfxStructs.resource(stack, 0xC0L, 2, FfxStructs.FORMAT_R8G8B8A8_UNORM, 1280, 720, 1, 1, 0, 0, 12);
+            long depth = FfxStructs.resource(stack, 0xD0L, 2, FfxStructs.FORMAT_R32_FLOAT, 1280, 720, 1, 1, 0, 0, 12);
+            long mv = FfxStructs.resource(stack, 0xE0L, 2, FfxStructs.FORMAT_R16G16_FLOAT, 1280, 720, 1, 1, 0, 0, 12);
+            long out = FfxStructs.resource(stack, 0xF0L, 2, FfxStructs.FORMAT_R8G8B8A8_UNORM, 2560, 1440, 1, 1, 0,
+                    FfxStructs.RESOURCE_USAGE_UAV, FfxStructs.RESOURCE_STATE_UNORDERED_ACCESS);
+            long d = FfxStructs.dispatchUpscale(stack, new FfxStructs.UpscaleDispatch(0xC0DEL, colour, depth, mv, out, 0.25f, -0.125f,
+                    1280f, 720f, 1280, 720, 2560, 1440, true, 0.5f, 16.6f, true, Float.MAX_VALUE, 0.05f, 1.2f, 1f, 2));
+            assertEquals(0x10001L, memGetLong(d));
+            assertEquals(0L, memGetLong(d + 8));
+            assertEquals(0xC0DEL, memGetAddress(d + FfxStructs.OFF_FFX_DISPATCH_DESC_UPSCALE_COMMAND_LIST));
+            assertEquals(0xC0L, memGetAddress(d + FfxStructs.OFF_FFX_DISPATCH_DESC_UPSCALE_COLOR));
+            assertEquals(0xD0L, memGetAddress(d + FfxStructs.OFF_FFX_DISPATCH_DESC_UPSCALE_DEPTH));
+            assertEquals(0xE0L, memGetAddress(d + FfxStructs.OFF_FFX_DISPATCH_DESC_UPSCALE_MOTION_VECTORS));
+            assertEquals(0xF0L, memGetAddress(d + FfxStructs.OFF_FFX_DISPATCH_DESC_UPSCALE_OUTPUT));
+            assertEquals(FfxStructs.RESOURCE_USAGE_UAV, memGetInt(d + FfxStructs.OFF_FFX_DISPATCH_DESC_UPSCALE_OUTPUT
+                    + FfxStructs.OFF_FFX_API_RESOURCE_DESCRIPTION + FfxStructs.OFF_FFX_API_RESOURCE_DESCRIPTION_USAGE));
+            //the optional inputs stay empty: no image
+            assertEquals(0L, memGetAddress(d + FfxStructs.OFF_FFX_DISPATCH_DESC_UPSCALE_EXPOSURE));
+            assertEquals(0L, memGetAddress(d + FfxStructs.OFF_FFX_DISPATCH_DESC_UPSCALE_REACTIVE));
+            assertEquals(0L, memGetAddress(d + FfxStructs.OFF_FFX_DISPATCH_DESC_UPSCALE_TRANSPARENCY_AND_COMPOSITION));
+            assertEquals(0.25f, memGetFloat(d + FfxStructs.OFF_FFX_DISPATCH_DESC_UPSCALE_JITTER_OFFSET));
+            assertEquals(-0.125f, memGetFloat(d + FfxStructs.OFF_FFX_DISPATCH_DESC_UPSCALE_JITTER_OFFSET + 4));
+            assertEquals(720f, memGetFloat(d + FfxStructs.OFF_FFX_DISPATCH_DESC_UPSCALE_MOTION_VECTOR_SCALE + 4));
+            assertEquals(1280, memGetInt(d + FfxStructs.OFF_FFX_DISPATCH_DESC_UPSCALE_RENDER_SIZE));
+            assertEquals(1440, memGetInt(d + FfxStructs.OFF_FFX_DISPATCH_DESC_UPSCALE_UPSCALE_SIZE + 4));
+            assertEquals(1, memGetByte(d + FfxStructs.OFF_FFX_DISPATCH_DESC_UPSCALE_ENABLE_SHARPENING));
+            assertEquals(0.5f, memGetFloat(d + FfxStructs.OFF_FFX_DISPATCH_DESC_UPSCALE_SHARPNESS));
+            assertEquals(16.6f, memGetFloat(d + FfxStructs.OFF_FFX_DISPATCH_DESC_UPSCALE_FRAME_TIME_DELTA));
+            assertEquals(1f, memGetFloat(d + FfxStructs.OFF_FFX_DISPATCH_DESC_UPSCALE_PRE_EXPOSURE));
+            assertEquals(1, memGetByte(d + FfxStructs.OFF_FFX_DISPATCH_DESC_UPSCALE_RESET));
+            assertEquals(Float.MAX_VALUE, memGetFloat(d + FfxStructs.OFF_FFX_DISPATCH_DESC_UPSCALE_CAMERA_NEAR));
+            assertEquals(0.05f, memGetFloat(d + FfxStructs.OFF_FFX_DISPATCH_DESC_UPSCALE_CAMERA_FAR));
+            assertEquals(1.2f, memGetFloat(d + FfxStructs.OFF_FFX_DISPATCH_DESC_UPSCALE_CAMERA_FOV_ANGLE_VERTICAL));
+            assertEquals(1f, memGetFloat(d + FfxStructs.OFF_FFX_DISPATCH_DESC_UPSCALE_VIEW_SPACE_TO_METERS_FACTOR));
+            assertEquals(2, memGetInt(d + FfxStructs.OFF_FFX_DISPATCH_DESC_UPSCALE_FLAGS));
+        }
+    }
 }

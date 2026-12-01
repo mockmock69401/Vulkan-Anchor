@@ -52,9 +52,12 @@ class VisualsConfigTest {
     }
 
     /** Final fix R3: the look the screen checks were tuned with (the player's settings); every other percentage is 100. */
-    private static final java.util.Map<String, Integer> TUNED_DEFAULTS = java.util.Map.of("saturation", 94, "grade_strength", 0,
-            "bloom_strength", 35, "fog_strength", 35, "sun_glow", 50, "sunset_light", 50, "light_shafts", 50, "moonlight", 50, "light_colour", 70,
-            "block_light_colour", 70);
+    //2026-12-01 (FSR upscaling prototype): and FSR's sharpening, half strength
+    private static final java.util.Map<String, Integer> TUNED_DEFAULTS = java.util.Map.ofEntries(java.util.Map.entry("saturation", 94),
+            java.util.Map.entry("grade_strength", 0), java.util.Map.entry("bloom_strength", 35), java.util.Map.entry("fog_strength", 35),
+            java.util.Map.entry("sun_glow", 50), java.util.Map.entry("sunset_light", 50), java.util.Map.entry("light_shafts", 50),
+            java.util.Map.entry("moonlight", 50), java.util.Map.entry("light_colour", 70), java.util.Map.entry("block_light_colour", 70),
+            java.util.Map.entry("fsr_sharpness", 50));
     /** 2026-11-22: the meteors' speed curve, a cubic bezier's control points (ease-out), not percentages of a default. */
     private static final java.util.Map<String, Integer> SPEED_CURVE_DEFAULTS = java.util.Map.of("meteor_ease_x1", 0, "meteor_ease_y1", 0,
             "meteor_ease_x2", 58, "meteor_ease_y2", 100);
@@ -260,7 +263,8 @@ class VisualsConfigTest {
         assertFalse(VisualsOptionLayout.followsMasterSwitch(fg));
         for (var item : items()) {
             boolean exempt = item.key().equals(VisualsOptionLayout.ENABLED) || item.key().equals("frame_generation")
-                    || item.key().equals("fsr_frame_generation") || item.key().equals(ExperimentalFeatures.FTB_CHUNKS_TASK_BUDGET);
+                    || item.key().equals("fsr_frame_generation") || item.key().equals(ExperimentalFeatures.FTB_CHUNKS_TASK_BUDGET)
+                    || item.key().equals("fsr_upscaling") || item.key().equals("fsr_sharpness");
             assertEquals(!exempt, VisualsOptionLayout.followsMasterSwitch(item), item.key());
         }
     }

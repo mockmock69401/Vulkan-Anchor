@@ -42,6 +42,15 @@ public class DefaultMainPass implements MainPass {
     private RenderPass presentRenderPass;
 
     private boolean renderScaleResolvedThisFrame;
+    /**
+     * 2026-12-01 (FSR upscaling prototype, 1.21.1 port): the world's size FSR upscaling chose for this frame in begin (null when it does
+     * not upscale it). The scaled target is kept under FSR_UPSCALING_SCALE (its size key in MainPassTargets) while it upscales, also
+     * after the frame moved to the swapchain (presentUpscaled): MainPassTargets keeps the passes of both targets, so moving back at the
+     * next begin rebuilds nothing.
+     */
+    private int[] upscaling;
+    /** MainPassTargets' scale key of FSR upscaling's target: positive (select checks it) and outside RenderScale's 50..100. */
+    static final int FSR_UPSCALING_SCALE = 1000;
 
     /**
      * FG design 3.1: this frame is recorded for the frame generation pacer (latched in begin). The world then draws into the offscreen
@@ -85,7 +94,7 @@ public class DefaultMainPass implements MainPass {
 
     private MainPassTargets<Target, Passes> createTargets() {
         return new MainPassTargets<>(new Target(this.swapChain, -1, -1), new MainPassTargets.Backend<>() {
-            public Target createScaled(int width, int height, int scale) { return createScaledTarget(width, height); }
+            public Target createScaled(int width, int height, int scale) { return createScaledTarget(width, height, scale); }
             public Passes createPasses(Target target) { return createRenderPasses(target.framebuffer()); }
             public void retireScaled(Target target) { disposeScaledTarget(target); }
             public void retirePasses(Passes passes) { retireAll(passes.main()::cleanUp, passes.load()::cleanUp); }
@@ -170,6 +179,17 @@ public class DefaultMainPass implements MainPass {
             return;
         }
 
+        //FSR upscaling decides the world's size itself (Native AA too: a target of the display's size, upscaled 1:1); the target is
+        // kept once the frame moved to the swapchain, which it stays on until the frame ends
+        if (this.upscaling != null) {
+            try {
+                this.targets.select(true, !this.renderScaleResolvedThisFrame, this.upscaling[0], this.upscaling[1], FSR_UPSCALING_SCALE);
+            } finally {
+                selectTarget();
+            }
+            return;
+        }
+
         Minecraft minecraft = Minecraft.getInstance();
         boolean retainScaled = RenderScale.isScaled(scale) && this.swapChain.getWidth() > 0
                 && this.swapChain.getHeight() > 0 && minecraft.level != null;
@@ -184,13 +204,13 @@ public class DefaultMainPass implements MainPass {
         }
     }
 
-    private Target createScaledTarget(int width, int height) {
+    private Target createScaledTarget(int width, int height, int scale) {
         VulkanImage colorImage = null;
         VulkanImage depthImage = null;
         int color = -1;
         int depth = -1;
         try {
-            colorImage = VulkanImage.builder(width, height).setFormat(Framebuffer.DEFAULT_FORMAT)
+            colorImage = VulkanImage.builder(width, height).setFormat(colourFormat(scale))
                     .setUsage(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
                             | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT)
                     .setLinearFiltering(true).setClamp(true).createVulkanImage();
@@ -208,6 +228,11 @@ public class DefaultMainPass implements MainPass {
             rollbackTarget(failure, colorImage, depthImage, color, depth);
             throw failure;
         }
+    }
+
+    /** The scaled target's colour format for scale key scale. */
+    static int colourFormat(int scale) {
+        return Framebuffer.DEFAULT_FORMAT;
     }
 
     private static void requireImage(VulkanImage image) {
@@ -296,6 +321,8 @@ public class DefaultMainPass implements MainPass {
         this.renderScaleResolvedThisFrame = false;
         this.paced = FrameGen.paced();
         this.uiLayer = false;
+        this.upscaling = this.paced ? null
+                : net.vulkanmod.visuals.fsr.FsrUpscale.renderSize(this.swapChain.getWidth(), this.swapChain.getHeight());
         ensureMainFramebuffer();
 
         VulkanImage colorAttachment = this.mainFramebuffer.getColorAttachment();
@@ -516,6 +543,26 @@ public class DefaultMainPass implements MainPass {
         selectTarget();
     }
 
+    @Override
+    public boolean worldOffscreen() {
+        return !this.paced && isUsingScaledFramebuffer() && !this.renderScaleResolvedThisFrame;
+    }
+
+    @Override
+    public boolean presentUpscaled(VulkanImage upscaled) {
+        if (!worldOffscreen() || upscaled.width != this.swapChain.getWidth() || upscaled.height != this.swapChain.getHeight()) {
+            return false;
+        }
+
+        VkCommandBuffer commandBuffer = Renderer.getCommandBuffer();
+        Renderer.getInstance().endRenderPass(commandBuffer);
+        drawToSwapchain(commandBuffer, upscaled, true);
+        this.renderScaleResolvedThisFrame = true;
+        this.targets.resolveForGui();
+        selectTarget();
+        return true;
+    }
+
     /**
      * The swapchain image to COLOR_ATTACHMENT_OPTIMAL before the frame draws into it. While FSR's swapchain is live the image comes
      * back in SHADER_READ_ONLY_OPTIMAL (the hand-over in end), and FSR signals the acquire semaphore only once its own reads of it
@@ -538,12 +585,19 @@ public class DefaultMainPass implements MainPass {
     private void resolveScaledFramebufferToSwapchain(VkCommandBuffer commandBuffer, boolean keepRendering) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             this.mainFramebuffer.getColorAttachment().transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        }
+        drawToSwapchain(commandBuffer, this.mainFramebuffer.getColorAttachment(), keepRendering);
+    }
+
+    /** Outside a render pass: begins the swapchain's present pass and draws source (sampleable) over it, stretched to the window. */
+    private void drawToSwapchain(VkCommandBuffer commandBuffer, VulkanImage source, boolean keepRendering) {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
             swapchainImageToAttachment(stack, commandBuffer, this.swapChain.getColorAttachment());
             this.swapChain.beginRenderPass(commandBuffer, this.presentRenderPass, stack);
             Renderer.clearViewportScale();
             Renderer.resetViewport();
             Renderer.resetScissor();
-            VTextureSelector.bindTexture(this.mainFramebuffer.getColorAttachment());
+            VTextureSelector.bindTexture(source);
             DrawUtil.blitRenderScaleToScreen();
 
             if (!keepRendering) {

@@ -35,6 +35,23 @@ public interface MainPass {
         return interrupted;
     }
 
+    /**
+     * 2026-12-01 (FSR upscaling prototype): the world is being drawn into the offscreen render-size framebuffer this frame, and the frame
+     * has not moved to the swapchain yet ({@link #presentUpscaled} can take over).
+     */
+    default boolean worldOffscreen() {
+        return false;
+    }
+
+    /**
+     * FSR upscaling: outside a render pass, after the world was drawn at the render size: draws upscaled (the display's size, in
+     * SHADER_READ_ONLY_OPTIMAL) into the swapchain and goes on there, so the hand and the GUI are drawn at the display size. False, with
+     * nothing done, when {@link #worldOffscreen} is false or the image is not the display's size.
+     */
+    default boolean presentUpscaled(net.vulkanmod.vulkan.texture.VulkanImage upscaled) {
+        return false;
+    }
+
     /** True while {@code pass} is the frame generation UI layer pass; its blending is remapped. */
     default boolean isUiLayerPass(RenderPass pass) {
         return false;

@@ -1,6 +1,7 @@
 package net.vulkanmod.visuals.render;
 
 import net.vulkanmod.visuals.Bytecode;
+import net.vulkanmod.visuals.fsr.FsrUpscaleMath;
 import net.vulkanmod.visuals.lod.LodClamp;
 import net.vulkanmod.visuals.vk.GlslForVulkan;
 import net.vulkanmod.visuals.vk.LooseUniformWriter;
@@ -114,6 +115,29 @@ class TaaTest {
             assertEquals(o[0], ndc[0] * level[0] / 2, 1e-5f);
             assertEquals(o[1], ndc[1] * level[1] / 2, 1e-5f);
         }
+    }
+
+    /**
+     * FSR upscaling (2026-12-01 prototype): while FSR asks for its sequence the projection walks FSR's phases in render pixels, with TAA
+     * off; the applied offset converts back to the jitterOffset FSR is told. Phases 0 hand the jitter back to TAA.
+     */
+    @Test
+    void fsrUpscalingJittersWithItsOwnSequenceAndHandsItBack() {
+        TaaJitter.setActive(false);
+        TaaJitter.setUpscalePhases(18);
+        assertTrue(TaaJitter.active(), "FSR jitters even with TAA off");
+        for (int k = 1; k <= 40; k++) {
+            TaaJitter.apply(new Matrix4f(), 1706, 960);
+            float[] ndc = TaaJitter.appliedNdc();
+            float[] want = FsrUpscaleMath.jitterOffset(k % 18, 18);
+            float[] told = FsrUpscaleMath.jitterPixels(ndc[0], ndc[1], 1706, 960);
+            assertEquals(want[0], told[0], 1e-4f);
+            assertEquals(want[1], told[1], 1e-4f);
+        }
+        TaaJitter.setUpscalePhases(0);
+        assertFalse(TaaJitter.active());
+        TaaJitter.apply(new Matrix4f(), 1706, 960);
+        assertArrayEquals(new float[]{0f, 0f}, TaaJitter.appliedNdc());
     }
 
     // ---- 2. the reprojection ----

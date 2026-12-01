@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.renderer.GameRenderer;
 import net.vulkanmod.visuals.framegen.FrameGen;
 import net.vulkanmod.visuals.fsr.FsrCapture;
+import net.vulkanmod.visuals.fsr.FsrUpscale;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -25,11 +26,15 @@ public abstract class GameRendererFrameGenMixin {
     private void visuals$beforeHand(DeltaTracker deltaTracker, CallbackInfo ci) {
         FrameGen.beforeHand();
         FsrCapture.beforeHand();
+        //2026-12-01 (FSR upscaling prototype): upscales the world and moves the frame to the swapchain before the hand
+        FsrUpscale.beforeHand();
     }
 
     @Inject(method = "renderLevel", at = @At("RETURN"))
     private void visuals$afterLevelWithoutHand(DeltaTracker deltaTracker, CallbackInfo ci) {
         FrameGen.beforeHand();
         FsrCapture.beforeHand();
+        //2026-12-01 (FSR upscaling prototype): upscales the world and moves the frame to the swapchain before the hand
+        FsrUpscale.beforeHand();
     }
 }

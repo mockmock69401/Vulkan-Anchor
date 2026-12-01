@@ -83,6 +83,24 @@ public final class FsrSupport {
         return verdict(osName, osArch, apiVersion, dllLoaded, queuesPlanned, featuresReady, failedAtRuntime);
     }
 
+    /**
+     * 2026-12-01 (FSR upscaling prototype): whether FSR upscaling can run here. It records into the game's own frame, so the spare
+     * queues frame generation presents with do not matter, and frame generation's runtime failure does not stop it (it has its own).
+     */
+    public static Reason currentForUpscaling() {
+        return verdict(osName, osArch, apiVersion, dllLoaded, true, featuresReady, upscalingFailed);
+    }
+
+    private static volatile boolean upscalingFailed;
+
+    /** Turns FSR upscaling off for the session (frame generation stays available); only the first failure is logged. */
+    public static void markUpscalingFailed(String why, Throwable t) {
+        if (upscalingFailed) return;
+        upscalingFailed = true;
+        if (t != null) VisualsLog.warn("Visuals FSR upscaling: failed, " + why, t);
+        else VisualsLog.warn("Visuals FSR upscaling: failed, " + why);
+    }
+
     /** Turns FSR off for the session; only the first call is logged. */
     public static void markFailed(String why, Throwable t) {
         failedAtRuntime = true;

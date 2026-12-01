@@ -80,9 +80,15 @@ public final class VisualsOptionLayout {
     /** FSR design 7: AMD FSR 3.1 frame generation; independent of the post-process like the above. */
     public static final String FSR_FRAME_GENERATION = "fsr_frame_generation";
 
-    /** Whether item follows the post-process master switch (every item but the switch itself and frame generation). */
+    /** 2026-12-01 (FSR upscaling prototype): AMD FSR 3.1 upscaling's mode and sharpening; independent of the post-process. */
+    public static final String FSR_UPSCALING = "fsr_upscaling", FSR_SHARPNESS = "fsr_sharpness";
+    /** The FSR upscaling block. */
+    public static final String UPSCALING_BLOCK = "upscaling";
+
+    /** Whether item follows the post-process master switch (every item but the switch itself, frame generation and upscaling). */
     public static boolean followsMasterSwitch(Item item) {
         return !item.key().equals(ENABLED) && !item.key().equals(FRAME_GENERATION) && !item.key().equals(FSR_FRAME_GENERATION)
+                && !item.key().equals(FSR_UPSCALING) && !item.key().equals(FSR_SHARPNESS)
                 && !item.key().equals(ExperimentalFeatures.FTB_CHUNKS_TASK_BUDGET);
     }
 
@@ -180,7 +186,11 @@ public final class VisualsOptionLayout {
                     //2026-10-25: the two generators in their own block, with the cost warning under them (block.frame_generation.note)
                     new Block(FRAME_GENERATION_BLOCK, List.of(
                             toggle(FRAME_GENERATION, Impact.LOW, null),
-                            toggle(FSR_FRAME_GENERATION, Impact.LOW, null))))),
+                            toggle(FSR_FRAME_GENERATION, Impact.LOW, null))),
+                    //2026-12-01 (FSR upscaling prototype): the mode, and the sharpening while it is on
+                    new Block(UPSCALING_BLOCK, List.of(
+                            new Item(FSR_UPSCALING, Kind.CHOICE, 0, net.vulkanmod.visuals.fsr.FsrUpscaleMath.MODE_MAX, Impact.NONE, null),
+                            new Item(FSR_SHARPNESS, Kind.PERCENT, 0, 100, Impact.NONE, FSR_UPSCALING))))),
             new Page("atmosphere", List.of(
                     new Block("fog", List.of(
                             FOG,
@@ -382,6 +392,8 @@ public final class VisualsOptionLayout {
             case "output_dither" -> c.outputDither;
             case FRAME_GENERATION -> c.frameGeneration ? 1 : 0;
             case FSR_FRAME_GENERATION -> c.fsrFrameGeneration ? 1 : 0;
+            case FSR_UPSCALING -> c.fsrUpscaling;
+            case FSR_SHARPNESS -> c.fsrSharpness;
             case "fog_strength" -> c.fogStrength;
             case "fog_height" -> c.fogHeight;
             case "weather_fog" -> c.weatherFog;
@@ -483,6 +495,8 @@ public final class VisualsOptionLayout {
             case "taa" -> c.taa = v != 0;
             case "output_dither" -> c.outputDither = v;
             case FRAME_GENERATION, FSR_FRAME_GENERATION -> FsrSettings.onToggle(c, item.key(), v != 0);
+            case FSR_UPSCALING -> c.fsrUpscaling = v;
+            case FSR_SHARPNESS -> c.fsrSharpness = v;
             case "fog_strength" -> c.fogStrength = v;
             case "fog_height" -> c.fogHeight = v;
             case "weather_fog" -> c.weatherFog = v;
