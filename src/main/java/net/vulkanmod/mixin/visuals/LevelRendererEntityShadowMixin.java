@@ -18,16 +18,19 @@ public abstract class LevelRendererEntityShadowMixin {
             target = "Lnet/minecraft/util/profiling/ProfilerFiller;popPush(Ljava/lang/String;)V", args = "ldc=entities"))
     private void visuals$entitiesStart(CallbackInfo ci) {
         EntityShadowCapture.open();
+        net.vulkanmod.visuals.fsr.FsrMotionCapture.open();
     }
 
     @Inject(method = "renderLevel", require = 0, at = @At(value = "INVOKE_STRING",
             target = "Lnet/minecraft/util/profiling/ProfilerFiller;popPush(Ljava/lang/String;)V", args = "ldc=blockentities"))
     private void visuals$entitiesEnd(CallbackInfo ci) {
         EntityShadowCapture.close();
+        net.vulkanmod.visuals.fsr.FsrMotionCapture.close();
     }
 
     @Inject(method = "renderLevel", at = @At("TAIL"))
     private void visuals$levelEnd(CallbackInfo ci) {
         EntityShadowCapture.close();
+        net.vulkanmod.visuals.fsr.FsrMotionCapture.close();
     }
 }

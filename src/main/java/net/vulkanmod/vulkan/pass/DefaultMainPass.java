@@ -489,7 +489,13 @@ public class DefaultMainPass implements MainPass {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             beginSwapchainPass(stack, commandBuffer);
         }
-        draw.accept(commandBuffer);
+        try {
+            draw.accept(commandBuffer);
+        } catch (RuntimeException | LinkageError e) {
+            //2026-12-02 (review): the caller goes on in the offscreen target and records barriers, which must be outside a render pass
+            Renderer.getInstance().endRenderPass(commandBuffer);
+            throw e;
+        }
         this.renderScaleResolvedThisFrame = true;
         setMainFramebuffer(this.swapChain);
         return true;

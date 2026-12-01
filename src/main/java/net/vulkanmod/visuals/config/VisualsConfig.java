@@ -840,4 +840,6 @@ public class VisualsConfig {
     public static float fsrReactiveOverdrawn = 0.8f, fsrReactiveWeather = 0.9f, fsrReactiveTranslucent = 0.3f, fsrCompositionTranslucent = 1f;
     /** 2026-12-02 (FSR upscaling), pilot only: FSR draws its debug view (its inputs and masks in panels) in place of the picture. */
     public static boolean fsrDebugView = false;
+    /** 2026-12-02 (FSR upscaling, phase 4), pilot only: the moved entities' own motion vectors (FsrMotionCapture, FsrEntityMotion). */
+    public static boolean fsrEntityMotion = true;
 }

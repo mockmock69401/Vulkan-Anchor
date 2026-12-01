@@ -85,6 +85,12 @@ public class Drawer {
             EntityShadowCapture.capture(MemoryUtil.memAddress(buffer), vertexFormat.getVertexSize(), vertexCount, mode == VertexFormat.Mode.QUADS,
                     RenderSystem.getModelViewMatrix());
         }
+        //2026-12-02 (FSR upscaling, phase 4): and for the entities' own motion vectors while FSR upscales
+        if (net.vulkanmod.visuals.fsr.FsrMotionCapture.capturing() && vertexFormat == DefaultVertexFormat.NEW_ENTITY
+                && (mode == VertexFormat.Mode.QUADS || mode == VertexFormat.Mode.TRIANGLES)) {
+            net.vulkanmod.visuals.fsr.FsrMotionCapture.capture(MemoryUtil.memAddress(buffer), vertexFormat.getVertexSize(), vertexCount,
+                    mode == VertexFormat.Mode.QUADS, RenderSystem.getModelViewMatrix());
+        }
 
         VertexBuffer vertexBuffer = this.vertexBuffers[this.currentFrame];
         vertexBuffer.copyToVertexBuffer(vertexFormat.getVertexSize(), vertexCount, buffer);
