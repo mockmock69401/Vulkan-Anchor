@@ -456,7 +456,9 @@ public abstract class Options {
                                     minecraft.resizeDisplay();
                                 },
                                 () -> RenderScale.clamp(config.renderScale))
-                                .setTooltip(Component.translatable("vulkanmod.options.renderScale.tooltip")),
+                                .setTooltip(Component.translatable("vulkanmod.options.renderScale.tooltip"))
+                                //2026-12-01: FSR upscaling decides the world's resolution in its place while it is on
+                                .setActivationFn(() -> !net.vulkanmod.visuals.fsr.FsrUpscale.replacesRenderScale()),
                         new RangeOption(Component.translatable("vulkanmod.options.frameQueue"),
                                 2, 5, 1,
                                 value -> {

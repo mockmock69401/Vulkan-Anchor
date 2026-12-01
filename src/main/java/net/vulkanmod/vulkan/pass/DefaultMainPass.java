@@ -187,7 +187,10 @@ public class DefaultMainPass implements MainPass {
                 || this.scaledFramebufferScale != scale) {
             disposeScaledFramebuffer();
 
+            //2026-12-01 (FSR upscaling, phase 1): float colour for FSR, so the final colour reaches it without 8-bit steps
+            int format = scale == FSR_UPSCALING_SCALE ? net.vulkanmod.visuals.fsr.FsrUpscale.WORLD_COLOUR_FORMAT : Framebuffer.DEFAULT_FORMAT;
             this.scaledFramebuffer = Framebuffer.builder(scaledWidth, scaledHeight, 1, true)
+                    .setFormat(format)
                     .setLinearFiltering(true)
                     .build();
             this.scaledColorAttachmentGlId = GlTexture.genTextureId();
@@ -476,14 +479,17 @@ public class DefaultMainPass implements MainPass {
     }
 
     @Override
-    public boolean presentUpscaled(VulkanImage upscaled) {
-        if (!worldOffscreen() || upscaled.width != this.swapChain.getWidth() || upscaled.height != this.swapChain.getHeight()) {
+    public boolean presentUpscaled(int width, int height, java.util.function.Consumer<VkCommandBuffer> draw) {
+        if (!worldOffscreen() || width != this.swapChain.getWidth() || height != this.swapChain.getHeight()) {
             return false;
         }
 
         VkCommandBuffer commandBuffer = Renderer.getCommandBuffer();
         Renderer.getInstance().endRenderPass(commandBuffer);
-        drawToSwapchain(commandBuffer, upscaled, true);
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            beginSwapchainPass(stack, commandBuffer);
+        }
+        draw.accept(commandBuffer);
         this.renderScaleResolvedThisFrame = true;
         setMainFramebuffer(this.swapChain);
         return true;
@@ -515,14 +521,19 @@ public class DefaultMainPass implements MainPass {
         drawToSwapchain(commandBuffer, this.mainFramebuffer.getColorAttachment(), keepRendering);
     }
 
+    /** Outside a render pass: begins the swapchain's present pass, over the whole window. */
+    private void beginSwapchainPass(MemoryStack stack, VkCommandBuffer commandBuffer) {
+        swapchainImageToAttachment(stack, commandBuffer, this.swapChain.getColorAttachment());
+        this.swapChain.beginRenderPass(commandBuffer, this.presentRenderPass, stack);
+        Renderer.clearViewportScale();
+        Renderer.resetViewport();
+        Renderer.resetScissor();
+    }
+
     /** Outside a render pass: begins the swapchain's present pass and draws source (sampleable) over it, stretched to the window. */
     private void drawToSwapchain(VkCommandBuffer commandBuffer, VulkanImage source, boolean keepRendering) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            swapchainImageToAttachment(stack, commandBuffer, this.swapChain.getColorAttachment());
-            this.swapChain.beginRenderPass(commandBuffer, this.presentRenderPass, stack);
-            Renderer.clearViewportScale();
-            Renderer.resetViewport();
-            Renderer.resetScissor();
+            beginSwapchainPass(stack, commandBuffer);
             VTextureSelector.bindTexture(source);
             DrawUtil.blitRenderScaleToScreen();
 

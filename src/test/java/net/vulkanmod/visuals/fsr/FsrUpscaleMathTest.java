@@ -61,4 +61,22 @@ class FsrUpscaleMathTest {
         assertEquals(1f, FsrUpscaleMath.sharpness(140));
         assertEquals(0f, FsrUpscaleMath.sharpness(-5));
     }
+
+    /** Textures pick the display's mip level: log2(render / display), none at Native AA or for a bad size. */
+    @Test void mipBiasIsLog2OfTheRenderShare() {
+        assertEquals(-1f, FsrUpscaleMath.mipBias(1280, 2560), EPS);
+        int[] quality = FsrUpscaleMath.renderSize(2560, 1440, FsrUpscaleMath.Mode.QUALITY);
+        assertEquals(-0.585f, FsrUpscaleMath.mipBias(quality[0], 2560), 0.01f);
+        assertEquals(0f, FsrUpscaleMath.mipBias(2560, 2560));
+        assertEquals(0f, FsrUpscaleMath.mipBias(0, 2560));
+        assertEquals(0f, FsrUpscaleMath.mipBias(3000, 2560));
+    }
+
+    /** The world's float colour and the older UNORM ones are the formats FSR is handed; another is refused. */
+    @Test void colourFormatsMapToFfx() {
+        assertEquals(FfxStructs.FORMAT_R16G16B16A16_FLOAT, FsrUpscale.ffxColourFormat(FsrUpscale.WORLD_COLOUR_FORMAT));
+        assertEquals(FfxStructs.FORMAT_R8G8B8A8_UNORM, FsrUpscale.ffxColourFormat(org.lwjgl.vulkan.VK10.VK_FORMAT_R8G8B8A8_UNORM));
+        assertEquals(FfxStructs.FORMAT_B8G8R8A8_UNORM, FsrUpscale.ffxColourFormat(org.lwjgl.vulkan.VK10.VK_FORMAT_B8G8R8A8_UNORM));
+        assertThrows(FsrException.class, () -> FsrUpscale.ffxColourFormat(org.lwjgl.vulkan.VK10.VK_FORMAT_R32_SFLOAT));
+    }
 }

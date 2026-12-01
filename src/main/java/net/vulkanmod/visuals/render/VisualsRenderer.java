@@ -1084,6 +1084,8 @@ public final class VisualsRenderer {
             try {
                 VkGpuTimer.mark(cmd, "post.draw");
                 this.post.draw(cmd, values);
+                //2026-12-01 (FSR upscaling, phase 1): its blit dithers FSR's output as the setting asks (the final colour is undithered then)
+                net.vulkanmod.visuals.fsr.FsrUpscale.finalColourDrawn();
                 VkGpuTimer.mark(cmd, "end");
                 //2026-10-30 (audit): vanilla's clouds are left out next frame only after this frame's far clouds were drawn
                 FarClouds.set(clouds.on());

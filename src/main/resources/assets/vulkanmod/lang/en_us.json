@@ -74,7 +74,7 @@
   "vulkanmod.options.textAntialiasing": "Text Anti-aliasing",
   "vulkanmod.options.textAntialiasing.tooltip": "Smooths font text so signs stay readable from far away or at an angle, and text from font packs looks clean. Applies immediately; uses slightly more video memory.",
   "vulkanmod.options.renderScale": "Render Scale",
-  "vulkanmod.options.renderScale.tooltip": "Renders Minecraft at a lower internal resolution, then scales it back to the current window or fullscreen size.",
+  "vulkanmod.options.renderScale.tooltip": "Renders Minecraft at a lower internal resolution, then scales it back to the current window or fullscreen size. Unavailable while FSR 3.1 Upscaling is on, which sets the resolution itself.",
 
   "vulkanmod.visuals.enabled": "Post-Process",
   "vulkanmod.visuals.enabled.tooltip": "The effects on the world below: lighting and shadows, sky, fog and clouds, water, bloom and colour (not the hand or the GUI). Off shows the game as before",

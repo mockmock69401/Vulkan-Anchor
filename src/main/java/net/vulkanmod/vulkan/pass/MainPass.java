@@ -31,11 +31,11 @@ public interface MainPass {
     }
 
     /**
-     * FSR upscaling: outside a render pass, after the world was drawn at the render size: draws upscaled (the display's size, in
-     * SHADER_READ_ONLY_OPTIMAL) into the swapchain and goes on there, so the hand and the GUI are drawn at the display size. False, with
-     * nothing done, when {@link #worldOffscreen} is false or the image is not the display's size.
+     * FSR upscaling: outside a render pass, after the world was drawn at the render size: begins the swapchain's pass, has draw cover it
+     * with the upscaled image (width x height, the display's size) and goes on there, so the hand and the GUI are drawn at the display
+     * size. False, with nothing done, when {@link #worldOffscreen} is false or the size is not the display's.
      */
-    default boolean presentUpscaled(net.vulkanmod.vulkan.texture.VulkanImage upscaled) {
+    default boolean presentUpscaled(int width, int height, java.util.function.Consumer<org.lwjgl.vulkan.VkCommandBuffer> draw) {
         return false;
     }
 

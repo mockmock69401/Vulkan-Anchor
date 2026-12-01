@@ -24,9 +24,13 @@ public final class PostUniforms {
     /** 2026-11-26: x the Output Dither setting's mode (postfinal.glsl ditherParams, PostMath.ditherMode). */
     static final int DITHER = 7;
 
-    /** The Output Dither setting's mode (fine when the settings cannot be read). */
+    /**
+     * The Output Dither setting's mode (fine when the settings cannot be read). 2026-12-01: off while FSR upscales: the world's colour
+     * is float then, and FsrUpscale's blit dithers FSR's output into the swapchain instead.
+     */
     static float ditherMode() {
         try {
+            if (net.vulkanmod.visuals.fsr.FsrUpscale.active()) return PostMath.DITHER_OFF;
             return PostMath.ditherMode(net.vulkanmod.visuals.config.VisualsConfig.get().outputDither);
         } catch (RuntimeException | LinkageError e) {
             return PostMath.DITHER_FINE;
