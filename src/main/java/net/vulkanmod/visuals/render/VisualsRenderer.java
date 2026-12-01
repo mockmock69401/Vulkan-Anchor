@@ -375,6 +375,9 @@ public final class VisualsRenderer {
             // that map is drawn every frame)
             EntityShadowCapture.beginFrame(serial, this.shadowFrame != null && !starLight && this.entityShadows != null && VisualsConfig.get().entityShadows,
                     modelView);
+            //2026-12-02 (FSR upscaling, phase 4): the entities' triangles for their own motion vectors while FSR upscales
+            net.vulkanmod.visuals.fsr.FsrMotionCapture.beginFrame(serial, net.vulkanmod.visuals.fsr.FsrUpscale.active() && VisualsConfig.fsrEntityMotion,
+                    modelView);
             //2026-11-19: and vanilla's round entity shadow is left out while the maps shade
             VanillaBlobShadows.frame(serial, this.shadowFrame != null && !starLight);
 

@@ -28,14 +28,15 @@ class ShaderCatalogTest {
             "vulkanmod:visuals/dh/shadow.vert", "vulkanmod:visuals/dh/shadow.frag",
             "vulkanmod:visuals/fg/fg_capture.comp", "vulkanmod:visuals/fg/fg_splat.comp", "vulkanmod:visuals/fg/fg_resolve.comp",
             "vulkanmod:visuals/fg/fg_fill.comp", "vulkanmod:visuals/fg/fg_compose.frag",
-            "vulkanmod:visuals/fsr/fsr_inputs.comp", "vulkanmod:visuals/fsr/fsr_hudless.comp", "vulkanmod:visuals/fsr/fsr_blit.frag", "vulkanmod:visuals/fsr/fsr_masks.comp");
+            "vulkanmod:visuals/fsr/fsr_inputs.comp", "vulkanmod:visuals/fsr/fsr_hudless.comp", "vulkanmod:visuals/fsr/fsr_blit.frag", "vulkanmod:visuals/fsr/fsr_masks.comp",
+            "vulkanmod:visuals/fsr/fsr_entity_motion.vert", "vulkanmod:visuals/fsr/fsr_entity_motion.frag");
 
     @Test
     void coversEveryStageTheVisualsUse() {
         Set<String> covered = new TreeSet<>();
         ShaderCatalog.visuals().all().forEach(p -> p.stages().forEach(s -> covered.add(s.id())));
         assertEquals(new TreeSet<>(USED_STAGES), covered);
-        assertEquals(59, ShaderCatalog.visuals().all().size());//2026-12-02: FSR upscaling's masks; 2026-12-01: FSR upscaling's blit into the swapchain; 2026-11-25: the aurora's footprint map; 2026-11-13 (session 19): the composite's heat haze build; 2026-11-12 (session 14 follow-up): the composite's two half-size sky passes and the weather's upsample; the composite's two translucent particle builds; (session 14): the composite's sun open share build; 2026-11-11: the shader weather's round-only build; 2026-11-10 (session 9): the composite's two and the reflection's four PBR builds; (session 8): the composite's and the reflection's TINTED builds; (session 7): the reflection's LEAN build; 2026-11-09 (session 6): the shader weather; 2026-10-29: the entity shadow caster and the colour copy; FSR's inputs and HUD-less copy (2), frame generation (5), the post-process (W10's three AO passes included), SMAA, the shadow caster, the edge cover, the LOD composite, DH's terrain and DH's shadow casters
+        assertEquals(60, ShaderCatalog.visuals().all().size());//2026-12-02: FSR upscaling's entity motion and masks; 2026-12-01: FSR upscaling's blit into the swapchain; 2026-11-25: the aurora's footprint map; 2026-11-13 (session 19): the composite's heat haze build; 2026-11-12 (session 14 follow-up): the composite's two half-size sky passes and the weather's upsample; the composite's two translucent particle builds; (session 14): the composite's sun open share build; 2026-11-11: the shader weather's round-only build; 2026-11-10 (session 9): the composite's two and the reflection's four PBR builds; (session 8): the composite's and the reflection's TINTED builds; (session 7): the reflection's LEAN build; 2026-11-09 (session 6): the shader weather; 2026-10-29: the entity shadow caster and the colour copy; FSR's inputs and HUD-less copy (2), frame generation (5), the post-process (W10's three AO passes included), SMAA, the shadow caster, the edge cover, the LOD composite, DH's terrain and DH's shadow casters
     }
 
 

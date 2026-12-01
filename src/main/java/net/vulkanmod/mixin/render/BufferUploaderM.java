@@ -43,6 +43,13 @@ public class BufferUploaderM {
             EntityShadowCapture.capture(MemoryUtil.memAddress(meshData.vertexBuffer()), state.format().getVertexSize(), state.vertexCount(),
                     state.mode() == VertexFormat.Mode.QUADS, RenderSystem.getModelViewMatrix());
         }
+        //2026-12-02 (FSR upscaling, 1.21.1 port): and for the entities' own motion vectors while FSR upscales (the entity batches come
+        // here on 1.21.1, never through Drawer.draw)
+        if (net.vulkanmod.visuals.fsr.FsrMotionCapture.capturing() && state.format() == DefaultVertexFormat.NEW_ENTITY
+                && (state.mode() == VertexFormat.Mode.QUADS || state.mode() == VertexFormat.Mode.TRIANGLES)) {
+            net.vulkanmod.visuals.fsr.FsrMotionCapture.capture(MemoryUtil.memAddress(meshData.vertexBuffer()), state.format().getVertexSize(),
+                    state.vertexCount(), state.mode() == VertexFormat.Mode.QUADS, RenderSystem.getModelViewMatrix());
+        }
         ImmediateBuffer immediate = (ImmediateBuffer) buffer;
         boolean previous = immediate.setImmediateUpload(true);
         try {

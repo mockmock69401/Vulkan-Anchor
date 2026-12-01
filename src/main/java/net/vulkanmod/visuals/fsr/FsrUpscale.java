@@ -60,8 +60,11 @@ import static org.lwjgl.vulkan.VK10.*;
  * <p>2026-12-02 (phase 2): with the visuals' post-process, FSR also takes a reactive and a transparency-and-composition mask (FsrMasks,
  * recorded by the post-process through {@link #recordMasks}): particles, the shader rain and snow, and water and glass keep less history.
  *
- * <p>Known limits: the motion vectors are the camera's only (moving mobs and swaying leaves have none of their own, so they can trail),
- * what is drawn after the post-process has no mask, and the post-process' vignette is applied before FSR.
+ * <p>2026-12-02 (phase 4): moved entities get their own motion vectors over the camera's (FsrMotionCapture pairs their triangles with
+ * the last frame's, FsrEntityMotion draws them into the motion image).
+ *
+ * <p>Known limits: swaying leaves and water waves have no motion of their own (they can trail), what is drawn after the post-process
+ * has no mask, and the post-process' vignette is applied before FSR.
  */
 public final class FsrUpscale {
     /**
@@ -91,7 +94,7 @@ public final class FsrUpscale {
     private static long handledSerial = -1, upscaledSerial = -1;
     private static long lastUpscaleNanos;
     private static int lastRenderWidth, lastRenderHeight;
-    private static long upscaled, resets, masked;
+    private static long upscaled, resets, masked, entityMoved;
     //The serial of the last frame whose final colour the visuals' post-process drew (the blit then dithers as its setting asks)
     private static long finalColourSerial = -1;
 
@@ -103,6 +106,8 @@ public final class FsrUpscale {
     private static VkImage2D output;
     private static FsrMasks masks;
     private static boolean masksFailed;
+    private static FsrEntityMotion entityMotion;
+    private static boolean entityMotionFailed;
     private static VkGraphicsProgram blit;
     private static LooseUniformWriter blitUniforms;
     private static long blitSampler;
@@ -121,7 +126,23 @@ public final class FsrUpscale {
         FsrUpscaleMath.Mode mode = savedMode();
         if (mode == FsrUpscaleMath.Mode.OFF) return mode;
         //2026-12-01 (phase 1): a screen over the world keeps it (the GUI is drawn after the upscale, at the display size)
-        return Minecraft.getInstance().level == null ? FsrUpscaleMath.Mode.OFF : mode;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || coversWorld(mc.screen)) return FsrUpscaleMath.Mode.OFF;
+        return mode;
+    }
+
+    /**
+     * 2026-12-02 (review of the 1.21.1 port): a loading or saving screen. Minecraft draws it from runTick(false) while the level is
+     * still set (joining, leaving: "Saving world"), which never renders the level, so neither the upscale nor the GUI's move to the
+     * swapchain runs and the screen would be drawn into the render-size target and stretched up.
+     */
+    static boolean coversWorld(net.minecraft.client.gui.screens.Screen screen) {
+        return screen instanceof net.minecraft.client.gui.screens.GenericMessageScreen
+                || screen instanceof net.minecraft.client.gui.screens.ProgressScreen
+                || screen instanceof net.minecraft.client.gui.screens.ReceivingLevelScreen
+                || screen instanceof net.minecraft.client.gui.screens.LevelLoadingScreen
+                //1.21.1: a server's configuration phase (a proxy's server switch) clears the level behind this one
+                || screen instanceof net.minecraft.client.gui.screens.multiplayer.ServerReconfigScreen;
     }
 
     /** The saved mode when FSR can upscale (supported, not failed, neither frame generation saved on), else OFF; no world needed. */
@@ -273,6 +294,8 @@ public final class FsrUpscale {
             long mainDepth = mainDepthViews.get(main.identity(), deferred, serial);
             VkGpuTimer.mark(cmd, "fsr.upscale");
             inputs.record(cmd, colourView, mainDepth, lod != null ? lod.depthView() : 0, lod != null, prevFromView, invProj, invLodProj, near);
+            //2026-12-02 (phase 4): the moved entities' own motion over the camera's (not on a reset: FSR drops its history then)
+            if (!reset && VisualsConfig.fsrEntityMotion) drawEntityMotion(cmd, serial, mainDepth, now, past, jitter);
             //rewritten whole: discard (the last frame's blit into the swapchain read it in a fragment shader, earlier on this queue)
             output.tick();
             output.transitionFromUndefined(cmd, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
@@ -335,6 +358,24 @@ public final class FsrUpscale {
         if (reset) resets++;
         //the next frame's projection walks FSR's sequence for this ratio
         TaaJitter.setUpscalePhases(FsrUpscaleMath.jitterPhaseCount(main.width(), displayWidth));
+    }
+
+    /** After FsrInputs.record: FsrEntityMotion's pass; a failure turns it off for the session and FSR goes on with the camera's motion. */
+    private static void drawEntityMotion(VkCommandBuffer cmd, long serial, long mainDepth, TaaMath.Camera now, TaaMath.Camera past, float[] jitter) {
+        if (entityMotionFailed) return;
+        try {
+            if (entityMotion == null) entityMotion = new FsrEntityMotion(deferred);
+            Matrix4f viewProj = new Matrix4f(now.projection()).mul(now.modelView());
+            Matrix4f prevViewProj = new Matrix4f(past.projection()).mul(past.modelView());
+            float[] shift = {(float) (past.x() - now.x()), (float) (past.y() - now.y()), (float) (past.z() - now.z())};
+            VkGpuTimer.mark(cmd, "fsr.entityMotion");
+            if (entityMotion.record(cmd, serial, inputs.motionImage(), mainDepth, viewProj, prevViewProj, shift, jitter, now.projection()) > 0) {
+                entityMoved++;
+            }
+        } catch (RuntimeException | LinkageError e) {
+            entityMotionFailed = true;
+            VisualsLog.error("Visuals FSR upscaling: the entities' motion vectors failed, FSR goes on with the camera's this session: ", e);
+        }
     }
 
     /** Inside the swapchain's present pass (MainPass.presentUpscaled): the output over the whole image, rounded to 8 bits by dither. */
@@ -456,6 +497,8 @@ public final class FsrUpscale {
         //the masks may exist without the rest (recorded before an upscale that never got that far)
         if (masks != null) masks.free();
         masks = null;
+        if (entityMotion != null) entityMotion.free();
+        entityMotion = null;
         if (inputs == null) return;
         retireContext();
         retireOutput();
@@ -483,6 +526,6 @@ public final class FsrUpscale {
     public static void addDebugInfo(List<String> lines) {
         if (!active() || upscaledSerial != VkFrames.serial() - 1 && upscaledSerial != VkFrames.serial()) return;
         lines.add("FSR upscale: " + FsrUpscaleMath.mode(VisualsConfig.get().fsrUpscaling) + " " + lastRenderWidth + "x" + lastRenderHeight
-                + " -> " + contextWidth + "x" + contextHeight + ", " + upscaled + " frames, " + resets + " resets, " + masked + " masked");
+                + " -> " + contextWidth + "x" + contextHeight + ", " + upscaled + " frames, " + resets + " resets, " + masked + " masked, " + entityMoved + " with entity motion (" + FsrMotionCapture.lastEntities() + " entities)");
     }
 }

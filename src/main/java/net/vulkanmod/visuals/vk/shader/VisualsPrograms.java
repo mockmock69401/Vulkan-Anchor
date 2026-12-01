@@ -106,6 +106,8 @@ final class VisualsPrograms {
         add(c, "fsrBlit", defs(), c.vertex("post/fullscreen.vert"), c.fragment("fsr/fsr_blit.frag"));
         //FSR upscaling (2026-12-02): its reactive and composition masks, from the post-process' inputs (FsrMasks)
         add(c, "fsrMasks", defs(), c.compute("fsr/fsr_masks.comp"));
+        //FSR upscaling (2026-12-02): the moved entities' own motion over the camera's (FsrEntityMotion)
+        add(c, "fsrEntityMotion", defs(), c.vertex("fsr/fsr_entity_motion.vert"), c.fragment("fsr/fsr_entity_motion.frag"));
         return c;
     }
 
