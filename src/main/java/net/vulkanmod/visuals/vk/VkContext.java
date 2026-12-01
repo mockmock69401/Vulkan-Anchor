@@ -228,6 +228,15 @@ public final class VkContext {
         return target.colour.getImageView();
     }
 
+    /** 2026-12-01 (FSR upscaling prototype): the main colour's VkImage handle and VkFormat, which FSR's upscaler reads. */
+    public static long mainColourImage(MainTarget target) {
+        return target.colour.getId();
+    }
+
+    public static int mainColourFormat(MainTarget target) {
+        return target.colour.format;
+    }
+
     /** A depth-only view of the main depth image (MainTarget.identity()); a depth/stencil view cannot be sampled. */
     public static long createMainDepthView(Object identity) {
         VulkanImage image = (VulkanImage) identity;

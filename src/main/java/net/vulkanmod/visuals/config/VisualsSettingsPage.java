@@ -130,6 +130,13 @@ public final class VisualsSettingsPage {
                             option.setActivationFn(() -> fsr == FsrSupport.Reason.OK);
                             continue;
                         }
+                        if (item.key().equals(VisualsOptionLayout.FSR_UPSCALING)) {
+                            //2026-12-01 (FSR upscaling prototype): the same greying out, with upscaling's own verdict (no queues needed)
+                            FsrSupport.Reason fsr = FsrSupport.currentForUpscaling();
+                            if (fsr != FsrSupport.Reason.OK) option.setTooltip(Component.translatable(FsrSettings.unavailableKey(fsr)));
+                            option.setActivationFn(() -> fsr == FsrSupport.Reason.OK);
+                            continue;
+                        }
                         option.setActivationFn(() -> (!master || on(enabled)) && (requires == null || on(requires)) && (!needsPbrPack || pbrPack));
                     }
                 }

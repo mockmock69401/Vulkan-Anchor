@@ -440,6 +440,8 @@ public class WorldRenderer {
             FrameGen.onCamera(projection, poseStack.last().pose(), camX, camY, camZ);
             //FSR design 4.5: the same camera for FSR's depth, motion and camera cuts (a no-op unless FSR runs)
             FsrCapture.onCamera(projection, poseStack.last().pose(), camX, camY, camZ);
+            //2026-12-01 (FSR upscaling prototype): and for FSR's upscaler (a no-op unless it upscales this frame)
+            net.vulkanmod.visuals.fsr.FsrUpscale.onCamera(projection, poseStack.last().pose(), camX, camY, camZ);
         } else if (renderType == RenderType.translucent()) {
             Visuals.captureDepth(VkDepthCapture.AFTER);
         }

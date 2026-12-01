@@ -40,6 +40,14 @@ public class DefaultMainPass implements MainPass {
     private RenderPass mainRenderPass;
     private RenderPass auxRenderPass;
     private RenderPass presentRenderPass;
+    /**
+     * 2026-12-01 (FSR upscaling prototype): the main and aux passes of the swapchain and of the scaled framebuffer, each kept while its
+     * framebuffer lives. FSR upscaling moves the frame from the scaled framebuffer to the swapchain before the hand and back at the next
+     * begin, every frame; new passes on each switch would also rebuild every pipeline (they are keyed by the pass object).
+     */
+    private RenderPass[] swapChainPasses, scaledPasses;
+    /** The scaled framebuffer's size key (scaledFramebufferScale) while FSR upscaling decides the world's size. */
+    private static final int FSR_UPSCALING_SCALE = -1;
 
     private int scaledFramebufferWidth = -1;
     private int scaledFramebufferHeight = -1;
@@ -83,19 +91,31 @@ public class DefaultMainPass implements MainPass {
     }
 
     private void createRenderPasses() {
-        RenderPass.Builder builder = RenderPass.builder(this.mainFramebuffer);
+        RenderPass[] passes = buildMainPasses(this.mainFramebuffer);
+        if (this.mainFramebuffer == this.swapChain) {
+            this.swapChainPasses = passes;
+        } else {
+            this.scaledPasses = passes;
+        }
+        this.mainRenderPass = passes[0];
+        this.auxRenderPass = passes[1];
+    }
+
+    /** The main pass (discarding what was there) and the aux pass (loading it) for framebuffer. */
+    private static RenderPass[] buildMainPasses(Framebuffer framebuffer) {
+        RenderPass.Builder builder = RenderPass.builder(framebuffer);
         builder.getColorAttachmentInfo().setFinalLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
         builder.getColorAttachmentInfo().setOps(VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_STORE);
         builder.getDepthAttachmentInfo().setOps(VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_STORE);
 
-        this.mainRenderPass = builder.build();
+        RenderPass main = builder.build();
 
-        builder = RenderPass.builder(this.mainFramebuffer);
+        builder = RenderPass.builder(framebuffer);
         builder.getColorAttachmentInfo().setOps(VK_ATTACHMENT_LOAD_OP_LOAD, VK_ATTACHMENT_STORE_OP_STORE);
         builder.getDepthAttachmentInfo().setOps(VK_ATTACHMENT_LOAD_OP_LOAD, VK_ATTACHMENT_STORE_OP_STORE);
         builder.getColorAttachmentInfo().setFinalLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 
-        this.auxRenderPass = builder.build();
+        return new RenderPass[]{main, builder.build()};
     }
 
     private void createPresentRenderPass() {
@@ -112,14 +132,14 @@ public class DefaultMainPass implements MainPass {
             return;
         }
 
-        if (this.mainRenderPass != null) {
-            this.mainRenderPass.cleanUp();
-        }
-        if (this.auxRenderPass != null) {
-            this.auxRenderPass.cleanUp();
-        }
-
         this.mainFramebuffer = framebuffer;
+        //the swapchain's passes live as long as the pass; the scaled framebuffer's are freed with it (disposeScaledFramebuffer)
+        RenderPass[] kept = framebuffer == this.swapChain ? this.swapChainPasses : this.scaledPasses;
+        if (kept != null) {
+            this.mainRenderPass = kept[0];
+            this.auxRenderPass = kept[1];
+            return;
+        }
         createRenderPasses();
     }
 
@@ -132,6 +152,20 @@ public class DefaultMainPass implements MainPass {
             int[] size = FrameGenTargets.worldSize(this.swapChain.getWidth(), this.swapChain.getHeight(), scale,
                     minecraft.level != null && minecraft.screen == null);
             ensureOffscreenFramebuffer(size[0], size[1], scale);
+            return;
+        }
+
+        //2026-12-01 (FSR upscaling prototype): once the frame moved to the swapchain (presentUpscaled, resolveRenderScaleForGui) it stays
+        // there until it ends; the scaled framebuffer is kept for the next frame (rebindMainTarget comes through here after the move)
+        if (this.renderScaleResolvedThisFrame) {
+            setMainFramebuffer(this.swapChain);
+            return;
+        }
+
+        //FSR upscaling decides the world's size itself (Native AA too: a framebuffer of the display's size, upscaled 1:1)
+        int[] upscaling = net.vulkanmod.visuals.fsr.FsrUpscale.renderSize(this.swapChain.getWidth(), this.swapChain.getHeight());
+        if (upscaling != null) {
+            ensureOffscreenFramebuffer(upscaling[0], upscaling[1], FSR_UPSCALING_SCALE);
             return;
         }
 
@@ -179,6 +213,12 @@ public class DefaultMainPass implements MainPass {
     }
 
     private void disposeScaledFramebuffer() {
+        if (this.scaledPasses != null) {
+            //destroyed after the frames in flight (RenderPass.cleanUp); the next setMainFramebuffer picks other passes
+            for (RenderPass pass : this.scaledPasses) pass.cleanUp();
+            this.scaledPasses = null;
+        }
+
         if (this.scaledFramebuffer != null) {
             this.scaledFramebuffer.cleanUp();
             this.scaledFramebuffer = null;
@@ -430,6 +470,25 @@ public class DefaultMainPass implements MainPass {
         setMainFramebuffer(this.swapChain);
     }
 
+    @Override
+    public boolean worldOffscreen() {
+        return !this.paced && isUsingScaledFramebuffer() && !this.renderScaleResolvedThisFrame;
+    }
+
+    @Override
+    public boolean presentUpscaled(VulkanImage upscaled) {
+        if (!worldOffscreen() || upscaled.width != this.swapChain.getWidth() || upscaled.height != this.swapChain.getHeight()) {
+            return false;
+        }
+
+        VkCommandBuffer commandBuffer = Renderer.getCommandBuffer();
+        Renderer.getInstance().endRenderPass(commandBuffer);
+        drawToSwapchain(commandBuffer, upscaled, true);
+        this.renderScaleResolvedThisFrame = true;
+        setMainFramebuffer(this.swapChain);
+        return true;
+    }
+
     /**
      * The swapchain image to COLOR_ATTACHMENT_OPTIMAL before the frame draws into it. While FSR's swapchain is live the image comes
      * back in SHADER_READ_ONLY_OPTIMAL (the hand-over in end), and FSR signals the acquire semaphore only once its own reads of it
@@ -452,12 +511,19 @@ public class DefaultMainPass implements MainPass {
     private void resolveScaledFramebufferToSwapchain(VkCommandBuffer commandBuffer, boolean keepRendering) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             this.mainFramebuffer.getColorAttachment().transitionImageLayout(stack, commandBuffer, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        }
+        drawToSwapchain(commandBuffer, this.mainFramebuffer.getColorAttachment(), keepRendering);
+    }
+
+    /** Outside a render pass: begins the swapchain's present pass and draws source (sampleable) over it, stretched to the window. */
+    private void drawToSwapchain(VkCommandBuffer commandBuffer, VulkanImage source, boolean keepRendering) {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
             swapchainImageToAttachment(stack, commandBuffer, this.swapChain.getColorAttachment());
             this.swapChain.beginRenderPass(commandBuffer, this.presentRenderPass, stack);
             Renderer.clearViewportScale();
             Renderer.resetViewport();
             Renderer.resetScissor();
-            VTextureSelector.bindTexture(this.mainFramebuffer.getColorAttachment());
+            VTextureSelector.bindTexture(source);
             DrawUtil.blitRenderScaleToScreen();
 
             if (!keepRendering) {

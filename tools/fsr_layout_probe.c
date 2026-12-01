@@ -13,6 +13,7 @@ typedef struct FfxApiResourceDescription FfxApiResourceDescription;
 
 #include "ffx_api/ffx_api.h"
 #include "ffx_api/ffx_framegeneration.h"
+#include "ffx_api/ffx_upscale.h"
 #include "ffx_api/vk/ffx_api_vk.h"
 
 #define SZ(t) printf("%s %u\n", #t, (unsigned) sizeof(struct t))
@@ -128,5 +129,35 @@ int main(void) {
     SZ(ffxQueryDescFrameGenerationSwapChainInterpolationTextureVK);
     OFF(ffxQueryDescFrameGenerationSwapChainInterpolationTextureVK, header);
     OFF(ffxQueryDescFrameGenerationSwapChainInterpolationTextureVK, pOutTexture);
+    SZ(ffxCreateContextDescUpscale);
+    OFF(ffxCreateContextDescUpscale, header);
+    OFF(ffxCreateContextDescUpscale, flags);
+    OFF(ffxCreateContextDescUpscale, maxRenderSize);
+    OFF(ffxCreateContextDescUpscale, maxUpscaleSize);
+    OFF(ffxCreateContextDescUpscale, fpMessage);
+    SZ(ffxDispatchDescUpscale);
+    OFF(ffxDispatchDescUpscale, header);
+    OFF(ffxDispatchDescUpscale, commandList);
+    OFF(ffxDispatchDescUpscale, color);
+    OFF(ffxDispatchDescUpscale, depth);
+    OFF(ffxDispatchDescUpscale, motionVectors);
+    OFF(ffxDispatchDescUpscale, exposure);
+    OFF(ffxDispatchDescUpscale, reactive);
+    OFF(ffxDispatchDescUpscale, transparencyAndComposition);
+    OFF(ffxDispatchDescUpscale, output);
+    OFF(ffxDispatchDescUpscale, jitterOffset);
+    OFF(ffxDispatchDescUpscale, motionVectorScale);
+    OFF(ffxDispatchDescUpscale, renderSize);
+    OFF(ffxDispatchDescUpscale, upscaleSize);
+    OFF(ffxDispatchDescUpscale, enableSharpening);
+    OFF(ffxDispatchDescUpscale, sharpness);
+    OFF(ffxDispatchDescUpscale, frameTimeDelta);
+    OFF(ffxDispatchDescUpscale, preExposure);
+    OFF(ffxDispatchDescUpscale, reset);
+    OFF(ffxDispatchDescUpscale, cameraNear);
+    OFF(ffxDispatchDescUpscale, cameraFar);
+    OFF(ffxDispatchDescUpscale, cameraFovAngleVertical);
+    OFF(ffxDispatchDescUpscale, viewSpaceToMetersFactor);
+    OFF(ffxDispatchDescUpscale, flags);
     return 0;
 }

@@ -29,9 +29,20 @@ public final class FfxStructs {
     public static final int FG_DRAW_DEBUG_VIEW = 1 << 2;
     public static final int FG_DRAW_DEBUG_PACING_LINES = 1 << 4;
 
+    /** FfxApiCreateContextUpscaleFlags (ffx_upscale.h). */
+    public static final int UPSCALE_DEPTH_INVERTED = 1 << 3;
+    public static final int UPSCALE_DEPTH_INFINITE = 1 << 4;
+    public static final int UPSCALE_DEBUG_CHECKING = 1 << 7;
+    public static final int UPSCALE_NON_LINEAR_COLORSPACE = 1 << 8;
+    /** FfxApiDispatchFsrUpscaleFlags (ffx_upscale.h). */
+    public static final int UPSCALE_FLAG_DRAW_DEBUG_VIEW = 1 << 0;
+    public static final int UPSCALE_FLAG_NON_LINEAR_COLOR_SRGB = 1 << 1;
+
     /** FfxApiResourceType, FfxApiResourceUsage and FfxApiResourceStates values (ffx_api_types.h). */
     public static final int RESOURCE_TYPE_TEXTURE2D = 2;
     public static final int RESOURCE_USAGE_READ_ONLY = 0;
+    public static final int RESOURCE_USAGE_UAV = 1 << 1;
+    public static final int RESOURCE_STATE_UNORDERED_ACCESS = 1 << 1;
     public static final int RESOURCE_STATE_COMPUTE_READ = 1 << 2;
     public static final int RESOURCE_STATE_PIXEL_COMPUTE_READ = (1 << 3) | (1 << 2);
 
@@ -41,6 +52,8 @@ public final class FfxStructs {
 
     private static final long TYPE_GLOBAL_DEBUG = 0x1L;
     private static final long TYPE_BACKEND_VK = 0x3L;
+    private static final long TYPE_CREATE_UPSCALE = 0x10000L;
+    private static final long TYPE_DISPATCH_UPSCALE = 0x10001L;
     private static final long TYPE_CREATE_FRAME_GENERATION = 0x20001L;
     private static final long TYPE_CONFIGURE_FRAME_GENERATION = 0x20002L;
     private static final long TYPE_DISPATCH_FRAME_GENERATION = 0x20003L;
@@ -182,6 +195,38 @@ public final class FfxStructs {
     public static final int SIZE_FFX_QUERY_DESC_FRAME_GENERATION_SWAP_CHAIN_INTERPOLATION_TEXTURE_VK = 24;
     public static final int OFF_FFX_QUERY_DESC_FRAME_GENERATION_SWAP_CHAIN_INTERPOLATION_TEXTURE_VK_HEADER = 0;
     public static final int OFF_FFX_QUERY_DESC_FRAME_GENERATION_SWAP_CHAIN_INTERPOLATION_TEXTURE_VK_P_OUT_TEXTURE = 16;
+
+    public static final int SIZE_FFX_CREATE_CONTEXT_DESC_UPSCALE = 48;
+    public static final int OFF_FFX_CREATE_CONTEXT_DESC_UPSCALE_HEADER = 0;
+    public static final int OFF_FFX_CREATE_CONTEXT_DESC_UPSCALE_FLAGS = 16;
+    public static final int OFF_FFX_CREATE_CONTEXT_DESC_UPSCALE_MAX_RENDER_SIZE = 20;
+    public static final int OFF_FFX_CREATE_CONTEXT_DESC_UPSCALE_MAX_UPSCALE_SIZE = 28;
+    public static final int OFF_FFX_CREATE_CONTEXT_DESC_UPSCALE_FP_MESSAGE = 40;
+
+    public static final int SIZE_FFX_DISPATCH_DESC_UPSCALE = 432;
+    public static final int OFF_FFX_DISPATCH_DESC_UPSCALE_HEADER = 0;
+    public static final int OFF_FFX_DISPATCH_DESC_UPSCALE_COMMAND_LIST = 16;
+    public static final int OFF_FFX_DISPATCH_DESC_UPSCALE_COLOR = 24;
+    public static final int OFF_FFX_DISPATCH_DESC_UPSCALE_DEPTH = 72;
+    public static final int OFF_FFX_DISPATCH_DESC_UPSCALE_MOTION_VECTORS = 120;
+    public static final int OFF_FFX_DISPATCH_DESC_UPSCALE_EXPOSURE = 168;
+    public static final int OFF_FFX_DISPATCH_DESC_UPSCALE_REACTIVE = 216;
+    public static final int OFF_FFX_DISPATCH_DESC_UPSCALE_TRANSPARENCY_AND_COMPOSITION = 264;
+    public static final int OFF_FFX_DISPATCH_DESC_UPSCALE_OUTPUT = 312;
+    public static final int OFF_FFX_DISPATCH_DESC_UPSCALE_JITTER_OFFSET = 360;
+    public static final int OFF_FFX_DISPATCH_DESC_UPSCALE_MOTION_VECTOR_SCALE = 368;
+    public static final int OFF_FFX_DISPATCH_DESC_UPSCALE_RENDER_SIZE = 376;
+    public static final int OFF_FFX_DISPATCH_DESC_UPSCALE_UPSCALE_SIZE = 384;
+    public static final int OFF_FFX_DISPATCH_DESC_UPSCALE_ENABLE_SHARPENING = 392;
+    public static final int OFF_FFX_DISPATCH_DESC_UPSCALE_SHARPNESS = 396;
+    public static final int OFF_FFX_DISPATCH_DESC_UPSCALE_FRAME_TIME_DELTA = 400;
+    public static final int OFF_FFX_DISPATCH_DESC_UPSCALE_PRE_EXPOSURE = 404;
+    public static final int OFF_FFX_DISPATCH_DESC_UPSCALE_RESET = 408;
+    public static final int OFF_FFX_DISPATCH_DESC_UPSCALE_CAMERA_NEAR = 412;
+    public static final int OFF_FFX_DISPATCH_DESC_UPSCALE_CAMERA_FAR = 416;
+    public static final int OFF_FFX_DISPATCH_DESC_UPSCALE_CAMERA_FOV_ANGLE_VERTICAL = 420;
+    public static final int OFF_FFX_DISPATCH_DESC_UPSCALE_VIEW_SPACE_TO_METERS_FACTOR = 424;
+    public static final int OFF_FFX_DISPATCH_DESC_UPSCALE_FLAGS = 428;
 
     // ffxConfigureDescGlobalDebug1 {header; ffxApiMessage fpMessage; uint32_t debugLevel}: not in the probe (a pointer after the header)
     public static final int SIZE_FFX_CONFIGURE_DESC_GLOBAL_DEBUG1 = 32;
@@ -407,6 +452,57 @@ public final class FfxStructs {
         memPutInt(p + OFF_FFX_DISPATCH_DESC_FRAME_GENERATION_BACKBUFFER_TRANSFER_FUNCTION, 0);
         putRect(p + OFF_FFX_DISPATCH_DESC_FRAME_GENERATION_GENERATION_RECT, rectW, rectH);
         memPutLong(p + OFF_FFX_DISPATCH_DESC_FRAME_GENERATION_FRAME_ID, frameId);
+        return p;
+    }
+
+    /** ffxCreateContextDescUpscale: chain the backend desc as pNext; fpMessage 0 for none. */
+    public static long createUpscale(MemoryStack stack, long pNext, int flags, int maxRenderW, int maxRenderH, int maxUpscaleW,
+                                     int maxUpscaleH, long fpMessage) {
+        long p = alloc(stack, SIZE_FFX_CREATE_CONTEXT_DESC_UPSCALE, TYPE_CREATE_UPSCALE, pNext);
+        memPutInt(p + OFF_FFX_CREATE_CONTEXT_DESC_UPSCALE_FLAGS, flags);
+        memPutInt(p + OFF_FFX_CREATE_CONTEXT_DESC_UPSCALE_MAX_RENDER_SIZE, maxRenderW);
+        memPutInt(p + OFF_FFX_CREATE_CONTEXT_DESC_UPSCALE_MAX_RENDER_SIZE + 4, maxRenderH);
+        memPutInt(p + OFF_FFX_CREATE_CONTEXT_DESC_UPSCALE_MAX_UPSCALE_SIZE, maxUpscaleW);
+        memPutInt(p + OFF_FFX_CREATE_CONTEXT_DESC_UPSCALE_MAX_UPSCALE_SIZE + 4, maxUpscaleH);
+        memPutAddress(p + OFF_FFX_CREATE_CONTEXT_DESC_UPSCALE_FP_MESSAGE, fpMessage);
+        return p;
+    }
+
+    /**
+     * One ffxDispatchDescUpscale's values. The resources are FfxApiResource addresses ({@link #resource}); exposure, reactive and
+     * transparency-and-composition are left empty (no resource). Jitter in render pixels, frame time in milliseconds.
+     */
+    public record UpscaleDispatch(long commandList, long color, long depth, long motion, long output, float jitterX, float jitterY,
+                                  float mvScaleX, float mvScaleY, int renderW, int renderH, int upscaleW, int upscaleH, boolean sharpen,
+                                  float sharpness, float frameTimeMs, boolean reset, float cameraNear, float cameraFar, float fovY,
+                                  float metersPerUnit, int flags) {
+    }
+
+    public static long dispatchUpscale(MemoryStack stack, UpscaleDispatch d) {
+        long p = alloc(stack, SIZE_FFX_DISPATCH_DESC_UPSCALE, TYPE_DISPATCH_UPSCALE, 0);
+        memPutAddress(p + OFF_FFX_DISPATCH_DESC_UPSCALE_COMMAND_LIST, d.commandList());
+        putResource(p + OFF_FFX_DISPATCH_DESC_UPSCALE_COLOR, d.color());
+        putResource(p + OFF_FFX_DISPATCH_DESC_UPSCALE_DEPTH, d.depth());
+        putResource(p + OFF_FFX_DISPATCH_DESC_UPSCALE_MOTION_VECTORS, d.motion());
+        putResource(p + OFF_FFX_DISPATCH_DESC_UPSCALE_OUTPUT, d.output());
+        memPutFloat(p + OFF_FFX_DISPATCH_DESC_UPSCALE_JITTER_OFFSET, d.jitterX());
+        memPutFloat(p + OFF_FFX_DISPATCH_DESC_UPSCALE_JITTER_OFFSET + 4, d.jitterY());
+        memPutFloat(p + OFF_FFX_DISPATCH_DESC_UPSCALE_MOTION_VECTOR_SCALE, d.mvScaleX());
+        memPutFloat(p + OFF_FFX_DISPATCH_DESC_UPSCALE_MOTION_VECTOR_SCALE + 4, d.mvScaleY());
+        memPutInt(p + OFF_FFX_DISPATCH_DESC_UPSCALE_RENDER_SIZE, d.renderW());
+        memPutInt(p + OFF_FFX_DISPATCH_DESC_UPSCALE_RENDER_SIZE + 4, d.renderH());
+        memPutInt(p + OFF_FFX_DISPATCH_DESC_UPSCALE_UPSCALE_SIZE, d.upscaleW());
+        memPutInt(p + OFF_FFX_DISPATCH_DESC_UPSCALE_UPSCALE_SIZE + 4, d.upscaleH());
+        memPutByte(p + OFF_FFX_DISPATCH_DESC_UPSCALE_ENABLE_SHARPENING, (byte) (d.sharpen() ? 1 : 0));
+        memPutFloat(p + OFF_FFX_DISPATCH_DESC_UPSCALE_SHARPNESS, d.sharpness());
+        memPutFloat(p + OFF_FFX_DISPATCH_DESC_UPSCALE_FRAME_TIME_DELTA, d.frameTimeMs());
+        memPutFloat(p + OFF_FFX_DISPATCH_DESC_UPSCALE_PRE_EXPOSURE, 1f);
+        memPutByte(p + OFF_FFX_DISPATCH_DESC_UPSCALE_RESET, (byte) (d.reset() ? 1 : 0));
+        memPutFloat(p + OFF_FFX_DISPATCH_DESC_UPSCALE_CAMERA_NEAR, d.cameraNear());
+        memPutFloat(p + OFF_FFX_DISPATCH_DESC_UPSCALE_CAMERA_FAR, d.cameraFar());
+        memPutFloat(p + OFF_FFX_DISPATCH_DESC_UPSCALE_CAMERA_FOV_ANGLE_VERTICAL, d.fovY());
+        memPutFloat(p + OFF_FFX_DISPATCH_DESC_UPSCALE_VIEW_SPACE_TO_METERS_FACTOR, d.metersPerUnit());
+        memPutInt(p + OFF_FFX_DISPATCH_DESC_UPSCALE_FLAGS, d.flags());
         return p;
     }
 }

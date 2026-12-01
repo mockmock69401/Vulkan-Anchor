@@ -18,6 +18,9 @@ public final class TaaJitter {
     private static final float[][] OFFSETS = sequence(TaaMath.JITTER_PHASES);
     private static volatile boolean active;
     private static int phase;
+    //FSR upscaling (2026-12-01 prototype): while positive, the jitter follows FSR's sequence of this many phases instead of TAA's
+    private static volatile int upscalePhases;
+    private static int upscaleIndex;
     //The offset (NDC) the last apply() added to the level's projection, 0 when it left it unjittered
     private static float appliedX, appliedY;
 
@@ -29,8 +32,17 @@ public final class TaaJitter {
         active = on;
     }
 
+    /** Whether the next level projection is jittered: for TAA, or for FSR's upscaling ({@link #setUpscalePhases}). */
     public static boolean active() {
-        return active;
+        return active || upscalePhases > 0;
+    }
+
+    /**
+     * FSR upscaling (2026-12-01 prototype): from the next frame on, jitter with FSR's sequence of phases phases (FsrUpscaleMath: full
+     * render pixels, Halton 2 and 3) whatever TAA asks; 0 hands the jitter back to TAA. FsrUpscale sets it once a frame.
+     */
+    public static void setUpscalePhases(int phases) {
+        upscalePhases = Math.max(0, phases);
     }
 
     /** The offset in pixels of phase i (any int; the sequence repeats every JITTER_PHASES), each component in (-0.5, 0.5). */
@@ -75,9 +87,19 @@ public final class TaaJitter {
      * framebuffer of width x height pixels; otherwise unchanged. Remembers what it added for {@link #appliedNdc}.
      */
     public static Matrix4f apply(Matrix4f projection, int width, int height) {
-        if (!active || width <= 0 || height <= 0) {
+        if (!active() || width <= 0 || height <= 0) {
             appliedX = 0;
             appliedY = 0;
+            return projection;
+        }
+        int fsrPhases = upscalePhases;
+        if (fsrPhases > 0) {
+            upscaleIndex = Math.floorMod(upscaleIndex + 1, fsrPhases);
+            float[] px = net.vulkanmod.visuals.fsr.FsrUpscaleMath.jitterOffset(upscaleIndex, fsrPhases);
+            float[] ndc = net.vulkanmod.visuals.fsr.FsrUpscaleMath.jitterNdc(px[0], px[1], width, height);
+            appliedX = ndc[0];
+            appliedY = ndc[1];
+            projection.translateLocal(appliedX, appliedY, 0);
             return projection;
         }
         phase = Math.floorMod(phase + 1, OFFSETS.length);
@@ -110,6 +132,8 @@ public final class TaaJitter {
     static void resetForTest() {
         active = false;
         phase = 0;
+        upscalePhases = 0;
+        upscaleIndex = 0;
         appliedX = 0;
         appliedY = 0;
     }

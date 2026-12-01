@@ -1032,7 +1032,9 @@ public final class VisualsRenderer {
             //2026-11-09 (session 6): the shader weather (its precipitation map uploaded when it changed)
             this.prepareWeather(settings, level, camera, atmosphere, light, reflection, main.height(), serial);
             //TAA pass (2026-10-15): with this frame's camera (the post-process frame's matrices), which the next frame reprojects from
-            boolean taa = settings.taa() && this.post.taaAvailable() && this.atmosphere != null && this.atmosphere.serial() == serial;
+            //2026-12-01 (FSR upscaling prototype): FSR resolves the jitter itself, so TAA stays off while it upscales
+            boolean taa = settings.taa() && this.post.taaAvailable() && this.atmosphere != null && this.atmosphere.serial() == serial
+                    && !net.vulkanmod.visuals.fsr.FsrUpscale.active();
             this.post.prepareTaa(this.upload, taa ? new VkTaa.Frame(this.atmosphere.invVanillaProjection(), this.atmosphere.invLodProjection(),
                     this.atmosphere.invModelView(), camera.x, camera.y, camera.z, atmosphere.lodValid(),
                     mc.options.getEffectiveRenderDistance() * 16f) : null);
@@ -1067,7 +1069,8 @@ public final class VisualsRenderer {
                                 lod != null ? lod.lightView() : 0, this.heldLight.on() ? this.heldLight.buffer() : null, this.terrainLight.view(),
                                 this.terrainLight.albedoView(), this.terrainLight.normalView(), this.terrainLight.specularView()));
                 //P7i: SMAA on the final colour, before the main pass resumes (its result is blitted by post.draw)
-                this.post.antiAlias(cmd, values, settings.antiAliasing());//marks its own intervals
+                //2026-12-01 (FSR upscaling prototype): no SMAA under FSR (it anti-aliases, and SMAA's edges would flicker in its history)
+                this.post.antiAlias(cmd, values, net.vulkanmod.visuals.fsr.FsrUpscale.active() ? 0 : settings.antiAliasing());//marks its own intervals
                 //2026-10-30 (audit): the next frame is jittered only when TAA resolved this one (set before it ran, a failed TAA left a frame shaking)
                 TaaJitter.setActive(taa && this.post.taaDrawn());
                 //Read: cleared for the next frame's terrain (which writes only after this clear)
