@@ -36,7 +36,9 @@ import static net.vulkanmod.visuals.render.PostProcessSettings.KEY_PREFIX;
  * vm pick hex RRGGBB   type a hex into the open picker; pick hsv H S V (0..1) as the square and bar would; pick rgb C V (channel
  *                      0..2, 0..255) as a slider; pick reset (its default), pick done, pick cancel; pick state logs it
  * </pre>
- * A colour option's VALUE in vm opt may be #RRGGBB.
+ * A colour option's VALUE in vm opt may be #RRGGBB. 2026-12-01: a KEY of =TRANSLATION_KEY is any VulkanMod option by its full key
+ * (=vulkanmod.options.windowMode, =options.fullscreen.resolution, =vulkanmod.options.refreshRate), and a cycling option's VALUE is
+ * the value as displayed without spaces (EXCLUSIVE_FULLSCREEN, 1920x1080, 60).
  */
 final class VisualsOptionScreenPilot {
     private VisualsOptionScreenPilot() {
@@ -171,10 +173,11 @@ final class VisualsOptionScreenPilot {
         int at = key.indexOf('@');
         int skip = at < 0 ? 0 : Integer.parseInt(key.substring(at + 1)) - 1;
         String name = at < 0 ? key : key.substring(0, at);
+        String fullKey = name.startsWith("=") ? name.substring(1) : KEY_PREFIX + name;
         for (OptionPage page : pages(screen)) {
             for (OptionBlock block : page.optionBlocks) {
                 for (Option<?> o : block.options()) {
-                    if (NAME.get(o) instanceof Component c && c.getContents() instanceof TranslatableContents t && t.getKey().equals(KEY_PREFIX + name)
+                    if (NAME.get(o) instanceof Component c && c.getContents() instanceof TranslatableContents t && t.getKey().equals(fullKey)
                             && skip-- == 0) return o;
                 }
             }
@@ -184,6 +187,19 @@ final class VisualsOptionScreenPilot {
 
     @SuppressWarnings("unchecked")
     private static void setNewValue(Option<?> o, String value) {
+        //2026-12-01: a cycling video option (window mode, resolution, refresh rate) by its value as displayed, without spaces
+        if (o instanceof net.vulkanmod.config.option.CyclingOption<?> c && !(c.getNewValue() instanceof Integer)) {
+            List<String> names = new java.util.ArrayList<>();
+            for (Object e : c.getValues()) {
+                String n = String.valueOf(e).replace(" ", "");
+                if (n.equalsIgnoreCase(value)) {
+                    ((net.vulkanmod.config.option.CyclingOption<Object>) c).setNewValue(e);
+                    return;
+                }
+                names.add(n);
+            }
+            throw new IllegalArgumentException("no value " + value + " in " + names);
+        }
         Object current = o.getNewValue();
         Object v = current instanceof Boolean ? (Object) Boolean.parseBoolean(value)
                 : value.startsWith("#") ? (Object) ColourPickerMath.parseHex(value) : (Object) Integer.parseInt(value);
