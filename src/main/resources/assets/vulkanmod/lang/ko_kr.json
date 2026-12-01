@@ -215,7 +215,7 @@
   "vulkanmod.visuals.fsr_frame_generation.unavailable.features": "GPU에 FSR이 쓰는 셰이더 기능(형식 없는 스토리지 이미지 읽기와 쓰기)이 없습니다.",
   "vulkanmod.visuals.fsr_frame_generation.unavailable.failed": "이번 실행 중 오류로 FSR이 중지되었습니다. 로그를 확인하세요.",
   "vulkanmod.visuals.fsr_upscaling": "FSR 3.1 업스케일링",
-  "vulkanmod.visuals.fsr_upscaling.tooltip": "AMD FSR 3.1 업스케일링입니다. 월드를 낮은 해상도로 그린 뒤 이전 프레임들을 이용해 화면 해상도로 복원하므로 게임이 빨라집니다. 손과 HUD는 원래 해상도로 그립니다. Native AA는 해상도를 낮추지 않고 가장자리만 매끄럽게 합니다. 켜져 있는 동안 렌더 스케일, TAA, SMAA를 대신합니다. 프레임 생성이 켜져 있으면 쓰이지 않습니다. Windows와 Vulkan 1.3을 지원하는 GPU가 필요합니다.",
+  "vulkanmod.visuals.fsr_upscaling.tooltip": "AMD FSR 3.1 업스케일링입니다. 월드를 낮은 해상도로 그린 뒤 이전 프레임들을 이용해 화면 해상도로 복원하므로 게임이 빨라집니다. 손과 HUD는 원래 해상도로 그립니다. Native AA는 해상도를 낮추지 않고 가장자리만 매끄럽게 합니다. 켜져 있는 동안 렌더 스케일, TAA, SMAA를 대신합니다. Optical Flow 프레임 생성과는 함께 쓰이지 않고, FSR 프레임 생성은 업스케일된 화면으로 프레임을 만듭니다. Windows와 Vulkan 1.3을 지원하는 GPU가 필요합니다.",
   "vulkanmod.visuals.fsr_upscaling.0": "끔",
   "vulkanmod.visuals.fsr_upscaling.1": "Native AA (100%)",
   "vulkanmod.visuals.fsr_upscaling.2": "품질 (67%)",

@@ -65,6 +65,12 @@ class FfxStructsTest {
             long prep = FfxStructs.prepare(stack, 0x99L, 42L, 0, 0xC0DEL, 2560, 1440, 2560f, 1440f, 16.6f, 0.05f, 1024f,
                     1.2f, 1f, depth, mv);
             assertEquals(0x20004L, memGetLong(prep));
+            assertEquals(0f, memGetFloat(prep + FfxStructs.OFF_FFX_DISPATCH_DESC_FRAME_GENERATION_PREPARE_JITTER_OFFSET));
+            long jittered = FfxStructs.prepare(stack, 0L, 43L, 0, 0xC0DEL, 1280, 720, 0.25f, -0.375f, 1280f, 720f, 16.6f, 0.05f, 1024f,
+                    1.2f, 1f, depth, mv);
+            assertEquals(0.25f, memGetFloat(jittered + FfxStructs.OFF_FFX_DISPATCH_DESC_FRAME_GENERATION_PREPARE_JITTER_OFFSET));
+            assertEquals(-0.375f, memGetFloat(jittered + FfxStructs.OFF_FFX_DISPATCH_DESC_FRAME_GENERATION_PREPARE_JITTER_OFFSET + 4));
+            assertEquals(1280, memGetInt(jittered + FfxStructs.OFF_FFX_DISPATCH_DESC_FRAME_GENERATION_PREPARE_RENDER_SIZE));
             assertEquals(0x99L, memGetLong(prep + 8));
             assertEquals(42L, memGetLong(prep + FfxStructs.OFF_FFX_DISPATCH_DESC_FRAME_GENERATION_PREPARE_FRAME_ID));
             assertEquals(0xC0DEL, memGetAddress(prep + FfxStructs.OFF_FFX_DISPATCH_DESC_FRAME_GENERATION_PREPARE_COMMAND_LIST));

@@ -52,7 +52,8 @@ import static org.lwjgl.vulkan.VK10.*;
  * Output Dither setting's mode (the post-process does not dither meanwhile: PostUniforms.ditherMode), so neither 8-bit steps nor
  * dither noise reach FSR. Textures take a LOD bias of log2(render / display) meanwhile (SamplerManager.setLodBias), as AMD's guide asks.
  *
- * <p>Not used in menus or while either frame generation runs ({@link #active}); a screen open over the world (chat, the inventory,
+ * <p>Not used in menus or with Optical Flow's frame generation ({@link #active}); FSR's own frame generation takes the upscaled picture
+ * and FSR's inputs (FsrCapture, 2026-12-02 phase 5). A screen open over the world (chat, the inventory,
  * the pause menu) keeps it, so opening one neither changes the render size nor restarts FSR's history. A failure turns it off for the
  * session (FsrSupport.markUpscalingFailed): that frame finishes as with the render scale (the world blitted up, the HUD at the render
  * size) and the next ones draw at the display size again. Render thread only.
@@ -150,8 +151,11 @@ public final class FsrUpscale {
         VisualsConfig c = VisualsConfig.get();
         FsrUpscaleMath.Mode mode = FsrUpscaleMath.mode(c.fsrUpscaling);
         if (mode == FsrUpscaleMath.Mode.OFF || FsrSupport.currentForUpscaling() != FsrSupport.Reason.OK) return FsrUpscaleMath.Mode.OFF;
-        //both frame generations are left alone: either one saved on keeps FSR upscaling off
-        if (c.frameGeneration || c.fsrFrameGeneration) return FsrUpscaleMath.Mode.OFF;
+        //2026-12-02 (phase 5): Optical Flow's frame generation draws the world offscreen for its pacer (no swapchain to move the frame
+        // to), so FSR upscaling stays off with it; FSR's own frame generation takes the upscaled picture (FsrCapture)
+        if (FsrSettings.active(c.frameGeneration, c.fsrFrameGeneration, FsrSupport.current()) == FsrSettings.Active.OPTICAL_FLOW) {
+            return FsrUpscaleMath.Mode.OFF;
+        }
         return mode;
     }
 
@@ -202,6 +206,11 @@ public final class FsrUpscale {
             masksFailed = true;
             VisualsLog.error("Visuals FSR upscaling: its masks failed, FSR goes on without them this session: ", e);
         }
+    }
+
+    /** 2026-12-02 (phase 5), FsrCapture after {@link #beforeHand}: this frame's upscaled picture, or null when FSR did not upscale this frame. */
+    static VkImage2D pictureThisFrame() {
+        return upscaledSerial == VkFrames.serial() ? output : null;
     }
 
     /** VisualsRenderer, right after the post-process drew its final colour into the world's colour this frame. */
@@ -298,8 +307,9 @@ public final class FsrUpscale {
             if (!reset && VisualsConfig.fsrEntityMotion) drawEntityMotion(cmd, serial, mainDepth, now, past, jitter);
             //rewritten whole: discard (the last frame's blit into the swapchain read it in a fragment shader, earlier on this queue)
             output.tick();
-            output.transitionFromUndefined(cmd, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                    VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+            //2026-12-02 (review): and FSR frame generation's capture read it in a compute shader
+            output.transitionFromUndefined(cmd, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
 
             int renderW = main.width(), renderH = main.height();
             VkImage2D depth = inputs.depthImage(), motion = inputs.motionImage();
@@ -327,7 +337,7 @@ public final class FsrUpscale {
             FfxApi.check(api.dispatch(context, desc), "ffxDispatch (upscale)");
 
             output.transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
-                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
             //the transitions back to attachments (next frame's begin of the main pass) wait for fragment shaders only
             VkBarriers.mainColourAfterCompute(cmd);
             VkBarriers.mainDepthAfterCompute(cmd);
@@ -335,6 +345,8 @@ public final class FsrUpscale {
             VkContext.invalidatePipelineCache();
             //the Output Dither setting's mode when the post-process drew the final colour (it did not dither it); vanilla's colour as it is
             float dither = finalColourSerial == serial ? PostMath.ditherMode(c.outputDither) : PostMath.DITHER_OFF;
+            //2026-12-02 (phase 5): FSR frame generation's capture takes the picture now, outside a render pass, dithered as the blit will
+            FsrCapture.fromUpscale(cmd, output, inputs, jitterPixels, dither);
             presented = Renderer.getInstance().getMainPass().presentUpscaled(displayWidth, displayHeight, blitCmd -> drawOutput(blitCmd, dither));
             if (!presented) throw new FsrException("the main pass did not take the upscaled image");
         } finally {

@@ -48,6 +48,8 @@ public final class FsrCapture {
     static final String PROGRAM = "fsrHudless";
     /** fsr_hudless.comp's bindings. */
     static final int HUD_LESS_OUT = 0, MAIN_COLOUR = 1;
+    /** fsr_hudless.comp's loose uniform: x the dither mode (2026-12-02). */
+    static final int HUD_LESS_PARAMS = 0;
     /**
      * The HUD-less image's format: RGBA8 UNORM, the main colour's (Framebuffer.DEFAULT_FORMAT, where the world is drawn at the render
      * scale) and a storage format every device supports. The swapchain is RGBA8 or BGRA8 UNORM (SwapChain.getFormat): the values
@@ -88,7 +90,12 @@ public final class FsrCapture {
     private static DeferredFree deferred;
     private static ImageViewCache mainDepthViews;
     private static FsrInputs inputs;
+    //2026-12-02 (FSR upscaling, phase 5): the inputs this frame's capture hands to frame generation (its own, or FSR upscaling's) and
+    // the jitter in render pixels that went with them (0 for its own: as before)
+    private static FsrInputs frameInputs;
+    private static float jitterX, jitterY;
     private static VkComputeProgram copy;
+    private static net.vulkanmod.visuals.vk.LooseUniformWriter copyUniforms;
     private static long nearest, linear;
     private static VkImage2D[] hudLess;
 
@@ -154,7 +161,12 @@ public final class FsrCapture {
 
     /** FSR's depth and motion vectors (FsrInputs' images and layouts), written this frame when {@link #capturedThisFrame}; null before the first capture. */
     public static FsrInputs inputs() {
-        return inputs;
+        return frameInputs != null ? frameInputs : inputs;
+    }
+
+    /** The jitter of this frame's captured inputs in render pixels (FSR frame generation's prepare); 0 unless FSR upscaled the frame. */
+    public static float[] jitterPixels() {
+        return capturedThisFrame() ? new float[]{jitterX, jitterY} : new float[2];
     }
 
     /** This frame's camera (unjittered projection in 0..1 depth, model view, position), or null before WorldRenderer reported it. */
@@ -207,6 +219,9 @@ public final class FsrCapture {
     }
 
     private static void capture(Minecraft mc, TaaMath.Camera now, long serial) {
+        //2026-12-02 (FSR upscaling, phase 5): FSR upscaled this frame and it is on the swapchain now (fromUpscale captured it, or could
+        // not): the world's depth is not there to capture
+        if (FsrUpscale.pictureThisFrame() != null) return;
         //binds the main target when a mod left another framebuffer bound (as the post-process does)
         VkContext.resumeMainPass();
         VkContext.MainTarget main = VkContext.captureMainTarget();
@@ -247,8 +262,9 @@ public final class FsrCapture {
             //rewritten whole: discard (an earlier frame on this frame index read it, finished before its fence was waited)
             target.transitionFromUndefined(cmd, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                     VK_ACCESS_SHADER_WRITE_BIT);
+            copyUniforms.putVec4(HUD_LESS_PARAMS, 0, 0, 0, 0);
             copy.dispatchWithPush(cmd, new VkBindings().storageImage(HUD_LESS_OUT, target.view()).sampledView(MAIN_COLOUR, colourView, scaled ? linear : nearest),
-                    null, groups(target.width), groups(target.height), 1);
+                    copyUniforms.buffer(), groups(target.width), groups(target.height), 1);
             target.transition(cmd, HUD_LESS_LAYOUT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                     VK_ACCESS_SHADER_READ_BIT);
             inputs.record(cmd, colourView, mainDepth, lod != null ? lod.depthView() : 0, lod != null, prevFromView, invProj, invLodProj, near);
@@ -266,6 +282,55 @@ public final class FsrCapture {
         previousCamera = now;
         previousState = state;
         capturedSerial = serial;
+        frameInputs = inputs;
+        jitterX = jitterY = 0;
+    }
+
+    /**
+     * 2026-12-02 (FSR upscaling, phase 5): FsrUpscale, right after its dispatch and before it moves the frame to the swapchain (outside a
+     * render pass): while FSR frame generation runs, this frame's capture from the upscaled picture (display size, readable by compute),
+     * FSR upscaling's inputs (render size, the entities' own motion included) and jitter (render pixels), the picture dithered as the blit
+     * will (dither: its mode). beforeHand then has nothing left to do this frame. A failure turns FSR frame generation off.
+     */
+    static void fromUpscale(VkCommandBuffer cmd, VkImage2D picture, FsrInputs upscaled, float[] jitter, float dither) {
+        long serial = VkFrames.serial();
+        if (!running() || handledSerial == serial) return;
+        //handled whatever comes next: the frame leaves for the swapchain, where nothing of the world's depth is left to capture
+        handledSerial = serial;
+        if (deferred != null) deferred.tick(VkFrames.completedSerial());
+        TaaMath.Camera now = camera();
+        Minecraft mc = Minecraft.getInstance();
+        SwapChain sc = Vulkan.getSwapChain();
+        if (now == null || mc.level == null || sc.getWidth() <= 0 || sc.getHeight() <= 0 || !usableNear(nearPlane(now.projection()))) return;
+        try {
+            createResources();
+            ensureHudLess(sc.getWidth(), sc.getHeight(), VkContext.framesInFlight());
+            CameraState state = new CameraState(now.x(), now.y(), now.z(), mc.level.dimension(), mc.options.getCameraType());
+            boolean cut = resetOn(previousState, state);
+            String why = FrameGen.pauseReason(mc);
+            VkImage2D target = hudLess[Renderer.getCurrentFrame()];
+            VkGpuTimer.mark(cmd, "fsr.capture");
+            target.transitionFromUndefined(cmd, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                    VK_ACCESS_SHADER_WRITE_BIT);
+            boolean scaled = picture.width != target.width || picture.height != target.height;
+            copyUniforms.putVec4(HUD_LESS_PARAMS, scaled ? 0 : dither, 0, 0, 0);
+            copy.dispatchWithPush(cmd, new VkBindings().storageImage(HUD_LESS_OUT, target.view())
+                    .sampledView(MAIN_COLOUR, picture.sampledView(), scaled ? linear : nearest), copyUniforms.buffer(),
+                    groups(target.width), groups(target.height), 1);
+            target.transition(cmd, HUD_LESS_LAYOUT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                    VK_ACCESS_SHADER_READ_BIT);
+            reason = why;
+            reset = cut;
+            capturedHudLess = target.handle();
+            previousCamera = now;
+            previousState = state;
+            capturedSerial = serial;
+            frameInputs = upscaled;
+            jitterX = jitter[0];
+            jitterY = jitter[1];
+        } catch (RuntimeException | LinkageError e) {
+            FsrSupport.markFailed("the HUD-less capture failed", e);
+        }
     }
 
     /**
@@ -299,7 +364,10 @@ public final class FsrCapture {
         if (inputs != null) return;
         DeferredFree d = new DeferredFree();
         VkComputeProgram program = VkComputeProgram.of(PROGRAM);
+        net.vulkanmod.visuals.vk.LooseUniformWriter uniforms;
         try {
+            uniforms = new net.vulkanmod.visuals.vk.LooseUniformWriter(program.meta());
+            if (uniforms.inUniformBuffer()) throw new FsrException("fsrHudless: loose uniforms too large for push constants");
             inputs = new FsrInputs(d);
         } catch (RuntimeException | LinkageError e) {
             program.free();
@@ -307,6 +375,7 @@ public final class FsrCapture {
         }
         deferred = d;
         copy = program;
+        copyUniforms = uniforms;
         mainDepthViews = new ImageViewCache(VkContext::createMainDepthView, VkImage2D::destroyView);
         nearest = VkSamplers.nearestClamp();
         linear = VkSamplers.linearClamp();
@@ -361,5 +430,6 @@ public final class FsrCapture {
         previousState = null;
         capturedSerial = -1;
         capturedHudLess = 0;
+        frameInputs = null;
     }
 }

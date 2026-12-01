@@ -502,7 +502,7 @@
   "vulkanmod.visuals.fsr_frame_generation.unavailable.features": "The GPU lacks shader features FSR needs (storage image reads and writes without a format).",
   "vulkanmod.visuals.fsr_frame_generation.unavailable.failed": "FSR stopped after an error this session; see the log.",
   "vulkanmod.visuals.fsr_upscaling": "FSR 3.1 Upscaling",
-  "vulkanmod.visuals.fsr_upscaling.tooltip": "AMD FSR 3.1 upscaling: draws the world at a lower resolution and rebuilds it at your screen's resolution from the last frames, so the game runs faster; the hand and the HUD stay at full resolution. Native AA keeps the full resolution and only smooths edges. While on, it replaces Render Scale, TAA and SMAA. Not used while frame generation runs. Needs Windows and a GPU with Vulkan 1.3.",
+  "vulkanmod.visuals.fsr_upscaling.tooltip": "AMD FSR 3.1 upscaling: draws the world at a lower resolution and rebuilds it at your screen's resolution from the last frames, so the game runs faster; the hand and the HUD stay at full resolution. Native AA keeps the full resolution and only smooths edges. While on, it replaces Render Scale, TAA and SMAA. Not used with Optical Flow frame generation; FSR frame generation generates its frames from the upscaled picture. Needs Windows and a GPU with Vulkan 1.3.",
   "vulkanmod.visuals.fsr_upscaling.0": "Off",
   "vulkanmod.visuals.fsr_upscaling.1": "Native AA (100%)",
   "vulkanmod.visuals.fsr_upscaling.2": "Quality (67%)",
