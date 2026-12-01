@@ -711,6 +711,8 @@ public class Renderer {
 
         if (framesNum != newFramesNum) {
             UploadManager.INSTANCE.submitUploads();
+            //the old frames' staging buffers and queued frees go now: the uploads just submitted read them
+            Synchronization.INSTANCE.waitFences();
 
             framesNum = newFramesNum;
             MemoryManager.createInstance(newFramesNum);

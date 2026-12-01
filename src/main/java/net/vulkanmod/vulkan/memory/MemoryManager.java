@@ -59,9 +59,17 @@ public class MemoryManager {
         return INSTANCE;
     }
 
+    /**
+     * A new frame count (Render queue size changed: Renderer.recreateSwapChain, device idle) frees what the old frames queued and
+     * keeps every live buffer and image; destroying them all is cleanUp, the shutdown (Vulkan.cleanUp).
+     */
     public static void createInstance(int frames) {
         if(INSTANCE != null) {
-            cleanUp();
+            for (int i = 0; i < Frames; i++) {
+                INSTANCE.freeBuffers(i);
+                INSTANCE.doFrameOps(i);
+                INSTANCE.freeSegments(i);
+            }
         }
 
         Frames = frames;
@@ -311,11 +319,11 @@ public class MemoryManager {
         if (DEBUG)
             stackTraces[frame].clear();
 
-        this.freeImages();
+        this.freeImages(frame);
     }
 
-    private void freeImages() {
-        List<VulkanImage> bufferList = freeableImages[currentFrame];
+    private void freeImages(int frame) {
+        List<VulkanImage> bufferList = freeableImages[frame];
         for (VulkanImage image : bufferList) {
 
             image.doFree();
