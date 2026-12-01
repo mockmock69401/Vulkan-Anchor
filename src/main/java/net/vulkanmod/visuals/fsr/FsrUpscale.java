@@ -146,7 +146,7 @@ public final class FsrUpscale {
                 || screen instanceof net.minecraft.client.gui.screens.multiplayer.ServerReconfigScreen;
     }
 
-    /** The saved mode when FSR can upscale (supported, not failed, neither frame generation saved on), else OFF; no world needed. */
+    /** The saved mode when FSR can upscale (supported, not failed, Optical Flow's frame generation not active), else OFF; no world needed. */
     private static FsrUpscaleMath.Mode savedMode() {
         VisualsConfig c = VisualsConfig.get();
         FsrUpscaleMath.Mode mode = FsrUpscaleMath.mode(c.fsrUpscaling);
