@@ -57,8 +57,11 @@ import static org.lwjgl.vulkan.VK10.*;
  * session (FsrSupport.markUpscalingFailed): that frame finishes as with the render scale (the world blitted up, the HUD at the render
  * size) and the next ones draw at the display size again. Render thread only.
  *
- * <p>Known limits: the motion vectors are the camera's only (moving mobs, swaying leaves, water and particles have none of their own,
- * so they can trail), there is no reactive mask, and the post-process' vignette is applied before FSR.
+ * <p>2026-12-02 (phase 2): with the visuals' post-process, FSR also takes a reactive and a transparency-and-composition mask (FsrMasks,
+ * recorded by the post-process through {@link #recordMasks}): particles, the shader rain and snow, and water and glass keep less history.
+ *
+ * <p>Known limits: the motion vectors are the camera's only (moving mobs and swaying leaves have none of their own, so they can trail),
+ * what is drawn after the post-process has no mask, and the post-process' vignette is applied before FSR.
  */
 public final class FsrUpscale {
     /**
@@ -88,7 +91,7 @@ public final class FsrUpscale {
     private static long handledSerial = -1, upscaledSerial = -1;
     private static long lastUpscaleNanos;
     private static int lastRenderWidth, lastRenderHeight;
-    private static long upscaled, resets;
+    private static long upscaled, resets, masked;
     //The serial of the last frame whose final colour the visuals' post-process drew (the blit then dithers as its setting asks)
     private static long finalColourSerial = -1;
 
@@ -98,6 +101,8 @@ public final class FsrUpscale {
     private static ImageViewCache mainDepthViews;
     private static FsrInputs inputs;
     private static VkImage2D output;
+    private static FsrMasks masks;
+    private static boolean masksFailed;
     private static VkGraphicsProgram blit;
     private static LooseUniformWriter blitUniforms;
     private static long blitSampler;
@@ -157,6 +162,25 @@ public final class FsrUpscale {
         //the world's textures pick the mip levels they would at the display's size (the hand and the GUI, magnified, are unaffected)
         SamplerManager.setLodBias(FsrUpscaleMath.mipBias(size[0], displayWidth) + VisualsConfig.fsrMipBiasExtra);
         return size;
+    }
+
+    /**
+     * VisualsRenderer, right after the post-process' compute passes while FSR upscales this frame (outside a render pass, the inputs
+     * readable by compute): records FSR's masks from them (FsrMasks.record has the inputs). A failure only turns the masks off.
+     */
+    public static void recordMasks(VkCommandBuffer cmd, long mainColour, long colourAfter, long depthBefore, long depthAfter, VkImage2D weather,
+                                   boolean weatherDrawn, int width, int height) {
+        if (masksFailed || weather == null || width <= 0 || height <= 0) return;
+        try {
+            if (deferred == null) deferred = new DeferredFree();
+            if (masks == null) masks = new FsrMasks(deferred);
+            masks.record(cmd, mainColour, colourAfter, depthBefore, depthAfter, weather, weatherDrawn, width, height,
+                    new float[]{VisualsConfig.fsrReactiveOverdrawn, VisualsConfig.fsrReactiveWeather, VisualsConfig.fsrReactiveTranslucent,
+                            VisualsConfig.fsrCompositionTranslucent});
+        } catch (RuntimeException | LinkageError e) {
+            masksFailed = true;
+            VisualsLog.error("Visuals FSR upscaling: its masks failed, FSR goes on without them this session: ", e);
+        }
     }
 
     /** VisualsRenderer, right after the post-process drew its final colour into the world's colour this frame. */
@@ -264,10 +288,19 @@ public final class FsrUpscale {
                     renderW, renderH, 1, 1, 0, FfxStructs.RESOURCE_USAGE_READ_ONLY, FfxStructs.RESOURCE_STATE_PIXEL_COMPUTE_READ);
             long outputRes = FfxStructs.resource(stack, output.handle(), FfxStructs.RESOURCE_TYPE_TEXTURE2D, FfxStructs.FORMAT_R16G16B16A16_FLOAT,
                     displayWidth, displayHeight, 1, 1, 0, FfxStructs.RESOURCE_USAGE_UAV, FfxStructs.RESOURCE_STATE_UNORDERED_ACCESS);
+            //2026-12-02: this frame's masks when the post-process recorded them at this size (readable by compute since)
+            boolean withMasks = masks != null && masks.madeIn(serial, renderW, renderH);
+            long reactiveRes = withMasks ? FfxStructs.resource(stack, masks.reactive().handle(), FfxStructs.RESOURCE_TYPE_TEXTURE2D,
+                    FfxStructs.FORMAT_R32_FLOAT, renderW, renderH, 1, 1, 0, FfxStructs.RESOURCE_USAGE_READ_ONLY, FfxStructs.RESOURCE_STATE_PIXEL_COMPUTE_READ) : 0;
+            long compositionRes = withMasks ? FfxStructs.resource(stack, masks.composition().handle(), FfxStructs.RESOURCE_TYPE_TEXTURE2D,
+                    FfxStructs.FORMAT_R32_FLOAT, renderW, renderH, 1, 1, 0, FfxStructs.RESOURCE_USAGE_READ_ONLY, FfxStructs.RESOURCE_STATE_PIXEL_COMPUTE_READ) : 0;
+            if (withMasks) masked++;
             //motion vectors are previous UV minus current UV (FsrInputs): the scale is the render size
             long desc = FfxStructs.dispatchUpscale(stack, new FfxStructs.UpscaleDispatch(cmd.address(), colourRes, depthRes, motionRes, outputRes,
+                    reactiveRes, compositionRes,
                     jitterPixels[0], jitterPixels[1], renderW, renderH, renderW, renderH, displayWidth, displayHeight, sharpness > 0, sharpness,
-                    frameMs, reset, INFINITE_NEAR, near, FsrFrame.fovY(now.projection()), 1f, DISPATCH_FLAGS));
+                    frameMs, reset, INFINITE_NEAR, near, FsrFrame.fovY(now.projection()), 1f,
+                    DISPATCH_FLAGS | (VisualsConfig.fsrDebugView ? FfxStructs.UPSCALE_FLAG_DRAW_DEBUG_VIEW : 0)));
             FfxApi.check(api.dispatch(context, desc), "ffxDispatch (upscale)");
 
             output.transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
@@ -420,6 +453,9 @@ public final class FsrUpscale {
 
     /** Frees the context, the output and the inputs (the setting turned off, or a failure); made again on the next upscaled frame. */
     private static void release() {
+        //the masks may exist without the rest (recorded before an upscale that never got that far)
+        if (masks != null) masks.free();
+        masks = null;
         if (inputs == null) return;
         retireContext();
         retireOutput();
@@ -447,6 +483,6 @@ public final class FsrUpscale {
     public static void addDebugInfo(List<String> lines) {
         if (!active() || upscaledSerial != VkFrames.serial() - 1 && upscaledSerial != VkFrames.serial()) return;
         lines.add("FSR upscale: " + FsrUpscaleMath.mode(VisualsConfig.get().fsrUpscaling) + " " + lastRenderWidth + "x" + lastRenderHeight
-                + " -> " + contextWidth + "x" + contextHeight + ", " + upscaled + " frames, " + resets + " resets");
+                + " -> " + contextWidth + "x" + contextHeight + ", " + upscaled + " frames, " + resets + " resets, " + masked + " masked");
     }
 }

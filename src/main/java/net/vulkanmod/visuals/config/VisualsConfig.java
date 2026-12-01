@@ -831,4 +831,13 @@ public class VisualsConfig {
      * -1 or -0.5 against none in one run. Static like terrainLight.
      */
     public static float fsrMipBiasExtra = 0f;
+    /**
+     * 2026-12-02 (FSR upscaling, phase 2), pilot only: FSR's masks (FsrMasks, fsr_masks.comp): the reactive of what was drawn over the
+     * translucent terrain (particles), of the shader weather overlay and of a translucent surface, and the composition of a translucent
+     * surface. All 0 runs FSR as without masks. Static like terrainLight. Water's reactive 0.3: with the composition alone a
+     * screen-aligned lattice stayed over the water at Performance (verify-runs fsr-masks-1), at 0.3 it faded.
+     */
+    public static float fsrReactiveOverdrawn = 0.8f, fsrReactiveWeather = 0.9f, fsrReactiveTranslucent = 0.3f, fsrCompositionTranslucent = 1f;
+    /** 2026-12-02 (FSR upscaling), pilot only: FSR draws its debug view (its inputs and masks in panels) in place of the picture. */
+    public static boolean fsrDebugView = false;
 }

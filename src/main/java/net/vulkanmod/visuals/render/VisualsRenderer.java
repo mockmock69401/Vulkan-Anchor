@@ -1063,12 +1063,19 @@ public final class VisualsRenderer {
                         shadow.far() ? far : null, shadow.close() ? close : null);
                 if (terrainFilled) this.terrainLight.toCompute(cmd);
                 //2026-10-29: the colour right after the translucent terrain (0: none this frame; the composite then compares with itself)
-                this.post.colourAfterTranslucent(this.depthCapture != null ? this.depthCapture.colourAfter(serial, main.width(), main.height()) : 0);
+                long colourAfter = this.depthCapture != null ? this.depthCapture.colourAfter(serial, main.width(), main.height()) : 0;
+                this.post.colourAfterTranslucent(colourAfter);
                 if (entityCascade != null) this.entityShadows.draw(cmd, entityCascade, EntityShadowCapture.data(), EntityShadowCapture.vertexCount(serial), this.atmosphere.invModelView());
                 this.post.compute(cmd, VkContext.mainColourView(main), depths,
                         new VkPostProcess.LightInputs(lightVolume == null ? null : lightVolume.data(), lightVolume == null ? null : lightVolume.ready(), lightmap,
                                 lod != null ? lod.lightView() : 0, this.heldLight.on() ? this.heldLight.buffer() : null, this.terrainLight.view(),
                                 this.terrainLight.albedoView(), this.terrainLight.normalView(), this.terrainLight.specularView()));
+                //2026-12-02 (FSR upscaling, phase 2): FSR's masks from the same inputs, before anything changes the main colour
+                if (net.vulkanmod.visuals.fsr.FsrUpscale.active()) {
+                    VkGpuTimer.mark(cmd, "fsr.masks");
+                    net.vulkanmod.visuals.fsr.FsrUpscale.recordMasks(cmd, VkContext.mainColourView(main), colourAfter, before, after,
+                            this.post.weatherImage(), this.post.weatherDrawn(), main.width(), main.height());
+                }
                 //P7i: SMAA on the final colour, before the main pass resumes (its result is blitted by post.draw)
                 //2026-12-01 (FSR upscaling prototype): no SMAA under FSR (it anti-aliases, and SMAA's edges would flicker in its history)
                 this.post.antiAlias(cmd, values, net.vulkanmod.visuals.fsr.FsrUpscale.active() ? 0 : settings.antiAliasing());//marks its own intervals

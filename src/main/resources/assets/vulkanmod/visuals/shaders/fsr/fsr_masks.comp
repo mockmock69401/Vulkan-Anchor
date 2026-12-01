@@ -1,0 +1,54 @@
+#version 450 core
+//FSR upscaling (2026-12-02, phase 2): FSR's reactive and transparency-and-composition masks at the render size (FsrMasks), from what
+// the post-process reads anyway, before it changes the main colour. FSR keeps less history where a pixel is reactive, and no locks
+// where it is marked for composition. The 2026-12-02 baseline (verify-runs fsr-ghost-base-2, Performance): rain streaks averaged
+// over the frames to a faint grey, smoke smeared, a screen-aligned lattice over water.
+//  - Drawn over the translucent terrain afterwards (vanilla's colour changed since the copy after the translucent terrain, as
+//    water.glsl's overdrawnAfterTranslucent tells it): particles, rain and snow sprites, the block outline. None has motion vectors
+//    of its own: reactive, up to maskParams.x as the change grows to OVERDRAW_FULL.
+//  - The shader weather overlay (weather.comp, blended by the final colour): reactive by its cover times WEATHER_GAIN (a streak covers
+//    a pixel thinly), up to maskParams.y.
+//  - A translucent surface (the depths before and after the translucent terrain differ: water, glass, ice): its reflections,
+//    ripples and what is seen through it move unlike its depth. Composition maskParams.w, reactive maskParams.z.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0, r32f) uniform writeonly restrict image2D reactiveOut;
+layout(binding = 1, r32f) uniform writeonly restrict image2D compositionOut;
+//Vanilla's colour before the post-process, and its copy right after the translucent terrain (the colour itself when none this frame)
+layout(binding = 2) uniform sampler2D mainColour;
+layout(binding = 3) uniform sampler2D colourAfterTranslucent;
+//The main depth right before and right after the translucent terrain (both the main depth when no copy was taken this frame)
+layout(binding = 4) uniform sampler2D depthBeforeTranslucent;
+layout(binding = 5) uniform sampler2D depthAfterTranslucent;
+//The shader weather overlay (premultiplied, its cover in alpha); read only while maskFlags.x is 1
+layout(binding = 6) uniform sampler2D weatherOverlay;
+
+//x reactive of what was drawn over the translucent terrain, y of the weather overlay, z of a translucent surface; w composition of a
+// translucent surface
+layout(location = 0) uniform vec4 maskParams;
+//x 1 when the weather overlay was drawn this frame
+layout(location = 1) uniform vec4 maskFlags;
+
+//water.glsl's OVERDRAW_MIN (1.5 8-bit steps: the RGBA8 copy's rounding stays below it), and the change at which the reactive is full
+const float OVERDRAW_MIN = 0.0058824;
+const float OVERDRAW_FULL = 0.08;
+//2026-12-02 (fsr-masks-1): with the weather's cover as it is the streaks stayed nearly as faint as without a mask
+const float WEATHER_GAIN = 4.0;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, imageSize(reactiveOut)))) {
+        return;
+    }
+    //clamped as the RGBA8 copy is: a float colour above 1 (an additive glint) is not taken for something drawn over it
+    vec3 d = abs(clamp(texelFetch(mainColour, p, 0).rgb, 0.0, 1.0) - texelFetch(colourAfterTranslucent, p, 0).rgb);
+    float overdrawn = smoothstep(OVERDRAW_MIN, OVERDRAW_FULL, max(d.r, max(d.g, d.b)));
+    float weather = maskFlags.x > 0.5 ? clamp(texelFetch(weatherOverlay, p, 0).a*WEATHER_GAIN, 0.0, 1.0) : 0.0;
+    bool translucent = texelFetch(depthBeforeTranslucent, p, 0).r != texelFetch(depthAfterTranslucent, p, 0).r;
+    float reactive = max(overdrawn*maskParams.x, weather*maskParams.y);
+    if (translucent) {
+        reactive = max(reactive, maskParams.z);
+    }
+    imageStore(reactiveOut, p, vec4(reactive, 0.0, 0.0, 0.0));
+    imageStore(compositionOut, p, vec4(translucent ? maskParams.w : 0.0, 0.0, 0.0, 0.0));
+}

@@ -299,6 +299,8 @@ public class DefaultMainPass implements MainPass {
         this.targets = replacement;
         this.presentRenderPass = replacementPresent;
         this.renderScaleResolvedThisFrame = false;
+        //FSR's size was for the old window: the next begin chooses again (until then no target of the old size is made)
+        this.upscaling = null;
         selectTarget();
         retireAll(previous::close, previousPresent::cleanUp);
     }
