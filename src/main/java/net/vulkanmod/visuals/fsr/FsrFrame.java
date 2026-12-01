@@ -21,7 +21,8 @@ import static org.lwjgl.system.MemoryUtil.memPutByte;
  * <li>configure: generation on when the frame was captured with no pause reason, no async workloads (ruling R7), the HUD-less
  * colour, the whole display as the generation rectangle, the frame id; no callbacks.</li>
  * <li>prepare on the game's command buffer, chained with the camera: depth and motion vectors at the render size (motion vector
- * scale = render size, ruling R6), no jitter, the frame time, the near plane and vertical FOV of the frame's projection, one block a
+ * scale = render size, ruling R6), the jitter in render pixels (FSR upscaling's when frame generation takes its inputs, 2026-12-02;
+ * else none), the frame time, the near plane and vertical FOV of the frame's projection, one block a
  * metre. Every captured frame prepares, paused or not, so FSR's history is always the previous frame.</li>
  * <li>with generation on: FSR's interpolation command list and output texture are queried from the swapchain context and generation
  * is dispatched into that command list with this frame's swapchain image (UI included) as the present colour. FSR's swapchain runs
@@ -316,7 +317,9 @@ public final class FsrFrame {
             //inverted infinite depth (FG_DEPTH_INVERTED | FG_DEPTH_INFINITE): as the SDK sample, cameraNear = FLT_MAX and cameraFar = the
             // near plane; FSR takes the smaller of the two as the near plane either way
             float near = FsrCapture.nearPlane(camera.projection());
-            long prepare = FfxStructs.prepare(stack, cameraInfo, id, flags, cmd, f.renderWidth(), f.renderHeight(),
+            //2026-12-02: the jitter of the inputs (FSR upscaling's when it made them; 0 for the capture's own)
+            float[] jitter = FsrCapture.jitterPixels();
+            long prepare = FfxStructs.prepare(stack, cameraInfo, id, flags, cmd, f.renderWidth(), f.renderHeight(), jitter[0], jitter[1],
                     f.renderWidth(), f.renderHeight(), frameTimeMs, INFINITE_NEAR, near, fovY(camera.projection()), 1f, depth, motion);
             FfxApi.check(api.dispatch(f.frameGenerationContext(), prepare), "ffxDispatch (frame generation prepare)");
         }

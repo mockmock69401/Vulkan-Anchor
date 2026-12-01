@@ -363,12 +363,22 @@ public final class FfxStructs {
     public static long prepare(MemoryStack stack, long pNext, long frameId, int flags, long cmd, int renderW, int renderH,
                                float mvScaleX, float mvScaleY, float frameTimeMs, float near, float far, float fovY,
                                float metersPerUnit, long depthResource, long mvResource) {
+        return prepare(stack, pNext, frameId, flags, cmd, renderW, renderH, 0f, 0f, mvScaleX, mvScaleY, frameTimeMs, near, far, fovY,
+                metersPerUnit, depthResource, mvResource);
+    }
+
+    /** 2026-12-02: with the camera jitter in render pixels (FSR upscaling's, when frame generation takes its inputs). */
+    public static long prepare(MemoryStack stack, long pNext, long frameId, int flags, long cmd, int renderW, int renderH, float jitterX,
+                               float jitterY, float mvScaleX, float mvScaleY, float frameTimeMs, float near, float far, float fovY,
+                               float metersPerUnit, long depthResource, long mvResource) {
         long p = alloc(stack, SIZE_FFX_DISPATCH_DESC_FRAME_GENERATION_PREPARE, TYPE_PREPARE, pNext);
         memPutLong(p + OFF_FFX_DISPATCH_DESC_FRAME_GENERATION_PREPARE_FRAME_ID, frameId);
         memPutInt(p + OFF_FFX_DISPATCH_DESC_FRAME_GENERATION_PREPARE_FLAGS, flags);
         memPutAddress(p + OFF_FFX_DISPATCH_DESC_FRAME_GENERATION_PREPARE_COMMAND_LIST, cmd);
         memPutInt(p + OFF_FFX_DISPATCH_DESC_FRAME_GENERATION_PREPARE_RENDER_SIZE, renderW);
         memPutInt(p + OFF_FFX_DISPATCH_DESC_FRAME_GENERATION_PREPARE_RENDER_SIZE + 4, renderH);
+        memPutFloat(p + OFF_FFX_DISPATCH_DESC_FRAME_GENERATION_PREPARE_JITTER_OFFSET, jitterX);
+        memPutFloat(p + OFF_FFX_DISPATCH_DESC_FRAME_GENERATION_PREPARE_JITTER_OFFSET + 4, jitterY);
         memPutFloat(p + OFF_FFX_DISPATCH_DESC_FRAME_GENERATION_PREPARE_MOTION_VECTOR_SCALE, mvScaleX);
         memPutFloat(p + OFF_FFX_DISPATCH_DESC_FRAME_GENERATION_PREPARE_MOTION_VECTOR_SCALE + 4, mvScaleY);
         memPutFloat(p + OFF_FFX_DISPATCH_DESC_FRAME_GENERATION_PREPARE_FRAME_TIME_DELTA, frameTimeMs);

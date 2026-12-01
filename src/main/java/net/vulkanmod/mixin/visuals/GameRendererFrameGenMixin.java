@@ -24,16 +24,16 @@ public abstract class GameRendererFrameGenMixin {
     @Inject(method = "renderLevel", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/RenderSystem;clear(IZ)V", ordinal = 0), require = 0)
     private void visuals$beforeHand(float partialTick, long finishNanos, PoseStack poseStack, CallbackInfo ci) {
         FrameGen.beforeHand();
-        FsrCapture.beforeHand();
-        //2026-12-01 (FSR upscaling prototype): upscales the world and moves the frame to the swapchain before the hand
+        //2026-12-01 (FSR upscaling prototype): upscales the world and moves the frame to the swapchain before the hand; 2026-12-02 (phase
+        // 5): before FSR frame generation's capture, which then takes the upscaled picture
         FsrUpscale.beforeHand();
+        FsrCapture.beforeHand();
     }
 
     @Inject(method = "renderLevel", at = @At("RETURN"))
     private void visuals$afterLevelWithoutHand(float partialTick, long finishNanos, PoseStack poseStack, CallbackInfo ci) {
         FrameGen.beforeHand();
-        FsrCapture.beforeHand();
-        //2026-12-01 (FSR upscaling prototype): upscales the world and moves the frame to the swapchain before the hand
         FsrUpscale.beforeHand();
+        FsrCapture.beforeHand();
     }
 }

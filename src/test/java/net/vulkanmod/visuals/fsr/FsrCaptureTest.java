@@ -78,8 +78,8 @@ class FsrCaptureTest {
         want.put(GlslForVulkan.SET_IMAGE + ":" + FsrCapture.HUD_LESS_OUT, Kind.IMAGE);
         want.put(GlslForVulkan.SET_SAMPLER + ":" + FsrCapture.MAIN_COLOUR, Kind.SAMPLER);
         assertEquals(want, have);
-        //dispatched without push constants
-        assertEquals(0, m.pushConstantBytes());
+        //2026-12-02: one vec4 of push constants, the dither mode (FsrUpscale's blit and the HUD-less copy round the same picture alike)
+        assertEquals(16, m.pushConstantBytes());
     }
 
     @Test
