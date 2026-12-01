@@ -61,6 +61,7 @@ import java.util.List;
  * window fullscreen    switch between fullscreen and the window, as F11 does
  * window vsync on|off  turn vsync on or off, as the video settings do
  * window minimize|restore   minimise the window (a 0x0 swapchain) or bring it back
+ * window state         log the window's framebuffer size, the primary monitor's current mode and the swapchain's size
  * f3                   log the visuals' F3 lines (the renderer's and each extension's)
  * frames start|stop NAME   record every frame's time, phases and work counts (FrameRecorder); stop logs the spike figures, writes NAME.csv
  * fgburst NAME N      the pacer captures its next N presents (N up to 32) to NAME_i_real|gen.png in the game directory; in
@@ -413,6 +414,16 @@ public final class VisualsPilot {
                         boolean on = a[1].equals("on");
                         mc.options.enableVsync().set(on);
                         mc.getWindow().updateVsync(on);
+                    } else if (a[0].equals("state")) {
+                        long handle = mc.getWindow().getWindow();
+                        int[] fw = new int[1], fh = new int[1];
+                        org.lwjgl.glfw.GLFW.glfwGetFramebufferSize(handle, fw, fh);
+                        var mode = org.lwjgl.glfw.GLFW.glfwGetVideoMode(org.lwjgl.glfw.GLFW.glfwGetPrimaryMonitor());
+                        var sc = net.vulkanmod.vulkan.Vulkan.getSwapChain();
+                        VisualsLog.info("Visuals pilot: window state framebuffer " + fw[0] + "x" + fh[0] + ", monitor "
+                                + (mode == null ? "?" : mode.width() + "x" + mode.height() + "@" + mode.refreshRate())
+                                + ", fullscreen " + mc.getWindow().isFullscreen() + ", window monitor " + org.lwjgl.glfw.GLFW.glfwGetWindowMonitor(handle)
+                                + ", swapchain " + sc.getWidth() + "x" + sc.getHeight() + ", config mode " + net.vulkanmod.Initializer.CONFIG.videoMode);
                     } else if (a[0].equals("minimize")) {
                         org.lwjgl.glfw.GLFW.glfwIconifyWindow(mc.getWindow().getWindow());
                     } else if (a[0].equals("restore")) {
