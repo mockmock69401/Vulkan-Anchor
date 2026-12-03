@@ -1418,13 +1418,16 @@ vec4 compositeAt(ivec2 p, ivec2 size, vec4 colour, bool overdrawn) {
     }
     if (emission > 0.0) {
         lit = mix(lit, tintedGlow(scene*lightGlow(colour.rgb, glowParams.x*(emissiveFluid ? FLUID_GLOW_SCALE : 1.0))), emission);
-        //2026-11-24: the Anime Nether's lava gradient and cel fire (netherlook.glsl)
+        //2026-11-24: the Anime Nether's lava and cel fire (netherlook.glsl; 2026-12-02: the lava flows, its shore a glowing rift's edge)
         if (endLightParams.w > 0.5 && !fromLod) {
             vec3 netherPos = world + vec3(endSkyParams.y + 0.5, dimensionParams.z, endSkyParams.z + 0.5);
             if (emissiveFluid) {
-                lit = netherLavaLook(p, size, lit, colour.rgb, dist, 2.0*abs(invVanillaProj[1][1])/float(size.y), netherPos,
-                        dimensionParams.w,
-                        dot(normalWorld, normalWorld) > 0.25 ? normalWorld.y : 1.0);
+                //2026-12-02 (the user: "기존 용암 텍스쳐는 숨김처리 하고 흐르는 듯한 이펙트로 대체해줘"): the look's brightness is the glow of
+                // vanilla lava's mean texel (netherLavaPlain), not this texel's, so nothing of the texture shows through it
+                vec3 plainLava = netherLavaPlain();
+                lit = netherLavaLook(p, size, tintedGlow(vanillaToScene(plainLava)*lightGlow(plainLava, glowParams.x*FLUID_GLOW_SCALE)),
+                        dist, 2.0*abs(invVanillaProj[1][1])/float(size.y), netherPos, dimensionParams.w,
+                        dot(normalWorld, normalWorld) > 0.25 ? normalWorld : vec3(0.0, 1.0, 0.0));
             } else if (alphaCode(colour.a) == FIRE_ALPHA_CODE) {
                 lit = mix(lit, netherFireLook(lit, colour.rgb, netherPos, dimensionParams.w), emission);
             }

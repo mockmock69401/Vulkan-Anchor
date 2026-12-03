@@ -10,8 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 2026-11-24 (the user's six Anime Nether references): under the Anime palette, in the Nether only, the small flames are dark red, the
- * fire is cel-shaded (a yellow body with sky blue blotches) and the lava a gradient with a cyan ribbon along its shore, both coming and
- * going ("나타났다 사라지는 방식으로"); Default and Horror keep the Nether as it was.
+ * fire is cel-shaded (a yellow body with sky blue blotches, coming and going: "나타났다 사라지는 방식으로") and, since 2026-12-02, the lava
+ * flows in long streaks with its shore a glowing rift's edge; Default and Horror keep the Nether as it was.
  */
 class NetherLookTest {
     private static final String COPY = ShaderFiles.read("post/scene_copy.comp").replace(String.valueOf((char) 13), "");
@@ -88,7 +88,7 @@ class NetherLookTest {
         assertFalse(COPY.contains("netherFireFringe"));
         assertTrue(LOOK.contains("vec3 netherFireLook(vec3 lit, vec3 vanilla, vec3 pos, float t) {"));
         assertTrue(LOOK.contains("netherNoise(vec3(pos.xz*NETHER_FIRE_BLOTCH_SCALE + pos.y*0.7, t*NETHER_FIRE_BLOTCH_SPEED))"));
-        String fire = LOOK.substring(LOOK.indexOf("vec3 netherFireLook("), LOOK.indexOf("vec2 netherShoreRing("));
+        String fire = LOOK.substring(LOOK.indexOf("vec3 netherFireLook("), LOOK.indexOf("vec3 netherLavaPlain("));
         assertFalse(fire.contains("texelFetch"));
         //"일반불에 흰색 느낌을 줄여줘": no white heart, and no blotch over a flame's dim tips (where it fell to a grey)
         assertFalse(fire.contains("vec3(1.0)"));
@@ -96,32 +96,64 @@ class NetherLookTest {
     }
 
     /**
-     * 2026-11-25 (the user: "얼룩을 용암 테두리를 따라 나타나도록 ... 자연스러운 그라데이션 형태", references 5 and 6): the lava's shore is a soft
-     * measure, the gradient and a cyan blotches gathered on the shore follow it, in stretches that come and go.
-     * Something much nearer than the lava (a pillar in front of it) is no shore.
+     * 2026-12-02 (the user, with a video of a glowing rift in a night sky: "네더에서의 용암 얼룩을 영상과 같이 표현했으면 좋겠어. 이펙트만 참고하고
+     * 색은 용암에 어울리는 색으로 바꿔줘. 기존 용암 텍스쳐는 숨김처리 하고 흐르는 듯한 이펙트로 대체해줘"): vanilla's lava texture is hidden on
+     * every face; a pool flows in long streaks, its shore is the rift's torn glowing edge in lava's colours (the cyan is gone), and a fall's
+     * faces stream down in the same colours. Only a top takes the edge (seen from under a lava ceiling, every face below was a shore).
      */
     @Test
-    void aRibbonAlongTheShore() {
-        assertTrue(LOOK.contains("vec3 netherLavaLook(ivec2 p, ivec2 size, vec3 lit, vec3 vanilla, float dist, float pixelAngle, vec3 pos, float t, float up) {"));
-        assertTrue(LOOK.contains("if (length(viewPosition(invVanillaProj, pixelUvGl(q, size), texelFetch(mainDepth, q, 0).r)) < cover) {"));
-        //"파란색 테두리가 라인에 딱 붙지 않고 있어": the cyan is full against the shore, no strip of lava between
-        assertTrue(LOOK.contains("float ribbon = smoothstep(mix(NETHER_RIBBON_FROM_THIN, NETHER_RIBBON_FROM_WIDE, reach) + lift,"));
-        //"그라데이션을 넣고 구간별 두께도": how far in it reaches changes by stretch, and it grades from deep blue to a light cyan
-        assertTrue(LOOK.contains("float deep = smoothstep(0.35, 1.0, ribbon);"));
-        assertFalse(LOOK.contains("NETHER_RIBBON_GAP"));
-        //"파란 무늬 면적이 좁으면 따라서 작아져야 함": where opposite taps both leave the lava, the cyan reaches less far in
-        assertTrue(LOOK.contains("pairs += gone[k] && gone[k + 4] ? 1.0 : 0.0;"));
-        assertTrue(LOOK.contains("            *(1.0 - narrow);"));
-        assertTrue(LOOK.contains("float lift = NETHER_NARROW_LIFT*narrow;"));
-        //"테두리 두께가 너무 칼같이 끊기고 있어. 테두리 중심의 얼룩 느낌": held against a drifting grain, it breaks into blobs inward
-        assertTrue(LOOK.contains("float blotch = smoothstep(grain - NETHER_RIBBON_GRAIN_SOFT, grain + NETHER_RIBBON_GRAIN_SOFT, ribbon*stretch);"));
-        //"테두리에 나타나지 않은 부분 ... 중앙 용암 색과 다르게": the lava's own colour does not follow the shore
+    void lavaFlowsAndItsShoreGlows() {
+        //The texture hidden: the look reads no texel, its light is the glow of vanilla lava's mean texel (lava_still.png)
+        assertTrue(LOOK.contains("vec3 netherLavaLook(ivec2 p, ivec2 size, vec3 plain, float dist, float pixelAngle, vec3 pos, float t, vec3 normal) {"));
+        assertTrue(COPY.contains("lit = netherLavaLook(p, size, tintedGlow(vanillaToScene(plainLava)*lightGlow(plainLava, glowParams.x*FLUID_GLOW_SCALE)),"));
+        assertEquals(212, constant("NETHER_LAVA_PLAIN_R"));
+        assertEquals(90, constant("NETHER_LAVA_PLAIN_G"));
+        assertEquals(18, constant("NETHER_LAVA_PLAIN_B"));
         String lava = LOOK.substring(LOOK.indexOf("vec3 netherLavaLook("));
-        String colour = lava.substring(lava.indexOf("vec3 c = mix("), lava.indexOf("vec3 shown ="));
-        assertFalse(colour.contains("shore"));
-        assertTrue(LOOK.contains("netherNoise(vec3(pos.xz*NETHER_LAVA_BLOTCH_SCALE, t*NETHER_LAVA_BLOTCH_SPEED))"));
-        //"내려오는 용암과 바닥용암이 겹치는 부분": only a pool's top takes the look, a lava fall keeps vanilla's
-        assertTrue(LOOK.contains("return mix(lit, mix(shown, blue, blotch*NETHER_LAVA_BLOTCH_MOST), pool);"));
-        assertTrue(COPY.contains("dot(normalWorld, normalWorld) > 0.25 ? normalWorld.y : 1.0);"));
+        assertTrue(lava.contains("return netherHeat(heat)*luminance(plain);"));
+        assertFalse(lava.contains("lit"));
+        assertFalse(LOOK.contains("NETHER_LAVA_BLUE"));
+        assertFalse(LOOK.contains("NETHER_LAVA_TEXTURE"));
+        //Every face: a pool's top flows and takes the edge, a fall's faces (the normal is passed whole) stream down
+        assertTrue(COPY.contains("dot(normalWorld, normalWorld) > 0.25 ? normalWorld : vec3(0.0, 1.0, 0.0));"));
+        assertTrue(lava.contains("heat = pool*(normal.y > 0.0 ? netherEdgeHeat(body, p, size, dist, pixel, footprint, pos.xz, t) : body);"));
+        assertTrue(lava.contains("heat += (1.0 - pool)*netherFallHeat(pos, normal, footprint, t);"));
+        assertTrue(LOOK.contains("float down = pos.y + t*NETHER_FALL_SPEED;"));
+        //The edge's core is hotter than the ramp's white, so it blooms; the body never passes the white
+        assertTrue(LOOK.contains("mix(NETHER_PULSE_CORE_LOW, NETHER_EDGE_CORE_HEAT, pulse)"));
+        assertTrue(LOOK.contains("return clamp(NETHER_LAVA_HEAT + streaks.x + NETHER_ENVELOPE_HEAT*(e - 0.5)"));
+        assertTrue(constant("NETHER_EDGE_CORE_HEAT") > 1);
+        assertTrue(LOOK.contains("clamp((h - NETHER_HEAT_PALE_AT)/(1.0 - NETHER_HEAT_PALE_AT), 0.0, NETHER_HEAT_OVER));"));
+        //A narrow channel keeps the glow in proportion to its width, its two banks found along the axis their taps share
+        assertTrue(LOOK.contains("NETHER_EDGE_NARROW_SHARE*shore.y"));
+        assertTrue(LOOK.contains("axis += vec2(cos(2.0*a), sin(2.0*a));"));
+        //Neither a pillar in front of the lava nor the face of one standing in it is a shore, only that face's foot (in game: a glowing
+        // line ran up a pillar's sides); nor a particle over the lava, which has lava again just past it (in game: a ring of glow round
+        // each lava pop). Both are asked of the boundary a search meets, so the halving stays one-sided
+        assertTrue(LOOK.contains("return (mat3(invView)*met).y - surface < NETHER_SHORE_RISE && netherShoreClear(p + ivec2(round(dir*(hi + beyond))), size, cover, past)"));
+        //Nor a pixel with nothing drawn or an LOD
+        assertTrue(LOOK.contains("if (depth == FAR || clampedToLod(depth)) {"));
+    }
+
+    /**
+     * The heat ramp: darker always goes toward red, as a cooling body's glow does, never to a dim yellow (2026-11-24: "내려오는 용암과
+     * 바닥용암이 겹치는 부분에서 색감이 이상하게 보이고 있어", a shaded yellow read as a dull olive): from the crimson trough to the white-hot core
+     * every stop is brighter and greener (relative to red) than the last.
+     */
+    @Test
+    void coolerLavaIsRedderNeverOlive() {
+        String[] stops = {"DEEP", "RED", "ORANGE", "GOLD", "PALE", "WHITE"};
+        for (int i = 1; i < stops.length; i++) {
+            String a = "NETHER_HEAT_" + stops[i - 1], b = "NETHER_HEAT_" + stops[i];
+            assertTrue(constant(b + "_LIGHT") > constant(a + "_LIGHT"), b);
+            assertTrue(constant(b + "_G") / constant(b + "_R") > constant(a + "_G") / constant(a + "_R"), b);
+        }
+    }
+
+    private static float constant(String name) {
+        String key = "const float " + name + " = ";
+        int at = LOOK.indexOf(key);
+        assertTrue(at >= 0, name);
+        return Float.parseFloat(LOOK.substring(at + key.length(), LOOK.indexOf(';', at)));
     }
 }
