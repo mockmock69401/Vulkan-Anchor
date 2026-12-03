@@ -211,7 +211,7 @@
   "vulkanmod.visuals.frame_generation": "Optical Flow",
   "vulkanmod.visuals.frame_generation.tooltip": "게임 프레임 사이에 생성한 프레임을 보여 줍니다. 직전 프레임의 깊이와 카메라 움직임으로 만들어, 지연 시간을 늘리지 않고 시선 회전을 더 부드럽게 합니다. 몹과 입자는 여전히 실제 프레임 속도로 움직입니다. 표시 프레임이 두 배가 되므로 프레임 속도가 모니터 주사율보다 충분히 낮을 때 켜세요. 그보다 높을 때는 성능만 씁니다. 가변 주사율 모니터에서 수직 동기화를 끄거나 Mailbox를 쓸 때 가장 잘 작동하며, 프레임 제한은 실제 프레임 기준입니다.",
   "vulkanmod.visuals.fsr_frame_generation": "FSR 3.1 Frame Generation",
-  "vulkanmod.visuals.fsr_frame_generation.tooltip": "AMD FSR 3.1 프레임 생성입니다. 게임의 실제 프레임 사이에 생성한 프레임을 하나씩 보여 주며, HUD는 선명하게 유지됩니다. Windows와 Vulkan 1.3을 지원하는 GPU가 필요합니다. 켜면 Optical Flow가 꺼집니다. 프레임 제한은 실제 프레임 기준입니다.",
+  "vulkanmod.visuals.fsr_frame_generation.tooltip": "AMD FSR 3.1 프레임 생성입니다. 게임의 실제 프레임 사이에 생성한 프레임을 하나씩 보여 주며, HUD는 선명하게 유지됩니다. Windows와 Vulkan 1.3을 지원하는 GPU가 필요합니다. 켜면 Optical Flow가 꺼집니다. 생성 중에는 게임이 모니터 주사율의 절반까지만 렌더합니다. 게임만으로 주사율에 도달하면 생성이 저절로 쉬고, 프레임이 다시 떨어지면 돌아옵니다. 프레임 제한은 실제 프레임 기준입니다.",
   "vulkanmod.visuals.fsr_frame_generation.unavailable.not_windows": "Windows가 필요합니다. AMD의 FSR 라이브러리는 Windows에서만 동작합니다.",
   "vulkanmod.visuals.fsr_frame_generation.unavailable.not_x64": "64비트 x86(x64) 시스템이 필요합니다. AMD의 FSR 라이브러리는 다른 프로세서에서 동작하지 않습니다.",
   "vulkanmod.visuals.fsr_frame_generation.unavailable.vulkan_below_1_3": "Vulkan 1.3을 지원하는 GPU와 드라이버가 필요합니다.",

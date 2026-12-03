@@ -118,5 +118,6 @@ public final class Visuals {
         if (current != null) current.addDebugInfo(lines);
         FrameGen.addDebugInfo(lines);
         net.vulkanmod.visuals.fsr.FsrUpscale.addDebugInfo(lines);
+        net.vulkanmod.visuals.fsr.FsrAutoOff.addDebugInfo(lines);
     }
 }

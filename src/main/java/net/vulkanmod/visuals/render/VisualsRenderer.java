@@ -1181,7 +1181,10 @@ public final class VisualsRenderer {
         this.freed = true;
         //The streams are built first: without them nothing was given to the device
         if (this.upload != null) VkContext.waitIdle();
-        if (gpuTimer) VkGpuTimer.free();
+        if (gpuTimer) {
+            VkGpuTimer.free();
+            net.vulkanmod.visuals.vk.VkFrameSpan.free();
+        }
         if (this.post != null) this.post.free();
         if (this.depthCapture != null) this.depthCapture.free();
         if (this.edgeCover != null) this.edgeCover.free();

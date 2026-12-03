@@ -117,6 +117,8 @@ public final class FsrFrame {
      */
     public static void endFrame(VkCommandBuffer cmd) {
         generatedThisFrame = false;
+        //2026-12-03: the frame's GPU time ends here, before FSR's prepare (FsrAutoOff weighs the frame without generation)
+        net.vulkanmod.visuals.vk.VkFrameSpan.end(cmd);
         FfxApi api = FsrSwapchain.api();
         long swapchain = FsrSwapchain.swapchain();
         long fgContext = FsrSwapchain.frameGenerationContext();
