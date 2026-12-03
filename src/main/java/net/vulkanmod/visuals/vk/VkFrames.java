@@ -45,17 +45,20 @@ public final class VkFrames {
     public static void onFenceWaited(int slot) {
         TRACKER.fenceWaited(slot);
         VkGpuTimer.onFenceWaited(slot);
+        VkFrameSpan.onFenceWaited(slot);
     }
 
     /** P7f: the frame's command buffer is begun, Reforged's main pass not yet (before onRecordingStarted). */
     public static void onFrameStart(org.lwjgl.vulkan.VkCommandBuffer cmd, int slot) {
         VkGpuTimer.onFrameStart(cmd, slot);
+        VkFrameSpan.onFrameStart(cmd, slot);
     }
 
     public static void onRecordingStarted(int slot) {
         TRACKER.recordingStarted(slot);
         VkDescriptorRing.INSTANCE.onRecordingStarted(slot);
         VkGpuTimer.onRecordingStarted(slot);
+        VkFrameSpan.onRecordingStarted(slot);
         //2026-10-30 (audit): one throwing listener no longer skips the others' tick (layout trackers, rings, deferred frees)
         for (Runnable r : LISTENERS) {
             try {
@@ -69,6 +72,7 @@ public final class VkFrames {
     /** 2026-10-30 (audit): Renderer.recreateSwapChain, after it changed the number of frames in flight (device idle). */
     public static void onFrameCountChanged() {
         VkGpuTimer.onFrameCountChanged();
+        VkFrameSpan.onFrameCountChanged();
     }
 
     public static void onSubmitted() {
@@ -78,5 +82,6 @@ public final class VkFrames {
     public static void onDeviceIdle() {
         TRACKER.deviceIdle();
         VkGpuTimer.onDeviceIdle();
+        VkFrameSpan.onDeviceIdle();
     }
 }

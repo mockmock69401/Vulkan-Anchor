@@ -3,6 +3,7 @@ package net.vulkanmod.visuals.framegen;
 import com.mojang.blaze3d.platform.Monitor;
 import com.mojang.blaze3d.platform.Window;
 import net.minecraft.client.Minecraft;
+import net.vulkanmod.visuals.fsr.FsrAutoOff;
 import net.vulkanmod.visuals.fsr.FsrSwapchain;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.glfw.GLFWVidMode;
@@ -10,7 +11,8 @@ import org.lwjgl.glfw.GLFWVidMode;
 /**
  * 2026-11-02 (the user's request): while a frame generator runs (FSR's swapchain is live or Optical Flow paces the frames), the game
  * renders at most half the monitor's refresh rate, so its real and generated frames together fill the refresh. A lower frame limit
- * still applies; the cap only lowers it. MinecraftMixin.getFramerateLimit. Render thread.
+ * still applies; the cap only lowers it. 2026-12-03: no cap while FSR's generation is held off because the game reaches the refresh
+ * rate on its own (FsrAutoOff). MinecraftMixin.getFramerateLimit. Render thread.
  */
 public final class GeneratorFrameCap {
     /** How often the monitor's refresh rate is read again (glfwGetVideoMode asks the OS each time). */
@@ -36,7 +38,8 @@ public final class GeneratorFrameCap {
      * cap of 119 on the 239 Hz monitor gave 71 real fps).
      */
     public static int apply(int limit) {
-        if (UNCAPPED || (!FsrSwapchain.live() && !FrameGen.paced())) {
+        boolean fsr = FsrSwapchain.live();
+        if (UNCAPPED || (!fsr && !FrameGen.paced())) {
             nextFrameNs = 0L;
             return limit;
         }
@@ -51,12 +54,22 @@ public final class GeneratorFrameCap {
             }
         }
         int capped = cap(limit, refresh);
-        if (capped >= limit) {
+        boolean heldOff = fsr && FsrAutoOff.frameEnded(now, refresh, autoOffAllowed(limit, refresh));
+        if (heldOff || capped >= limit) {
             nextFrameNs = 0L;
-            return limit;
+        } else {
+            pace(capped);
         }
-        pace(capped);
-        return UNLIMITED;
+        if (fsr) FsrAutoOff.workStarts(System.nanoTime());
+        return heldOff || capped >= limit ? limit : UNLIMITED;
+    }
+
+    /**
+     * Whether FSR's generation may be held off for reaching the refresh rate: the refresh rate is known and the frame limit (UNLIMITED
+     * and above: none) is not below it; under a lower limit generation shows more frames than the game may make.
+     */
+    static boolean autoOffAllowed(int limit, int refresh) {
+        return refresh > 0 && (limit >= UNLIMITED || limit >= refresh);
     }
 
     /** Waits until this frame's slot at fps: frames start 1/fps apart; one more than a frame late starts the cadence over. */

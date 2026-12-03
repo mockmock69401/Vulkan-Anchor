@@ -110,7 +110,10 @@ public final class FsrCapture {
      */
     public static void setLive(boolean on) {
         live = on;
+        //2026-12-03: frames time their GPU work while FSR's swapchain is live (FsrAutoOff weighs it)
+        net.vulkanmod.visuals.vk.VkFrameSpan.want(on);
         if (!on) {
+            FsrAutoOff.release();
             previousCamera = null;
             previousState = null;
         }
@@ -236,7 +239,7 @@ public final class FsrCapture {
 
         CameraState state = new CameraState(now.x(), now.y(), now.z(), mc.level.dimension(), mc.options.getCameraType());
         boolean cut = resetOn(previousState, state);
-        String why = FrameGen.pauseReason(mc);
+        String why = FsrAutoOff.reason(FrameGen.pauseReason(mc));
         //after a cut the previous camera is not this picture's past: no motion (the frame reprojects onto itself)
         TaaMath.Camera past = cut || previousCamera == null ? now : previousCamera;
         Matrix4f invModelView = new Matrix4f(now.modelView()).invert();
@@ -307,7 +310,7 @@ public final class FsrCapture {
             ensureHudLess(sc.getWidth(), sc.getHeight(), VkContext.framesInFlight());
             CameraState state = new CameraState(now.x(), now.y(), now.z(), mc.level.dimension(), mc.options.getCameraType());
             boolean cut = resetOn(previousState, state);
-            String why = FrameGen.pauseReason(mc);
+            String why = FsrAutoOff.reason(FrameGen.pauseReason(mc));
             VkImage2D target = hudLess[Renderer.getCurrentFrame()];
             VkGpuTimer.mark(cmd, "fsr.capture");
             target.transitionFromUndefined(cmd, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,

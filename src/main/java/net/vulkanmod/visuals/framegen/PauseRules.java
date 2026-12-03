@@ -16,6 +16,8 @@ public final class PauseRules {
     public static final String UNSUPPORTED = "unsupported", NO_WORLD = "no world", SCREEN = "screen", OVERLAY = "overlay",
             SCREENSHOT = "screenshot", PAUSED = "paused", POST_EFFECT = "post effect", OUTLINES = "outlines", DEBUG_CHARTS = "debug charts",
             SPECTATING = "spectating", FORCED = "forced";
+    /** 2026-12-03: FSR's frame generation held off while the game reaches the refresh rate on its own (FsrAutoOff); reason() never gives it. */
+    public static final String REFRESH = "refresh reached";
 
     private PauseRules() {
     }
