@@ -8,8 +8,9 @@ Offline only: not part of the build or the jar. Needs Python 3 with numpy and Pi
 
     python -I tools/particles/bake_particle_atlas.py <Flame03 dir> <particle pack PNG dir> <smoke PNG dir> <out png> [preview png]
 
-The atlas is 1024 x 768, tiles of TILE x TILE texels, every tile white or coloured with straight alpha, mips made at run time
-(ParticleSprites.java names every tile; keep the two in step):
+The bake writes rows 0..5, 1024 x 768. Row 6 (the Anime Nether lava's tongue and wisps, 2026-12-03) is drawn by draw_lava_row.py, which
+grows the atlas to 1024 x 896: run it after a bake. Tiles of TILE x TILE texels, every tile white or coloured with straight alpha, mips
+made at run time (ParticleSprites.java names every tile; keep the two in step):
   rows 0..3   FLAME_FRAMES flame frames (every other frame of Flame03, in order: the loop), the 64 x 128 frame scaled to fill the tile's
               height and centred across it (a tall flame in a square quad), stored as its brightness (alpha = the frame's alpha) so the
               shader colours it (white-hot core, the particle's own colour toward the edge: particle.fsh)

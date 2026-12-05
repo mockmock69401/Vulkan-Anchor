@@ -103,6 +103,8 @@ public final class VkPostProcess {
     COPY_FOOTPRINTS = FootprintMath.BINDING,
     //2026-11-16: where the rain falls on the ground (WetClimateMap, R32_UINT) at 28
     COPY_WET_CLIMATE = WetClimateMap.BINDING,
+    //2026-12-04: the depth right after the opaque terrain at 32 (VkDepthCapture TERRAIN), read by the Anime Nether lava's shore
+    COPY_TERRAIN_DEPTH = 32,
     //2026-11-13: the reflection reads the frame's sun open share at 12 (sunOpenBuffer, written before the composite)
     REFLECTION_SUN_OPEN = 12,
     //2026-11-16 (session 16b): the reflection reads the terrain's albedo image at 13 (an albedo metal's mirror F0, its .PBR builds)
@@ -326,6 +328,7 @@ public final class VkPostProcess {
     private long entityShadowView;
     //2026-10-29: this frame's colour right after the translucent terrain (0: none, the main colour stands in: nothing differs)
     private long colourAfterView;
+    private long terrainDepthView;
     private VkImage2D scene, sceneLit, shaftMaskImage, shaftImage, lightImage, lightBlurImage, sunImage, plantSunImage;
     private VkImage2D[] bloom;
     private int width, height;
@@ -790,6 +793,11 @@ public final class VkPostProcess {
         this.colourAfterView = view;
     }
 
+    /** 2026-12-04: before compute(), this frame's depth right after the opaque terrain (0: none; the main depth stands in). */
+    public void terrainDepth(long view) {
+        this.terrainDepthView = view;
+    }
+
     /** 2026-11-13 (session 19): before prepare(), the nether portals' boxes around the camera and the glow strength (PortalLights). */
     public void preparePortals(java.util.List<PortalLights.Box> boxes, double x, double y, double z, float strength) {
         PortalLights.write(this.copyUniforms, boxes, x, y, z, strength);
@@ -1194,6 +1202,7 @@ public final class VkPostProcess {
                 .storageImage(COPY_TERRAIN_LIGHT, light.terrainLight()).storageImage(COPY_TERRAIN_ALBEDO, light.terrainAlbedo())
                 .sampledView(COPY_COLOUR_AFTER, this.colourAfterView != 0 ? this.colourAfterView : mainColourView, this.nearest)
                 .sampledView(COPY_BEFORE_TRANSLUCENT, depths.beforeTranslucent(), this.nearest)
+                .sampledView(COPY_TERRAIN_DEPTH, this.terrainDepthView != 0 ? this.terrainDepthView : depths.main(), this.nearest)
                 .storageImage(COPY_TERRAIN_NORMAL, light.terrainNormal()).storageImage(COPY_TERRAIN_SPECULAR, light.terrainSpecular())
                 .storage(COPY_SUN_OPEN, this.sunOpenBuffer).storage(COPY_PARTICLE_TILES, this.particleTiles)
                 .storageImage(COPY_SKY_HALF_CLOUD, this.skyHalfCloud.view()).storageImage(COPY_SKY_HALF_AURORA, this.skyHalfAurora.view())

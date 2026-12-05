@@ -30,6 +30,14 @@ layout(location = 0) out vec4 fragColor;
 // tile of the particle atlas (ParticleSprites; Sampler0 is that atlas then) after the post-process (DeferredParticles): white images
 // tinted by the particle's colour, the flame's frames as brightness turned into fire (its colour at the edge, white-hot inside)
 #define PARTICLE_SHAPE_FLAME 2
+//2026-12-03 (the user's toon lava reference: a bubble's pop throws a small cel-shaded flame tongue; LavaVents): the tongue's frame is
+// its heat (alpha), drawn as three flat bands with short soft steps: an orange rim, an amber body, a pale yellow core. Display colours
+// (drawn after the tonemap), times the vertex colour (its fade)
+#define PARTICLE_SHAPE_TONGUE 10
+const vec3 TONGUE_RIM = vec3(1.0, 0.47, 0.09);
+const vec3 TONGUE_BODY = vec3(1.0, 0.69, 0.16);
+const vec3 TONGUE_CORE = vec3(1.0, 0.93, 0.6);
+const float TONGUE_BODY_AT = 0.33, TONGUE_CORE_AT = 0.65, TONGUE_STEP = 0.03, TONGUE_EDGE_FROM = 0.05, TONGUE_EDGE_TO = 0.14;
 
 vec4 realisticSprite(int shape, vec4 texel, vec3 colour, float alpha) {
     if (shape == PARTICLE_SHAPE_FLAME) {
@@ -37,6 +45,12 @@ vec4 realisticSprite(int shape, vec4 texel, vec3 colour, float alpha) {
         float peak = max(colour.r, max(colour.g, colour.b));
         vec3 hot = mix(colour, vec3(1.0, 0.96, 0.86) * peak, smoothstep(0.45, 1.0, heat));
         return vec4(hot * (0.55 + 0.45 * heat), heat * alpha);
+    }
+    if (shape == PARTICLE_SHAPE_TONGUE) {
+        float heat = texel.a;
+        vec3 c = mix(TONGUE_RIM, TONGUE_BODY, smoothstep(TONGUE_BODY_AT - TONGUE_STEP, TONGUE_BODY_AT + TONGUE_STEP, heat));
+        c = mix(c, TONGUE_CORE, smoothstep(TONGUE_CORE_AT - TONGUE_STEP, TONGUE_CORE_AT + TONGUE_STEP, heat));
+        return vec4(c * colour, smoothstep(TONGUE_EDGE_FROM, TONGUE_EDGE_TO, heat) * alpha);
     }
     return vec4(texel.rgb * colour, texel.a * alpha);
 }

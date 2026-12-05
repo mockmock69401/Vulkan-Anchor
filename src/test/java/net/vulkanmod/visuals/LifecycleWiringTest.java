@@ -56,11 +56,14 @@ class LifecycleWiringTest {
                 assertEquals("(Lorg/joml/Matrix4fc;Lorg/joml/Matrix4fc;DDD)V", call.desc);
             }
         }
-        assertEquals(List.of(VkDepthCapture.BEFORE, VkDepthCapture.AFTER), slots, c.toString());
+        //2026-12-04: TERRAIN after the cutout layer, with the frame (the Anime Nether lava's shore: the terrain without the entities)
+        assertEquals(List.of(VkDepthCapture.BEFORE, VkDepthCapture.TERRAIN, VkDepthCapture.AFTER), slots, c.toString());
         int before = c.indexOf("Visuals.captureDepth"), after = c.lastIndexOf("Visuals.captureDepth");
         assertTrue(before < c.indexOf("RenderType.setupRenderState"), "BEFORE ahead of the layer's draws: " + c);
         assertTrue(c.lastIndexOf("RenderType.clearRenderState") < c.indexOf("Visuals.frame"), "the frame after the cutout layer: " + c);
         assertTrue(c.lastIndexOf("RenderType.clearRenderState") < after, "AFTER behind the translucent layer: " + c);
+        int terrain = before + 1 + c.subList(before + 1, c.size()).indexOf("Visuals.captureDepth");
+        assertTrue(c.indexOf("Visuals.frame") < terrain && terrain < after, "TERRAIN with the frame: " + c);
     }
 
     @Test

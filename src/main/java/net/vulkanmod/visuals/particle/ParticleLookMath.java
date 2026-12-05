@@ -84,7 +84,7 @@ public final class ParticleLookMath {
      */
     public static final float MAX_GROWTH = 1.6f, MIN_GROWTH = 0.35f;
     /** Each shape's scale on the vanilla quad, by VanillaParticles.Shape ordinal (tuned in game against the vanilla sprites). */
-    public static final float[] SHAPE_SCALE = {1f, 1.25f, 1.35f, 1.8f, 1.15f, 1.0f, 1.6f, 1.3f, 1.0f, 1.8f};
+    public static final float[] SHAPE_SCALE = {1f, 1.25f, 1.35f, 1.8f, 1.15f, 1.0f, 1.6f, 1.3f, 1.0f, 1.8f, 1f};
     /** A vanilla smoke frame's coverage at which the puff has its SHAPE_SCALE size (about the largest frame's). */
     public static final float PUFF_COVER = 0.35f;
     /** The coverage assumed when a sprite cannot be read. */

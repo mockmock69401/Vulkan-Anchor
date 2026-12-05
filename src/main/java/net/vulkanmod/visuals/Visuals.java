@@ -63,6 +63,7 @@ public final class Visuals {
     public static void levelChanged() {
         net.vulkanmod.visuals.render.Footprints.forget();
         net.vulkanmod.visuals.render.Wakes.forget();
+        net.vulkanmod.visuals.particle.LavaVents.forget();
         net.vulkanmod.visuals.render.WetClimate.forget();
         net.vulkanmod.visuals.render.BiomeSky.forget();
         net.vulkanmod.visuals.camera.StepSmoothing.forget();
