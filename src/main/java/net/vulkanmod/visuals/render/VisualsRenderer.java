@@ -575,6 +575,9 @@ public final class VisualsRenderer {
             this.optional(OPTIONAL_WAKES, "wakes", () -> Wakes.update(level, flow, partialTick, new Vec3(cameraX, cameraY, cameraZ)));
             boolean inWater = Minecraft.getInstance().gameRenderer.getMainCamera().getFluidInCamera() == net.minecraft.world.level.material.FogType.WATER;
             this.optional(OPTIONAL_LENS_WATER, "lens water", () -> LensWater.update(inWater, flow));
+            //2026-12-03: what rises off the Anime Nether's lava (its bubbles' flames and sparks, steam, embers), on the lava look's clock
+            this.optional(OPTIONAL_LAVA_VENTS, "lava vents",
+                    () -> net.vulkanmod.visuals.particle.LavaVents.update(level, flow, cameraX, cameraY, cameraZ, modelView));
             if (FrameRecorder.ON) FrameRecorder.set(FrameRecorder.WIND_PHASE, (long) (FoliageWind.phase0() * 1e6));
             Matrix4fc lodProjection = this.lod != null && this.lod.projection() != null ? this.lod.projection() : projection;
             return AtmosphereFrame.of(VkFrames.serial(), projection, lodProjection, modelView, cameraY, level.getSeaLevel(),
@@ -593,7 +596,7 @@ public final class VisualsRenderer {
         }
     }
 
-    static final int OPTIONAL_BIOME_SKY = 1, OPTIONAL_FOOTPRINTS = 2, OPTIONAL_WAKES = 4, OPTIONAL_LENS_WATER = 8;
+    static final int OPTIONAL_BIOME_SKY = 1, OPTIONAL_FOOTPRINTS = 2, OPTIONAL_WAKES = 4, OPTIONAL_LENS_WATER = 8, OPTIONAL_LAVA_VENTS = 16;
     /** The optional effects that failed in this world (bits OPTIONAL_*): each is skipped from then on, warned once. */
     private int optionalFailed;
 
@@ -893,8 +896,15 @@ public final class VisualsRenderer {
      */
     public void captureDepth(int slot) {
         if (this.failed || this.closed || this.depthCapture == null || this.captureFailed || !VkContext.recordingFrame()) return;
-        //2026-11-24: the End star's pass reads no translucent kinds (LightingChoice.star)
-        if (this.lightingChoice.serial() != VkFrames.serial() || !((this.lightingChoice.any() && !this.lightingChoice.star()) || this.captureUnderwater)) return;
+        if (slot == VkDepthCapture.TERRAIN) {
+            //2026-12-04: the terrain alone (after the cutout terrain, before the entities) for the Anime Nether lava's shore, which looks
+            // past what is drawn over it later (a strider, a lava pop) instead of taking it for a bank
+            if (!net.vulkanmod.visuals.particle.LavaVents.on(Minecraft.getInstance().level)) return;
+        } else if (this.lightingChoice.serial() != VkFrames.serial()
+                //2026-11-24: the End star's pass reads no translucent kinds (LightingChoice.star)
+                || !((this.lightingChoice.any() && !this.lightingChoice.star()) || this.captureUnderwater)) {
+            return;
+        }
         //endMainPass forgets Reforged's bound framebuffer, so the main target is read first
         VkContext.MainTarget main = VkContext.captureMainTarget();
         if (main == null || main.width() <= 0 || main.height() <= 0) return;
@@ -1067,6 +1077,8 @@ public final class VisualsRenderer {
                 //2026-10-29: the colour right after the translucent terrain (0: none this frame; the composite then compares with itself)
                 long colourAfter = this.depthCapture != null ? this.depthCapture.colourAfter(serial, main.width(), main.height()) : 0;
                 this.post.colourAfterTranslucent(colourAfter);
+                //2026-12-04: the depth right after the opaque terrain, for the Anime Nether lava's shore (0: none this frame)
+                this.post.terrainDepth(this.depthCapture != null ? this.depthCapture.terrain(serial, main.width(), main.height()) : 0);
                 if (entityCascade != null) this.entityShadows.draw(cmd, entityCascade, EntityShadowCapture.data(), EntityShadowCapture.vertexCount(serial));
                 this.post.compute(cmd, VkContext.mainColourView(main), depths,
                         new VkPostProcess.LightInputs(lightVolume == null ? null : lightVolume.data(), lightVolume == null ? null : lightVolume.ready(), lightmap,

@@ -93,6 +93,9 @@ layout(binding = 28) uniform usampler2D wetClimateMap;
 layout(binding = 30) uniform sampler2D auroraFootprintMap;
 //2026-11-28: the anime style's painted pieces (PaintedClouds, clouds.glsl paintedClouds)
 layout(binding = 31) uniform sampler2D paintedAtlas;
+//2026-12-04: the depth right after the opaque terrain, before the entities and the particles (VkDepthCapture TERRAIN, taken while the
+// Anime Nether's lava look runs; the main depth when not taken): netherlook.glsl's shore looks only at the terrain
+layout(binding = 32) uniform sampler2D terrainDepth;
 
 //Slots (boundary 3.2). 0, 1, 2, 8 fixed meanings (W4 writes them); 3..7, 9, 25 W4's struct Atmosphere in field order; 26..28 W4's
 // star inputs; 29 W4's look slot; 30..34 W4's reserved slots

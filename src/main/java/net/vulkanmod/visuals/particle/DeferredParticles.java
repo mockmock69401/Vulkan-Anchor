@@ -17,6 +17,7 @@ import net.vulkanmod.interfaces.ExtendedVertexBuilder;
 import net.vulkanmod.visuals.VisualsLog;
 import net.vulkanmod.visuals.render.TaaJitter;
 import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -94,6 +95,19 @@ public final class DeferredParticles {
         b.data[o + 20] = Float.intBitsToFloat(colour);
         b.data[o + 21] = Float.intBitsToFloat(light);
         b.data[o + 22] = cx * cx + cy * cy + cz * cz;
+    }
+
+    /**
+     * 2026-12-03 (LavaVents): a quad recorded outside the particles' draw, with the level's model-view the corners are camera relative
+     * to (VisualsRenderer's; the particles' own is the same camera turn).
+     */
+    public static void addLevel(Matrix4fc levelModelView, float[] corners, float u0, float u1, float v0, float v1, int colour, int light,
+            boolean additive) {
+        if (!recorded) {
+            MODEL_VIEW.set(levelModelView);
+            recorded = true;
+        }
+        add(corners, u0, u1, v0, v1, colour, light, additive);
     }
 
     /** GameRendererPostMixin, after the post-process and the deferred weather: draws and forgets this frame's quads. */

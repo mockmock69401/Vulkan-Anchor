@@ -10,8 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 2026-11-24 (the user's six Anime Nether references): under the Anime palette, in the Nether only, the small flames are dark red, the
- * fire is cel-shaded (a yellow body with sky blue blotches, coming and going: "나타났다 사라지는 방식으로") and, since 2026-12-02, the lava
- * flows in long streaks with its shore a glowing rift's edge; Default and Horror keep the Nether as it was.
+ * fire is cel-shaded (a yellow body with sky blue blotches, coming and going: "나타났다 사라지는 방식으로") and, since 2026-12-03, the lava
+ * is a toon lake: an even orange with a turquoise shore and bubbles; Default and Horror keep the Nether as it was.
  */
 class NetherLookTest {
     private static final String COPY = ShaderFiles.read("post/scene_copy.comp").replace(String.valueOf((char) 13), "");
@@ -96,13 +96,15 @@ class NetherLookTest {
     }
 
     /**
-     * 2026-12-02 (the user, with a video of a glowing rift in a night sky: "네더에서의 용암 얼룩을 영상과 같이 표현했으면 좋겠어. 이펙트만 참고하고
-     * 색은 용암에 어울리는 색으로 바꿔줘. 기존 용암 텍스쳐는 숨김처리 하고 흐르는 듯한 이펙트로 대체해줘"): vanilla's lava texture is hidden on
-     * every face; a pool flows in long streaks, its shore is the rift's torn glowing edge in lava's colours (the cyan is gone), and a fall's
-     * faces stream down in the same colours. Only a top takes the edge (seen from under a lava ceiling, every face below was a shore).
+     * 2026-12-02 (the user: "기존 용암 텍스쳐는 숨김처리 하고 흐르는 듯한 이펙트로 대체해줘"): vanilla's lava texture is hidden on every face.
+     * 2026-12-03 (the user, with a video of a toon lava lake: "네더 용암의 색감을 원신 쪽에 좀 더 맞춰줘 ... 파란 느낌 테두리, 용암 버블, 불꽃이
+     * 튀는 것, 용암에서 나오는 김, 용암의 모래 질감"): a pool's top is an even orange with soft dunes and sandy grain, its shore lapped by
+     * turquoise swells; a fall's faces stream down in the same palette. Only a top takes the shore and the bubbles (seen from under a lava
+     * ceiling, every face below was a shore). 2026-12-04 (the user: "블록 주변 흰색 선이 오히려 어색해보이는 거 같아"): no foam line, and
+     * nothing of the swells white or cream (a first lighter turquoise read near white over the orange in game).
      */
     @Test
-    void lavaFlowsAndItsShoreGlows() {
+    void lavaIsAToonLakeWithATurquoiseShore() {
         //The texture hidden: the look reads no texel, its light is the glow of vanilla lava's mean texel (lava_still.png)
         assertTrue(LOOK.contains("vec3 netherLavaLook(ivec2 p, ivec2 size, vec3 plain, float dist, float pixelAngle, vec3 pos, float t, vec3 normal) {"));
         assertTrue(COPY.contains("lit = netherLavaLook(p, size, tintedGlow(vanillaToScene(plainLava)*lightGlow(plainLava, glowParams.x*FLUID_GLOW_SCALE)),"));
@@ -110,44 +112,177 @@ class NetherLookTest {
         assertEquals(90, constant("NETHER_LAVA_PLAIN_G"));
         assertEquals(18, constant("NETHER_LAVA_PLAIN_B"));
         String lava = LOOK.substring(LOOK.indexOf("vec3 netherLavaLook("));
-        assertTrue(lava.contains("return netherHeat(heat)*luminance(plain);"));
+        assertTrue(lava.contains("return colour*luminance(plain);"));
         assertFalse(lava.contains("lit"));
         assertFalse(LOOK.contains("NETHER_LAVA_BLUE"));
         assertFalse(LOOK.contains("NETHER_LAVA_TEXTURE"));
-        //Every face: a pool's top flows and takes the edge, a fall's faces (the normal is passed whole) stream down
+        //Every face: a pool's top and bottom flow, only the top takes the shore and the bubbles; a fall's faces stream down
         assertTrue(COPY.contains("dot(normalWorld, normalWorld) > 0.25 ? normalWorld : vec3(0.0, 1.0, 0.0));"));
-        assertTrue(lava.contains("heat = pool*(normal.y > 0.0 ? netherEdgeHeat(body, p, size, dist, pixel, footprint, pos.xz, t) : body);"));
-        assertTrue(lava.contains("heat += (1.0 - pool)*netherFallHeat(pos, normal, footprint, t);"));
+        assertTrue(lava.contains("colour = pool*netherPoolLook(p, size, dist, pixel, footprint, pos, t, view, normal.y > 0.0);"));
+        assertTrue(lava.contains("colour += (1.0 - pool)*netherLavaShade((netherFallHeat(pos, normal, footprint, t) - NETHER_LAVA_HEAT)*NETHER_FALL_SHADE);"));
         assertTrue(LOOK.contains("float down = pos.y + t*NETHER_FALL_SPEED;"));
-        //The edge's core is hotter than the ramp's white, so it blooms; the body never passes the white
-        assertTrue(LOOK.contains("mix(NETHER_PULSE_CORE_LOW, NETHER_EDGE_CORE_HEAT, pulse)"));
-        assertTrue(LOOK.contains("return clamp(NETHER_LAVA_HEAT + streaks.x + NETHER_ENVELOPE_HEAT*(e - 0.5)"));
-        assertTrue(constant("NETHER_EDGE_CORE_HEAT") > 1);
-        assertTrue(LOOK.contains("clamp((h - NETHER_HEAT_PALE_AT)/(1.0 - NETHER_HEAT_PALE_AT), 0.0, NETHER_HEAT_OVER));"));
-        //A narrow channel keeps the glow in proportion to its width, its two banks found along the axis their taps share
-        assertTrue(LOOK.contains("NETHER_EDGE_NARROW_SHARE*shore.y"));
-        assertTrue(LOOK.contains("axis += vec2(cos(2.0*a), sin(2.0*a));"));
-        //Neither a pillar in front of the lava nor the face of one standing in it is a shore, only that face's foot (in game: a glowing
-        // line ran up a pillar's sides); nor a particle over the lava, which has lava again just past it (in game: a ring of glow round
-        // each lava pop). Both are asked of the boundary a search meets, so the halving stays one-sided
-        assertTrue(LOOK.contains("return (mat3(invView)*met).y - surface < NETHER_SHORE_RISE && netherShoreClear(p + ivec2(round(dir*(hi + beyond))), size, cover, past)"));
-        //Nor a pixel with nothing drawn or an LOD
-        assertTrue(LOOK.contains("if (depth == FAR || clampedToLod(depth)) {"));
+        String pool = LOOK.substring(LOOK.indexOf("vec3 netherPoolLook("), LOOK.indexOf("vec3 netherLavaLook("));
+        int guard = pool.indexOf("if (!top) {\n        return netherLavaShade(s);\n    }");
+        assertTrue(guard >= 0 && guard < pool.indexOf("netherShore(p, size, pos)"));
+        //The swells turquoise (green over blue over red), their lighter part too and far from a white (red well under green); no foam
+        // line round the blocks, nor its beads
+        assertTrue(constant("NETHER_RIM_G") > constant("NETHER_RIM_B") && constant("NETHER_RIM_B") > constant("NETHER_RIM_R"));
+        assertTrue(constant("NETHER_RIM_PALE_G") > constant("NETHER_RIM_PALE_B") && constant("NETHER_RIM_PALE_B") > constant("NETHER_RIM_PALE_R"));
+        assertTrue(constant("NETHER_RIM_PALE_R") < 0.5f * constant("NETHER_RIM_PALE_G"));
+        assertFalse(LOOK.contains("NETHER_FOAM"));
+        assertFalse(LOOK.contains("NETHER_BEAD"));
     }
 
     /**
-     * The heat ramp: darker always goes toward red, as a cooling body's glow does, never to a dim yellow (2026-11-24: "내려오는 용암과
-     * 바닥용암이 겹치는 부분에서 색감이 이상하게 보이고 있어", a shaded yellow read as a dull olive): from the crimson trough to the white-hot core
-     * every stop is brighter and greener (relative to red) than the last.
+     * 2026-12-04 (the user: "파란 테두리가 항상 있어야 할 필요는 없어", then "파란 테두리는 해변의 물결같은 이팩트로 만들어져야 해"): the
+     * turquoise is swells lapping the shore, not a band round it. At a point of the shore one comes each SURF_PERIOD (the reference's waves
+     * come every 3 to 4 s): a front born FAR out runs in to the shore and lands as a wash that drains back. Its phase changes along the
+     * shore, so the swells run along it; nothing of a swell shows as its period starts or ends, so the loop has no jump; some swells do not
+     * come. No pocket fill and no fixed stretches are left.
      */
     @Test
-    void coolerLavaIsRedderNeverOlive() {
-        String[] stops = {"DEEP", "RED", "ORANGE", "GOLD", "PALE", "WHITE"};
-        for (int i = 1; i < stops.length; i++) {
-            String a = "NETHER_HEAT_" + stops[i - 1], b = "NETHER_HEAT_" + stops[i];
-            assertTrue(constant(b + "_LIGHT") > constant(a + "_LIGHT"), b);
-            assertTrue(constant(b + "_G") / constant(b + "_R") > constant(a + "_G") / constant(a + "_R"), b);
+    void theShoreTakesSwellsLikeABeach() {
+        String look = LOOK.substring(LOOK.indexOf("vec3 netherShoreLook(vec2 shore, vec2 x, float footprint, float t) {"), LOOK.indexOf("vec3 netherPoolLook("));
+        assertTrue(look.contains("float cycle = t/NETHER_SURF_PERIOD"));
+        assertTrue(look.contains("+ NETHER_SURF_PHASE_SPAN*galaxyNoise(vec3(x*NETHER_SURF_PHASE_SCALE, t*NETHER_SURF_PHASE_DRIFT + 71.0));"));
+        assertTrue(constant("NETHER_SURF_PERIOD") >= 2.5f && constant("NETHER_SURF_PERIOD") <= 4.5f);
+        //In to the shore, from FAR out
+        assertTrue(look.contains("inner = (NETHER_SURF_FAR - 0.5*NETHER_SURF_BORN_WIDTH)*(1.0 - run);"));
+        //Nothing at the period's start and end
+        assertTrue(look.contains("life = smoothstep(0.0, NETHER_SURF_BORN, k);"));
+        assertTrue(look.contains("life = 1.0 - smoothstep(NETHER_SURF_FADE, 1.0, m);"));
+        assertTrue(constant("NETHER_SURF_FADE") < 1f);
+        assertTrue(look.contains("return vec3(glow*shown, life*(line + specks - line*specks)*shown,"));
+        assertTrue(look.contains("*life*solid*ripe*size;"));
+        //The specks and the waves along the shore fade by the most a pixel spans on the face, not across the shore alone (2026-12-04, the
+        // review: specks under a pixel tall kept full contrast where the shore runs away from the eye, and an inner corner cut them)
+        assertTrue(look.contains("float spread = max(perPixel, footprint);"));
+        assertTrue(look.contains("netherDetail(1.0/NETHER_SPECK_SCALE, spread)"));
+        assertTrue(look.contains("netherDetail(1.0/NETHER_RIM_WOBBLE_SCALE, spread)"));
+        assertFalse(look.contains("netherDetail(1.0/NETHER_SPECK_SCALE, perPixel)"));
+        assertTrue(LOOK.contains("vec3 shore = netherShoreLook(netherShore(p, size, pos), pos.xz, footprint, t);"));
+        //Some swells do not come
+        assertTrue(look.contains("if (size <= 0.0) {"));
+        assertTrue(constant("NETHER_SURF_SIZE_FROM") < constant("NETHER_SURF_SIZE_TO"));
+        //The lighter turquoise mixed in by the look's third part
+        assertTrue(LOOK.contains("netherLavaStop(NETHER_RIM_PALE_R, NETHER_RIM_PALE_G, NETHER_RIM_PALE_B, NETHER_RIM_PALE_LIGHT), shore.z);"));
+        assertFalse(LOOK.contains("STRETCH"));
+        assertFalse(LOOK.contains("POCKET"));
+        assertFalse(LOOK.contains("netherShoreRay"));
+    }
+
+    /**
+     * 2026-12-03 (in game, the screen searches: a pocket's band came out in jagged steps, the foam line in dashes scattered over the pool):
+     * the shore is read block by block round the pixel, so its distance is the nearest shore block's square, exact. A block is a shore
+     * where a block's face nearer than a test point, at the lava's level, stands in it (a bank, a rock, a pillar's foot, met by a ray
+     * grazing it a block early), where the point shows something lower further off (the lava's edge over a drop), or a surface
+     * level with the lava's; lava, anything drawn over the terrain (a strider, a lava pop: the composite's terrainDepth differs), a bridge
+     * high over it, nothing drawn or an LOD are not (2026-12-04, the review: lava pops and striders made turquoise squares). Where
+     * something is drawn over the test point the block's middle is tested instead (2026-12-04, in game: a spark over a channel's bank
+     * broke its turquoise into orange rows).
+     */
+    @Test
+    void theShoreIsReadBlockByBlock() {
+        String shore = LOOK.substring(LOOK.indexOf("vec2 netherShore(ivec2 p, ivec2 size, vec3 pos) {"), LOOK.indexOf("vec3 netherShoreLook("));
+        assertTrue(shore.contains("vec2 to = clamp(pos.xz, corner, corner + 1.0) - pos.xz;"));
+        assertTrue(shore.contains("|| alphaCode(texelFetch(mainColour, q, 0).a) == EMISSIVE_FLUID_ALPHA_CODE) {"));
+        assertTrue(shore.contains("for (int probe = 0; probe < 2; probe++) {"));
+        int over = shore.indexOf("if (depth != texelFetch(terrainDepth, q, 0).r) {");
+        assertTrue(over > 0 && shore.indexOf("at = corner + 0.5 - pos.xz;", over) > over);
+        assertTrue(shore.contains("if (depth == FAR || clampedToLod(depth)) {"));
+        assertTrue(shore.contains("if (hit.y < NETHER_SHORE_RISE) {"));
+        assertTrue(shore.contains("ivec2 block = netherFaceBlock(pos + hit, (rel + hit).xz, tolerance, least) - ivec2(own);"));
+        assertTrue(shore.contains("&& least < tolerance) {"));
+        //The terrain's own depth is the composite's, taken while the look runs (VkDepthCapture.TERRAIN)
+        assertTrue(COPY.contains("layout(binding = 32) uniform sampler2D terrainDepth;"));
+        assertTrue(shore.contains("} else if (off <= tolerance || hit.y < -tolerance) {"));
+        //The rise lets in a pillar's face within a block of the lava, not a bridge with two blocks of air under it
+        assertTrue(constant("NETHER_SHORE_RISE") > 1f && constant("NETHER_SHORE_RISE") < 2f);
+        //Every block within RANGE is in the window, and the window's bits fit a uint
+        int reach = (int) intConstant("NETHER_SHORE_REACH");
+        assertTrue(Math.ceil(constant("NETHER_SHORE_RANGE")) <= reach);
+        assertTrue((2 * reach + 1) * (2 * reach + 1) <= 32);
+        //A swell's front is born FAR out (its middle, in the waved distance) and its wash stays inside where the swells fade out (from
+        // RIM_END); its specks and the wobble can reach into that fade, where they dim smoothly; all of it is gone by RANGE, so no shore
+        // beyond the window shows
+        assertTrue(constant("NETHER_SURF_FAR") <= constant("NETHER_RIM_END"));
+        assertTrue(constant("NETHER_SURF_WASH") < constant("NETHER_RIM_END"));
+        assertTrue(constant("NETHER_RIM_END") < constant("NETHER_SHORE_RANGE"));
+        assertTrue(LOOK.contains("*(1.0 - smoothstep(NETHER_RIM_END, NETHER_SHORE_RANGE, shore.x));"));
+    }
+
+    /**
+     * 2026-12-04 (in game): the block a face met in front of a test point belongs to. A side face is crossed along its own axis only:
+     * nudged along the ray, a ray grazing a pillar's corner came out in the lava beside it and made that lava a shore. A top face is
+     * crossed along the ray: unmoved, a bank's edge read a hair past itself made the channel's lava beside it a shore (specks in its band).
+     * The shore and the bubbles' dry check read it the same way.
+     */
+    @Test
+    void aFaceIsReadIntoItsOwnBlock() {
+        String face = LOOK.substring(LOOK.indexOf("ivec2 netherFaceBlock(vec3 met, vec2 ahead, float tolerance, out float least) {"),
+                LOOK.indexOf("bool netherTerrainAt("));
+        assertTrue(face.contains("vec2 into = face.x == least ? vec2(sign(ahead.x), 0.0) : face.z == least ? vec2(0.0, sign(ahead.y))"));
+        assertTrue(face.contains(": ahead/max(length(ahead), 1e-4);"));
+        assertTrue(face.contains("return ivec2(floor(met.xz + into*tolerance));"));
+        String dry = LOOK.substring(LOOK.indexOf("bool netherDryAt("), LOOK.indexOf("float netherBubble("));
+        assertTrue(dry.contains("netherFaceBlock(x + (hit - point), hit.xz, tolerance, least) == ivec2(floor(x.xz)) && least < tolerance"));
+        assertFalse(LOOK.contains("/far*tolerance"));
+    }
+
+    /** The body's stops, trough to glint: each brighter than the last, all an orange (never a red nor an olive), blue under green. */
+    @Test
+    void theBodyIsAnEvenOrange() {
+        String[] stops = {"TROUGH", "BODY", "CREST", "GLINT"};
+        for (int i = 0; i < stops.length; i++) {
+            String a = "NETHER_LAVA_" + stops[i];
+            float g = constant(a + "_G") / constant(a + "_R");
+            assertTrue(g > 0.3f && g < 0.5f, a);
+            assertTrue(constant(a + "_B") < constant(a + "_G"), a);
+            if (i > 0) assertTrue(constant(a + "_LIGHT") > constant("NETHER_LAVA_" + stops[i - 1] + "_LIGHT"), a);
         }
+    }
+
+    /** The bubbles: the shader's NETHER_BUBBLE_* and hashes are LavaBubbleMath's, so a pop's flame (LavaVents) stands on its dome. */
+    @Test
+    void theBubblesAreLavaBubbleMaths() {
+        assertEquals(LavaBubbleMath.CELL, constant("NETHER_BUBBLE_CELL"));
+        assertEquals(LavaBubbleMath.SHARE, constant("NETHER_BUBBLE_SHARE"));
+        assertEquals(LavaBubbleMath.PERIOD_MIN, constant("NETHER_BUBBLE_PERIOD_MIN"));
+        assertEquals(LavaBubbleMath.PERIOD_MAX, constant("NETHER_BUBBLE_PERIOD_MAX"));
+        assertEquals(LavaBubbleMath.JITTER, constant("NETHER_BUBBLE_JITTER"));
+        assertEquals(LavaBubbleMath.RADIUS_MIN, constant("NETHER_BUBBLE_RADIUS_MIN"));
+        assertEquals(LavaBubbleMath.RADIUS_MAX, constant("NETHER_BUBBLE_RADIUS_MAX"));
+        assertEquals(LavaBubbleMath.GROW, constant("NETHER_BUBBLE_GROW"));
+        assertEquals(LavaBubbleMath.SINK, constant("NETHER_BUBBLE_SINK"));
+        assertEquals(LavaBubbleMath.RING, constant("NETHER_BUBBLE_RING"));
+        assertEquals(LavaBubbleMath.RING_REACH, constant("NETHER_BUBBLE_RING_REACH"));
+        assertEquals(LavaBubbleMath.RISE, constant("NETHER_BUBBLE_RISE"));
+        assertEquals(LavaBubbleMath.SHIFT, constant("NETHER_BUBBLE_SHIFT"));
+        String bubble = LOOK.substring(LOOK.indexOf("float netherBubble("));
+        int k = LavaBubbleMath.STRIDE;
+        assertTrue(bubble.contains("ivec2 cell = ivec2(floor(pos.xz/NETHER_BUBBLE_CELL));"));
+        assertTrue(bubble.contains("int level = int(floor(pos.y));"));
+        assertTrue(bubble.contains("if (galaxyHash(ivec3(cell.x, level, cell.y)) >= NETHER_BUBBLE_SHARE) {"));
+        assertTrue(bubble.contains("galaxyHash(ivec3(cell.x, level + " + k + ", cell.y))"));
+        assertTrue(bubble.contains("float s = mod(t + galaxyHash(ivec3(cell.x, level + " + k + "*2, cell.y))*period, period);"));
+        //The centre and the radius from the cell alone (LavaVents looks down the centre's column before it knows the level)
+        assertTrue(bubble.contains("galaxyHash(ivec3(cell.x, " + k + "*3, cell.y))"));
+        assertTrue(bubble.contains("galaxyHash(ivec3(cell.x, " + k + "*4, cell.y))"));
+        assertTrue(bubble.contains("galaxyHash(ivec3(cell.x, " + k + "*5, cell.y))"));
+        assertTrue(bubble.contains("vec2 centre = (vec2(cell) + 0.5 + "));
+        //No dome where the centre is on a bank (LavaVents pops only a centre over lava)
+        assertTrue(bubble.contains("netherDryAt(p, size, pos, vec3(centre.x, pos.y, centre.y))"));
+        //The raise toward the eye LavaBubbleMath.shownApex mirrors (the flame stands on the crest as drawn)
+        assertTrue(bubble.contains("float steep = max(eye.y, 0.05)/across;"));
+        assertTrue(bubble.contains("float shift = min(height/steep, NETHER_BUBBLE_SHIFT);"));
+        assertTrue(bubble.contains("vec2 q = at + toEye*shift;"));
+    }
+
+    private static float intConstant(String name) {
+        String key = "const int " + name + " = ";
+        int at = LOOK.indexOf(key);
+        assertTrue(at >= 0, name);
+        return Integer.parseInt(LOOK.substring(at + key.length(), LOOK.indexOf(';', at)));
     }
 
     private static float constant(String name) {

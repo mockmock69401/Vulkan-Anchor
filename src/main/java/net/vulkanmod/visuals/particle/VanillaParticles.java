@@ -51,7 +51,9 @@ public final class VanillaParticles {
      * SPRITE has no realistic type (its shape is its meaning): size, amount and colour still reach it.
      */
     public enum Shape {
-        SPRITE, PUFF, FLAME, EMBER, DROP, BUBBLE, ORB, MOTE, PETAL, GLINT
+        SPRITE, PUFF, FLAME, EMBER, DROP, BUBBLE, ORB, MOTE, PETAL, GLINT,
+        /** 2026-12-03: the Anime Nether lava's flame tongue (LavaVents): no vanilla particle has it; particle.fsh draws it cel-shaded. */
+        TONGUE
     }
 
     /** A listed particle: its group and its realistic shape. */

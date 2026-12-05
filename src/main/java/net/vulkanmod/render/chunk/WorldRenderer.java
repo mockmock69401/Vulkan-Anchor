@@ -436,6 +436,8 @@ public class WorldRenderer {
         //The visuals: their frame after the cutout terrain, the main depth right after the translucent terrain
         if (renderType == RenderType.cutout()) {
             Visuals.frame(projection, poseStack.last().pose(), camX, camY, camZ);
+            //2026-12-04: the terrain's own depth, before the entities, for the Anime Nether lava's shore (a no-op elsewhere)
+            Visuals.captureDepth(VkDepthCapture.TERRAIN);
             //FG design 3.3: this frame's camera for frame generation (a no-op while it is off)
             FrameGen.onCamera(projection, poseStack.last().pose(), camX, camY, camZ);
             //FSR design 4.5: the same camera for FSR's depth, motion and camera cuts (a no-op unless FSR runs)

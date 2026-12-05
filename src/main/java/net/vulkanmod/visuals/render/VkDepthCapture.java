@@ -16,17 +16,19 @@ import static org.lwjgl.vulkan.VK10.*;
  * lies over an opaque one. Entities and block entities are drawn before the first copy, particles and clouds after the
  * second. The pair counts only when both were taken in this frame at the main target's size. 2026-10-29: with the AFTER depth the
  * main colour too (colour_capture.comp, captureColour), which the composite compares with the final colour to find what was
- * drawn over the translucent terrain afterwards (rain and snow particles) and leave it unreflected.
+ * drawn over the translucent terrain afterwards (rain and snow particles) and leave it unreflected. 2026-12-04: TERRAIN, the main depth
+ * right after the opaque terrain (before the entities), while the Anime Nether's lava look runs: its shore (netherlook.glsl) reads it so
+ * that a mob or a particle over the lava is never taken for a bank.
  */
 public final class VkDepthCapture {
     static final int FORMAT = VK_FORMAT_R32_SFLOAT;
     static final int COLOUR_FORMAT = VK_FORMAT_R8G8B8A8_UNORM;
-    public static final int BEFORE = 0, AFTER = 1;
+    public static final int BEFORE = 0, AFTER = 1, TERRAIN = 2;
     private static final int DST = 0, SRC = 1;
 
     /** The frame each copy was taken in. */
     static final class Serials {
-        private final long[] taken = {Long.MIN_VALUE, Long.MIN_VALUE};
+        private final long[] taken = {Long.MIN_VALUE, Long.MIN_VALUE, Long.MIN_VALUE};
 
         void taken(int slot, long serial) {
             this.taken[slot] = serial;
@@ -36,9 +38,12 @@ public final class VkDepthCapture {
             return this.taken[BEFORE] == serial && this.taken[AFTER] == serial;
         }
 
+        boolean has(int slot, long serial) {
+            return this.taken[slot] == serial;
+        }
+
         void clear() {
-            this.taken[BEFORE] = Long.MIN_VALUE;
-            this.taken[AFTER] = Long.MIN_VALUE;
+            java.util.Arrays.fill(this.taken, Long.MIN_VALUE);
         }
     }
 
@@ -47,7 +52,7 @@ public final class VkDepthCapture {
     private final VkComputeProgram colourProgram;
     private final long nearest;
     private final Serials serials = new Serials();
-    private VkImage2D before, after, colourAfter;
+    private VkImage2D before, after, terrain, colourAfter;
     private long colourSerial = Long.MIN_VALUE;
     private int width, height;
 
@@ -75,31 +80,36 @@ public final class VkDepthCapture {
     public void ensureSize(int width, int height) {
         if (this.before != null && this.width == width && this.height == height) return;
         if (this.before != null) {
-            VkImage2D oldBefore = this.before, oldAfter = this.after, oldColour = this.colourAfter;
+            VkImage2D oldBefore = this.before, oldAfter = this.after, oldTerrain = this.terrain, oldColour = this.colourAfter;
             this.deferred.retire(() -> {
                 oldBefore.free();
                 oldAfter.free();
+                oldTerrain.free();
                 oldColour.free();
             }, VkFrames.serial());
             this.before = null;
             this.after = null;
+            this.terrain = null;
             this.colourAfter = null;
         }
         this.colourSerial = Long.MIN_VALUE;
         this.serials.clear();
         int usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
         VkImage2D before = VkImage2D.create(FORMAT, width, height, 1, usage);
-        VkImage2D after = null, colour;
+        VkImage2D after = null, terrain = null, colour;
         try {
             after = VkImage2D.create(FORMAT, width, height, 1, usage);
+            terrain = VkImage2D.create(FORMAT, width, height, 1, usage);
             colour = VkImage2D.create(COLOUR_FORMAT, width, height, 1, usage);
         } catch (RuntimeException e) {
             before.free();
             if (after != null) after.free();
+            if (terrain != null) terrain.free();
             throw e;
         }
         this.before = before;
         this.after = after;
+        this.terrain = terrain;
         this.colourAfter = colour;
         this.width = width;
         this.height = height;
@@ -139,13 +149,19 @@ public final class VkDepthCapture {
         return this.colourAfter != null && this.width == width && this.height == height && this.colourSerial == serial ? this.colourAfter.sampledView() : 0;
     }
 
+    /** 2026-12-04: the TERRAIN copy's view when it was taken in this frame at this size, else 0. */
+    public long terrain(long serial, int width, int height) {
+        return this.terrain != null && this.width == width && this.height == height && this.serials.has(TERRAIN, serial)
+                ? this.terrain.sampledView() : 0;
+    }
+
     /** Both copies were taken in this frame at this size, so the lighting pass may read them. */
     public boolean captured(long serial, int width, int height) {
         return this.before != null && this.width == width && this.height == height && this.serials.both(serial);
     }
 
     public VkImage2D image(int slot) {
-        return slot == BEFORE ? this.before : this.after;
+        return slot == BEFORE ? this.before : slot == AFTER ? this.after : this.terrain;
     }
 
     /** Call when a frame starts recording: transitions of a dropped frame are undone. */
@@ -153,6 +169,7 @@ public final class VkDepthCapture {
         if (this.before == null) return;
         this.before.tick();
         this.after.tick();
+        this.terrain.tick();
         this.colourAfter.tick();
     }
 
@@ -164,10 +181,12 @@ public final class VkDepthCapture {
         if (this.before != null) {
             this.before.free();
             this.after.free();
+            this.terrain.free();
             this.colourAfter.free();
         }
         this.before = null;
         this.after = null;
+        this.terrain = null;
         this.colourAfter = null;
     }
 }
