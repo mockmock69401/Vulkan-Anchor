@@ -54,4 +54,20 @@ public final class MoonShadowMath {
         if (sunHeight >= 0) return SunMath.dayFactor(sunHeight, rain);
         return (moonStrength > 0 ? Math.min(1, moonStrength) : 0) * SunMath.dayFactor(-sunHeight, rain);
     }
+
+    /**
+     * 2026-12-06 (per-pixel light audit, the user in Nightfall Craft: moonlit water under a big tree in dark patches that matched no
+     * shadow): how far the per-pixel sky light is lifted where the shadow maps' light reaches (LightVolumeUniforms' lift, before Sky
+     * Light Ambient): the sun's day factor while it is up, else the moon's strength per MOON_SHADOW (1 at full moon with the moonlight
+     * setting at its default, at most 1) x the moon's own day factor. The lift followed the sun's day factor alone, so at night, when
+     * the shadow maps are the moon's, nothing was lifted and the direct light's sky gate shut the moonlight wherever vanilla's sky
+     * light was under about 13 (a canopy, an overhang), however open the shadow map said the light was. 0 at the horizon from both
+     * sides, as weight().
+     */
+    public static float liftWeight(float timeOfDay, float rain, float moonStrength) {
+        float sunHeight = SunMath.sunDirection(timeOfDay).y;
+        if (sunHeight >= 0) return SunMath.dayFactor(sunHeight, rain);
+        float moon = moonStrength > 0 ? Math.min(1, moonStrength / MOON_SHADOW) : 0;
+        return moon * SunMath.dayFactor(-sunHeight, rain);
+    }
 }

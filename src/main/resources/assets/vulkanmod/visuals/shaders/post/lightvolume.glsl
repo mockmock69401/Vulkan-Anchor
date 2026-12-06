@@ -146,19 +146,51 @@ vec3 pixelLight(ivec2 p, ivec2 size, vec3 world, vec3 n) {
 // at night no sun lifts it to 15, so every water pixel walked all 128 cells (2 ms of the frame). The walk now ends once its answer is
 // fixed, with the same result: a direction stops at a ring cell of 15 (nothing can raise it), and the cell stops once its brightest
 // is 15 and LIGHT_SIDE_FULL_SUM of the open share is in (the smoothstep is then exactly 1): open sea reads 6 cells per corner, not 32
+// 2026-12-06 (per-pixel light audit, the user in Nightfall Craft: the shade on the water under a big tree had hard stair-stepped
+// edges): the walk started from the water's own sky level, so whether its first step passed turned on a threshold of the pixel's level
+// and a corner's value flipped where that level crossed it (the side sky went from 0.87 to 0.35 between pixels 3 px apart while the
+// water's level went smoothly from 6.9 to 6.7). Measuring that step from the pixel instead let it jump 17 to 19 levels from the far
+// corners, through the rock of a cave pool (a pool with one doorway lit in a lattice of diagonal patches). The walk now starts from the
+// corner's own cell b, whose level is the world's alone, so it reads the same for every pixel; the pixel only decides how far it
+// trusts the corner: fully while the corner's level is within the pixel's distance to it (start, in blocks) plus LIGHT_SIDE_START_SLACK
+// of the water's (its own level is one under the air above it, LiquidRenderer lighting its top face inside the water block, and the
+// terrain light dithers it a quarter step), fading to none over LIGHT_SIDE_START_SOFT levels more. A corner across a wall whose level
+// jumps past that counts for nothing; a lit passage across a thin wall whose level stays within it still counts, as some did when the
+// walk started from the water's level (only a block-by-block walk tells that wall from open air, and one that switches from block to
+// block draws hard edges again: tried, 7.8 sky levels between neighbouring pixels under a big tree). A b at sky 0 (rock, an opaque
+// light block, dark or only block-lit air) walks from the water's level as before, its first step faded over LIGHT_SIDE_START_SOFT
+// the same way. RelightMath.sideSkyCell mirrors this
 const int LIGHT_SIDE_STEPS = 4;
 const float LIGHT_SIDE_OPEN_LOW = 0.125;
 const float LIGHT_SIDE_OPEN_HIGH = 0.375;
 const int LIGHT_SIDE_FULL_SUM = 45;
-float sideSkyCell(ivec3 b, float sky) {
+const float LIGHT_SIDE_START_SLACK = 1.5;
+const float LIGHT_SIDE_START_SOFT = 2.0;
+float sideSkyCell(ivec3 b, float sky, vec2 start) {
+    int own = lightByte(b);
+    if (own < 0) {
+        return 0.0;
+    }
+    bool known = (own & 15) != 0;
+    float from = sky;
+    float trust = 1.0;
+    if (known) {
+        from = float(own & 15);
+        float allowed = abs(start.x) + abs(start.y) + LIGHT_SIDE_START_SLACK;
+        trust = clamp((allowed + LIGHT_SIDE_START_SOFT - abs(from - sky))/LIGHT_SIDE_START_SOFT, 0.0, 1.0);
+        if (trust <= 0.0) {
+            return 0.0;
+        }
+    }
     int d = LIGHT_SIDE_FAR;
     int k = LIGHT_SIDE_DIAGONAL_FAR;
     ivec2 o[8] = ivec2[8](ivec2(d, 0), ivec2(-d, 0), ivec2(0, d), ivec2(0, -d), ivec2(k, k), ivec2(k, -k), ivec2(-k, k), ivec2(-k, -k));
-    int sum = 0;
-    int best = 0;
+    float sum = 0.0;
+    float best = 0.0;
     for (int i = 0; i < 8; i++) {
-        int seen = 0;
-        float prev = sky;
+        float seen = 0.0;
+        float prev = from;
+        float pass = 1.0;
         ivec2 last = ivec2(0);
         for (int j = 0; j < LIGHT_SIDE_STEPS; j++) {
             ivec2 at = o[i]*(j + 1)/LIGHT_SIDE_STEPS;
@@ -168,13 +200,19 @@ float sideSkyCell(ivec3 b, float sky) {
             }
             float level = float(v & 15);
             ivec2 m = abs(at - last);
-            if (abs(level - prev) > float(m.x + m.y)) {
+            float allowed = float(m.x + m.y);
+            if (j == 0 && !known) {
+                pass = clamp((allowed + LIGHT_SIDE_START_SOFT - abs(level - prev))/LIGHT_SIDE_START_SOFT, 0.0, 1.0);
+                if (pass <= 0.0) {
+                    break;
+                }
+            } else if (abs(level - prev) > allowed) {
                 break;
             }
             if (j == LIGHT_SIDE_STEPS/2 - 1 || j == LIGHT_SIDE_STEPS - 1) {
-                seen = max(seen, v & 15);
+                seen = max(seen, pass*level);
             }
-            if (seen == 15) {
+            if (seen >= 15.0) {
                 break;
             }
             prev = level;
@@ -182,18 +220,18 @@ float sideSkyCell(ivec3 b, float sky) {
         }
         sum += seen;
         best = max(best, seen);
-        if (best == 15 && sum >= LIGHT_SIDE_FULL_SUM) {
+        if (best >= 15.0 && sum >= float(LIGHT_SIDE_FULL_SUM)) {
             break;
         }
     }
-    return float(best)/15.0*smoothstep(LIGHT_SIDE_OPEN_LOW, LIGHT_SIDE_OPEN_HIGH, float(sum)/(15.0*8.0));
+    return trust*best/15.0*smoothstep(LIGHT_SIDE_OPEN_LOW, LIGHT_SIDE_OPEN_HIGH, sum/(15.0*8.0));
 }
 
 //The side sky at the water surface (world): sideSkyCell at the 4 corners of the LIGHT_SIDE_GRID-block world grid cell around it,
 // bilinear between them. Under a roof open on one side the share of the horizon seen open changes from block to block (a diagonal
 // reaches out or meets a wall), so one cell's value, and even a blend of the 4 nearest blocks', lay on the water in patches; over the
-// wider grid it is a gradient. Each corner walks from the water's own sky level, so a corner beyond a thin wall still breaks at the
-// wall's jump. Water that sees the sky overhead (sky light 15) gets nothing from the ring and reads no cells.
+// wider grid it is a gradient. A corner across a wall whose level jumps from the water's by more than the distance to it counts for
+// nothing (sideSkyCell's trust). Water that sees the sky overhead (sky light 15) gets nothing from the ring and reads no cells.
 // 2026-12-06 (the user, Nightfall Craft: water in a big tree's shade changed its shadows as the camera turned or moved a little): the
 // grid was counted from the camera's block, so it slid over the water each time the camera crossed a block and the corners, read at
 // other blocks, laid other patches. Its corners are now on whole multiples of the grid in world blocks (RelightMath.sideCorner)
@@ -209,10 +247,13 @@ float sideSky(vec3 world, float sky) {
     ivec2 m = ivec2(lightMod(block.x, LIGHT_SIDE_GRID), lightMod(block.y, LIGHT_SIDE_GRID));
     vec2 t = (vec2(m) + h - vec2(cell))/float(LIGHT_SIDE_GRID);
     ivec3 b = ivec3(block.x - m.x, int(lightCamera.y) + int(floor(q.y)) + 1, block.y - m.y);
-    float s00 = sideSkyCell(b, sky);
-    float s10 = sideSkyCell(b + ivec3(LIGHT_SIDE_GRID, 0, 0), sky);
-    float s01 = sideSkyCell(b + ivec3(0, 0, LIGHT_SIDE_GRID), sky);
-    float s11 = sideSkyCell(b + ivec3(LIGHT_SIDE_GRID, 0, LIGHT_SIDE_GRID), sky);
+    //The pixel's position from each corner, in blocks (the cells' indices are their blocks' centres, as h's), for its trust
+    vec2 at = t*float(LIGHT_SIDE_GRID);
+    float g = float(LIGHT_SIDE_GRID);
+    float s00 = sideSkyCell(b, sky, at);
+    float s10 = sideSkyCell(b + ivec3(LIGHT_SIDE_GRID, 0, 0), sky, at - vec2(g, 0.0));
+    float s01 = sideSkyCell(b + ivec3(0, 0, LIGHT_SIDE_GRID), sky, at - vec2(0.0, g));
+    float s11 = sideSkyCell(b + ivec3(LIGHT_SIDE_GRID, 0, LIGHT_SIDE_GRID), sky, at - vec2(g, g));
     return mix(mix(s00, s10, t.x), mix(s01, s11, t.x), t.y);
 }
 
@@ -232,6 +273,19 @@ float waterSky(float sky, float side) {
 // and, at that sky light, past the direct sun's sky gate too. RelightMath.liftedSky mirrors this
 float liftedSky(float sky, float lift) {
     return sky + (15.0 - sky)*clamp(lift, 0.0, 1.0)*clamp(sky, 0.0, 1.0);
+}
+
+//2026-12-06 (per-pixel light audit, the user in Nightfall Craft: moonlit water under a big tree in dark patches that matched no
+// shadow): liftedSky's guard keeps sky light 0 unlifted (no open air to the sky, so the sun visibility there is the shadow map's
+// error). Water under a high canopy or overhang is sky 0 in vanilla's light (its flood fill ends 15 blocks in) while the light
+// reaches it at an angle, and its side sky says the air around it is open. Such water is lifted by the light's visibility as sky-1
+// water is, faded in by the side sky from 0 to LIGHT_SIDE_OPEN_LOW: the reported patch's side sky was 0.03 to 0.16 where the moon
+// reached it, so a fade to LIGHT_SIDE_OPEN_HIGH left most of it as dark as before. A cave pool, whose walks meet rock or see one
+// doorway (side 0), stays unlifted; any side sky at all needs open air within the ring, which sideSkyCell's trust keeps to air the
+// water shares. RelightMath.waterOpenLifted mirrors this
+float waterOpenLifted(float sky, float lift, float side) {
+    float open = max(clamp(sky, 0.0, 1.0), smoothstep(0.0, LIGHT_SIDE_OPEN_LOW, side));
+    return sky + (15.0 - sky)*clamp(lift, 0.0, 1.0)*open;
 }
 
 float skyShare(float sky) {

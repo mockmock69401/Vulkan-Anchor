@@ -114,6 +114,26 @@ class MoonShadowMathTest {
         assertEquals(0f, LightingUniforms.compute(s, both, night, 7, true, 1, true, false, FULL_MOON).sunWeight());
     }
 
+    /**
+     * 2026-12-06 (per-pixel light audit): the per-pixel sky light is lifted by the light the shadow maps were drawn for: the sun by day,
+     * the moon at night by its strength per MOON_SHADOW (1 at full moon with the default moonlight), 0 at the horizon from both sides.
+     */
+    @Test
+    void theLiftFollowsTheShadowMapsLight() {
+        assertEquals(1f, MoonShadowMath.liftWeight(NOON, 0, 0), 0f);
+        assertEquals(1f, MoonShadowMath.liftWeight(MIDNIGHT, 0, FULL_MOON), 1e-6f);
+        assertEquals(0.5f, MoonShadowMath.liftWeight(MIDNIGHT, 0, MoonShadowMath.strength(MoonShadowMath.MOONLIGHT_DEFAULT, 2)), 1e-6f);
+        assertEquals(0f, MoonShadowMath.liftWeight(MIDNIGHT, 0, MoonShadowMath.strength(MoonShadowMath.MOONLIGHT_DEFAULT, 4)), 0f);
+        assertEquals(1f, MoonShadowMath.liftWeight(MIDNIGHT, 0, 1), 0f);
+        assertEquals(0f, MoonShadowMath.liftWeight(MIDNIGHT, 0, 0), 0f);
+        assertEquals(0f, MoonShadowMath.liftWeight(MIDNIGHT, 1, FULL_MOON), 0f);
+        assertTrue(MoonShadowMath.liftWeight(0.2499f, 0, FULL_MOON) < 0.01f);
+        assertTrue(MoonShadowMath.liftWeight(0.2501f, 0, FULL_MOON) < 0.01f);
+        //at night it is the moon's weight per MOON_SHADOW
+        assertEquals(Math.min(1, MoonShadowMath.weight(EVENING, 0, FULL_MOON) / MoonShadowMath.MOON_SHADOW),
+                MoonShadowMath.liftWeight(EVENING, 0, FULL_MOON), 1e-6f);
+    }
+
     /** The moon's levels: the lit ground about as bright as the night without shading, the shade well below it, both below the sun's. */
     @Test
     void theMoonsLevels() {
