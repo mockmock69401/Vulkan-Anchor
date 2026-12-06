@@ -120,6 +120,18 @@ class AccordionGroupsTest {
         }
     }
 
+    /** 2026-12-06: a short name (a row's name under a heading that already names it, Fog > Height) is in both languages, for a setting. */
+    @Test
+    void shortNamesAreInBothLanguagesForRealSettings() throws IOException {
+        java.util.regex.Pattern shortKey = java.util.regex.Pattern.compile("\"vulkanmod\\.visuals\\.([a-z0-9_]+)\\.short\"");
+        Set<String> ko = new HashSet<>(), en = new HashSet<>();
+        shortKey.matcher(read("/assets/vulkanmod/lang/ko_kr.json")).results().forEach(m -> ko.add(m.group(1)));
+        shortKey.matcher(read("/assets/vulkanmod/lang/en_us.json")).results().forEach(m -> en.add(m.group(1)));
+        assertTrue(ko.contains("fog_height"), "the fog's height has a short name");
+        assertEquals(ko, en);
+        for (String key : ko) assertNotNull(VisualsOptionLayout.item(key), key + " is a setting");
+    }
+
     private static String groupOf(VisualsOptionLayout.Block block, String key) {
         for (VisualsOptionLayout.Item item : block.items()) {
             if (item.key().equals(key)) {

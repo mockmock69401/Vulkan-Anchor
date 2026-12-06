@@ -97,14 +97,24 @@ public class VOptionScreen extends Screen {
     }
 
     //2026-11-29 (the user: "상단에 support me 영역과 검색 영역을 지워줘"): no top bar, the list starts level with the mod icon
-    private static final int LIST_TOP = 4, LIST_BOTTOM = 40, ITEM_HEIGHT = 20, LIST_MAX_WIDTH = 420;
+    private static final int LIST_TOP = 4, LIST_BOTTOM = 40, ITEM_HEIGHT = SettingsModal.ROW_HEIGHT, LIST_MAX_WIDTH = 420;
     /** The gap between the page buttons and the list, and the scrollbar's room right of the list. */
     private static final int PAGE_GAP = 8, SCROLLBAR_ROOM = 4;
 
-    private void computeColumn() {
+    /** The list's width on a screen width wide. */
+    private static int listWidth(int width) {
         int fixed = VGuiConstants.PAGE_BUTTON_WIDTH + PAGE_GAP + SCROLLBAR_ROOM;
-        this.listWidth = Math.max(120, Math.min(this.width - 2 * MARGIN - fixed, LIST_MAX_WIDTH));
-        int contentWidth = fixed + this.listWidth;
+        return Math.max(120, Math.min(width - 2 * MARGIN - fixed, LIST_MAX_WIDTH));
+    }
+
+    /** The column's width (the page buttons, the list and its scrollbar) on a screen width wide: the settings window's width too. */
+    public static int columnWidth(int width) {
+        return VGuiConstants.PAGE_BUTTON_WIDTH + PAGE_GAP + SCROLLBAR_ROOM + listWidth(width);
+    }
+
+    private void computeColumn() {
+        this.listWidth = listWidth(this.width);
+        int contentWidth = columnWidth(this.width);
         this.contentLeft = Math.max(MARGIN, (this.width - contentWidth) / 2);
         this.contentRight = this.contentLeft + contentWidth;
         this.listLeft = this.contentLeft + VGuiConstants.PAGE_BUTTON_WIDTH + PAGE_GAP;
@@ -162,7 +172,7 @@ public class VOptionScreen extends Screen {
                 //2026-12-06: the modal's pages fill its content box, under their header
                 PageHeader header = page.getHeader();
                 int listY = box.listTop(header == null ? 0 : header.height(box.contentWidth()));
-                page.createList(box.contentX(), listY, box.contentWidth(), Math.max(40, box.contentBottom() - listY), itemHeight);
+                page.createList(box.contentX(), listY, box.contentWidth(), Math.max(40, box.contentBottom() - listY), SettingsModal.ROW_HEIGHT);
             } else {
                 page.createList(left, top, listWidth, listHeight, itemHeight);
             }

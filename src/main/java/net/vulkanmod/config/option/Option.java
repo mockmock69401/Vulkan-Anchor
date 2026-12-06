@@ -133,7 +133,7 @@ public abstract class Option<T> {
 
     public Option<T> setActive(boolean active) {
         this.active = active;
-        this.widget.active = active;
+        if (this.widget != null) this.widget.active = active;
         return this;
     }
 
@@ -162,7 +162,8 @@ public abstract class Option<T> {
             this.active = true;
         }
 
-        this.widget.setActive(this.active);
+        //2026-12-06: an option no list shows (the shader window's sidebar switch) has no widget
+        if (this.widget != null) this.widget.setActive(this.active);
     }
 
     public Component getName() {

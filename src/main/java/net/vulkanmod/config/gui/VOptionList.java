@@ -97,6 +97,7 @@ public class VOptionList extends GuiElement implements SettingsPageListener {
                 if (header && !fold.led()) {
                     //a fold headed by its title: a row of its own above its options
                     Entry h = Entry.text(Kind.FOLD, fold.title(), b);
+                    h.rowHeight = height;
                     h.heads = fold;
                     h.foldOptions = java.util.Arrays.copyOfRange(options, fold.start(), fold.start() + fold.count());
                     this.children.add(h);
@@ -357,8 +358,22 @@ public class VOptionList extends GuiElement implements SettingsPageListener {
     /** What a row of the list is: an option, a fold's header (its title or its first option), a block's title, a line of its note, a gap. */
     enum Kind {WIDGET, FOLD, TITLE, NOTE, SPACER}
 
-    /** The gap between two blocks, its divider in the middle. */
-    private static final int SPACER = 2 * VTheme.LG;
+    /**
+     * 2026-12-06 (the user: "제목과 항목 사이 간격은 항목들간 사이 간격보다는 넓어야 해. 디자인시스템 참고해서 여백과 계층"): the dashboard's
+     * spacing steps from the inside out. Rows: a row's text sits in the middle of its height (16 GUI pixels text to text in the window).
+     * A block's title: TITLE_TOP above it and TITLE_BOTTOM under it, so its first row is further from it (about 21) than rows are from
+     * each other. Blocks: SPACER between them, the divider in its middle, so the next block's title is furthest (about 40) from the
+     * rows above it.
+     */
+    private static final int SPACER = 2 * VTheme.XL;
+    private static final int TITLE_BOTTOM = VTheme.XL;
+    /**
+     * 2026-12-06 (the user: "하위 항목 제목 (일반, 후처리, 톤 등)의 크기를 최하위 항목들 대비 1.37배 정도 차이를 줘. 최하위 항목들의 들여쓰기는
+     * 없애고 아코디언 하위 항목들에만 들여쓰기를 넣어줘"): a block's title is TITLE_SCALE its rows' text and starts at NAME_X, where the
+     * rows' names start (OptionWidget); only a fold's rows sit further in (FOLD_INDENT).
+     */
+    static final float TITLE_SCALE = 1.37f;
+    static final int NAME_X = 8, TITLE_TOP = VTheme.LG;
 
     protected static class Entry implements GuiEventListener {
         final Kind kind;
@@ -373,6 +388,8 @@ public class VOptionList extends GuiElement implements SettingsPageListener {
         /** A header's folded options (to show whether any changed). */
         Option<?>[] foldOptions;
         boolean firstNote, divides;
+        /** A fold header's height when it is its title (the list's row height). */
+        int rowHeight = 20;
         /** Where the entry was drawn last (the list's mouse finds rows by it). */
         int top;
 
@@ -411,8 +428,13 @@ public class VOptionList extends GuiElement implements SettingsPageListener {
             var font = Minecraft.getInstance().font;
             switch (this.kind) {
                 case TITLE -> {
-                    //a block's title: a heading above its card
-                    GuiRenderer.drawString(font, Component.literal(this.text).withStyle(net.minecraft.ChatFormatting.BOLD), listX + 2, y + 6, VTheme.FG);
+                    //a block's title: a heading above its rows, TITLE_SCALE the rows' text, its left edge the rows' names'
+                    var pose = GuiRenderer.guiGraphics.pose();
+                    pose.pushPose();
+                    pose.translate(listX + NAME_X, y + TITLE_TOP, 0);
+                    pose.scale(TITLE_SCALE, TITLE_SCALE, 1);
+                    GuiRenderer.drawString(font, Component.literal(this.text).withStyle(net.minecraft.ChatFormatting.BOLD), 0, 0, VTheme.FG);
+                    pose.popPose();
                     return;
                 }
                 case NOTE -> {
@@ -464,7 +486,7 @@ public class VOptionList extends GuiElement implements SettingsPageListener {
                 boolean over = mouseX >= listX && mouseX < ((OptionWidget<?>) widget).controlX - 4 && mouseY >= y && mouseY < y + rowHeight;
                 GuiRenderer.chevron(widget.x + 7, y + (rowHeight - 8) / 2 + 1, open, over ? VTheme.FG : VTheme.FG_MUTED);
                 if (!open && this.anyChanged()) {
-                    int nx = widget.x + 8 + ((OptionWidget<?>) widget).nameIndent + font.width(((OptionWidget<?>) widget).getName()) + 4;
+                    int nx = widget.x + 8 + ((OptionWidget<?>) widget).nameIndent + font.width(((OptionWidget<?>) widget).shownName()) + 4;
                     GuiRenderer.fill(nx, y + rowHeight / 2 - 1, nx + 3, y + rowHeight / 2 + 2, VTheme.WARN);
                 }
             }
@@ -473,10 +495,10 @@ public class VOptionList extends GuiElement implements SettingsPageListener {
         public int getTotalHeight() {
             var font = Minecraft.getInstance().font;
             return switch (this.kind) {
-                case TITLE -> font.lineHeight + 10;
+                case TITLE -> TITLE_TOP + Math.round(font.lineHeight * TITLE_SCALE) + TITLE_BOTTOM;
                 case NOTE -> font.lineHeight + (this.firstNote ? 4 : 1);
                 case SPACER -> SPACER;
-                case WIDGET, FOLD -> this.widget != null ? this.widget.getHeight() : 20;
+                case WIDGET, FOLD -> this.widget != null ? this.widget.getHeight() : this.rowHeight;
             };
         }
 

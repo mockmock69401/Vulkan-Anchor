@@ -27,6 +27,7 @@ import static net.vulkanmod.visuals.render.PostProcessSettings.KEY_PREFIX;
  * vm open PAGE         open VulkanMod's video settings on the Shaders page PAGE (image, atmosphere, lighting, water), in the shader window
  *                      (2026-12-06: the Graphics page's button opens it); a PAGE of =NAME opens the sidebar page named NAME (그래픽)
  * vm modal close       close the shader window
+ * vm switch            flip the shader window's sidebar switch (post-processing), as a click on it
  * vm fold KEY open|close  open or close an accordion of the list in front (KEY: its group key, meteors, or its whole key)
  * vm mouse X Y|off     draw the screen as if the mouse were at X Y (GUI pixels); vm click X Y: a left click there, as the mouse's
  * vm preview TAB       the colours page's preview on TAB (day, dusk, night, weather, particles)
@@ -152,6 +153,12 @@ final class VisualsOptionScreenPilot {
                 if (a.length > 1 && a[1].equals("shut")) screen(mc).closeModalNow();
                 else screen(mc).closeModal();
                 VisualsLog.info("Visuals pilot: VulkanMod shader window closed");
+            }
+            case "switch" -> {
+                var modal = screen(mc).modal();
+                if (modal == null) throw new IllegalStateException("no shader window open");
+                modal.toggleSwitch();
+                VisualsLog.info("Visuals pilot: VulkanMod shader window switch flipped, changed " + screen(mc).changedOptions());
             }
             case "fold" -> {
                 String key = a[1];

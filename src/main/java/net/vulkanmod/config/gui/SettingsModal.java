@@ -9,6 +9,7 @@ import net.vulkanmod.config.gui.render.GuiRenderer;
 import net.vulkanmod.config.gui.util.VTheme;
 import net.vulkanmod.config.gui.widget.VAbstractWidget;
 import net.vulkanmod.config.gui.widget.VButtonWidget;
+import net.vulkanmod.config.option.Option;
 import net.vulkanmod.config.option.OptionPage;
 import org.lwjgl.glfw.GLFW;
 
@@ -19,29 +20,33 @@ import java.util.List;
  * 2026-12-06 (the user: "셰이더 설정 버튼을 누르면 별도의 모달 창이 떠야 해. 모달 창 디자인은 클로드 코드 설정창과 유사하게 하되 마인크래프트 본래
  * 디자인과 통일감이 들도록"): a settings entry's pages (ModSettingsEntry.inModal) in a window over VOptionScreen, laid out as Claude Code's
  * settings: a title bar with the entry's icon and name and a close cross, the pages down a sidebar (the open one a lighter band with the
- * accent at its left), the page's name and its list (with its header, PageHeader, above it), and a footer with Undo, Apply and Done. The
+ * accent at its left) under the entry's on / off switch when it has one (OptionPage.getMasterSwitch), the page's list (with its header,
+ * PageHeader, above it), and a footer with Undo, Apply and Done. The
  * window is framed as Minecraft's own (a black outline, a highlight inside its top and left) over a dimmed screen. VOptionScreen hands it
  * every event while it is open; its lists are the pages' own (VOptionScreen.buildLists sizes them to contentBox()).
  */
 public class SettingsModal {
-    /** The window's box, the sidebar's right edge, the footer's top, and the content's box (the page's name, its header, its list). */
+    /** The window's box, the sidebar's right edge, the footer's top, and the content's box (the page's header and its list). */
     public record Box(int x0, int y0, int x1, int y1, int sidebarRight, int footerTop, int contentX, int contentY, int contentWidth, int contentBottom) {
         /** The list's top and height under a header of headerHeight (0: none). */
         public int listTop(int headerHeight) {
-            return this.contentY + HEADING + (headerHeight > 0 ? headerHeight + VTheme.LG : 0);
+            return this.contentY + (headerHeight > 0 ? headerHeight + VTheme.LG : 0);
         }
     }
 
-    private static final int MAX_WIDTH = 620, MAX_HEIGHT = 420, SCREEN_MARGIN = 14;
+    private static final int MAX_HEIGHT = 420, SCREEN_MARGIN = 14;
     private static final int TITLE_BAR = 22, FOOTER = 28, SIDEBAR = 104, NAV_ITEM = 18;
-    /** The page's name above its list. */
-    static final int HEADING = 18;
+    /** 2026-12-06 (the user: "기존 탭 버튼보다 조금 더 높게"): the sidebar's on / off switch, taller than a page's item. */
+    private static final int SWITCH_ITEM = 26;
+    /** 2026-12-06 (the user: "각 세부항목의 상하 패딩을 조금 더 널널하게"): an option's row, in the window and on the video settings screen. */
+    public static final int ROW_HEIGHT = 24;
     /** The room right of the list for its scrollbar. */
     private static final int SCROLLBAR_ROOM = 6;
 
     /** The window's box on a screen of width x height. */
     public static Box layout(int width, int height) {
-        int w = Math.min(MAX_WIDTH, width - 2 * SCREEN_MARGIN);
+        //2026-12-06 (the user: "모달 창 최대 너비를 기존 그래픽 옵션 창 너비와 동일하게"): as wide as the video settings' column
+        int w = Math.min(VOptionScreen.columnWidth(width), width - 2 * SCREEN_MARGIN);
         int h = Math.min(MAX_HEIGHT, height - 2 * SCREEN_MARGIN);
         int x0 = (width - w) / 2, y0 = (height - h) / 2;
         int x1 = x0 + w, y1 = y0 + h;
@@ -71,6 +76,8 @@ public class SettingsModal {
     private final Box box;
     private int pageIdx;
     private final List<VButtonWidget> nav = new ArrayList<>();
+    /** The entry's on / off switch at the sidebar's top (the shaders' post-processing), or null. */
+    private final Option<Boolean> master;
     private final VButtonWidget undoButton, applyButton, doneButton;
     /**
      * 2026-12-06 (the user: "모달 창 열고 닫는 트랜지션도 구현해봐줘"): when the window opened (0: shown at once, a rebuild) and when it began
@@ -88,7 +95,12 @@ public class SettingsModal {
         this.pageIdx = Math.max(0, Math.min(pageIdx, this.pages.size() - 1));
         this.openedAt = fadeIn ? net.minecraft.Util.getMillis() : 0;
 
+        Option<Boolean> master = null;
+        for (OptionPage p : this.pages) if (master == null) master = p.getMasterSwitch();
+        this.master = master;
+
         int y = this.box.y0() + TITLE_BAR + VTheme.MD;
+        if (this.master != null) y += SWITCH_ITEM + 2 * VTheme.MD + 1;
         for (int i = 0; i < this.pages.size(); i++) {
             final int idx = i;
             VButtonWidget b = new VButtonWidget(this.box.x0() + VTheme.SM, y, SIDEBAR - 2 * VTheme.SM, NAV_ITEM,
@@ -210,7 +222,8 @@ public class SettingsModal {
         if (overClose) GuiRenderer.fill(cx + 3, b.y0() + 3, b.x1() - 3, b.y0() + TITLE_BAR - 3, VTheme.SELECTED);
         GuiRenderer.cross(cx + (TITLE_BAR - 7) / 2, b.y0() + (TITLE_BAR - 7) / 2, 7, overClose ? VTheme.FG : VTheme.FG_MUTED);
 
-        //the sidebar
+        //the sidebar: the switch, a hairline, the pages
+        if (this.master != null) this.renderSwitch(mouseX, mouseY);
         for (int i = 0; i < this.nav.size(); i++) {
             VButtonWidget n = this.nav.get(i);
             n.setSelected(i == this.pageIdx);
@@ -218,11 +231,10 @@ public class SettingsModal {
             n.render(mouseX, mouseY);
         }
 
-        //the page: its name, its header, its list
+        //the page: its header, its list (2026-12-06, the user: "최상단 텍스트 (화면, 대기, 조명 등)은 따로 텍스트를 넣지 말고": the sidebar names it)
         OptionPage page = this.page();
-        GuiRenderer.drawString(font, Component.literal(page.name).withStyle(net.minecraft.ChatFormatting.BOLD), b.contentX() + 2, b.contentY() + 2, VTheme.FG);
         PageHeader header = page.getHeader();
-        if (header != null) header.render(b.contentX(), b.contentY() + HEADING, b.contentWidth(), mouseX, mouseY);
+        if (header != null) header.render(b.contentX(), b.contentY(), b.contentWidth(), mouseX, mouseY);
         VOptionList list = page.getOptionList();
         list.updateState(mouseX, mouseY);
         list.renderWidget(mouseX, mouseY);
@@ -239,6 +251,46 @@ public class SettingsModal {
         }
     }
 
+    /** The switch's box: x0, y0, x1, y1. */
+    private int[] switchBox() {
+        int x0 = this.box.x0() + VTheme.SM, y0 = this.box.y0() + TITLE_BAR + VTheme.MD;
+        return new int[]{x0, y0, this.box.x0() + SIDEBAR - VTheme.SM, y0 + SWITCH_ITEM};
+    }
+
+    private boolean overSwitch(double mx, double my) {
+        if (this.master == null) return false;
+        int[] s = this.switchBox();
+        return mx >= s[0] && mx < s[2] && my >= s[1] && my < s[3];
+    }
+
+    /** The switch: its name left, a pixel toggle right (the accent when on), a band under the mouse; a hairline under it. */
+    private void renderSwitch(int mouseX, int mouseY) {
+        Font font = Minecraft.getInstance().font;
+        int[] s = this.switchBox();
+        boolean over = this.overSwitch(mouseX, mouseY);
+        boolean on = Boolean.TRUE.equals(this.master.getNewValue());
+        if (over) GuiRenderer.fill(s[0], s[1], s[2], s[3], VTheme.HOVER);
+        int ty = s[1] + (SWITCH_ITEM - 8) / 2;
+        Component name = this.master.getName().copy().withStyle(net.minecraft.ChatFormatting.BOLD);
+        if (this.master.isChanged()) name = name.copy().withStyle(style -> style.withItalic(true));
+        GuiRenderer.drawString(font, name, s[0] + 6, ty, VTheme.FG);
+        int tw = 22, th = 10, x1 = s[2] - 6, x0 = x1 - tw, y0 = s[1] + (SWITCH_ITEM - th) / 2, y1 = y0 + th;
+        GuiRenderer.fill(x0, y0, x1, y1, on ? (over ? VTheme.ACCENT_HOVER : VTheme.ACCENT) : (over ? VTheme.FG_DISABLED : VTheme.TRACK));
+        GuiRenderer.renderBorder(x0 - 1, y0 - 1, x1 + 1, y1 + 1, 1, 0x66000000);
+        int knobX = on ? x1 - 9 : x0 + 1;
+        GuiRenderer.fill(knobX, y0 + 1, knobX + 8, y1 - 1, VTheme.KNOB);
+        GuiRenderer.fill(knobX, y1 - 2, knobX + 8, y1 - 1, 0x40000000);
+        int ly = s[3] + VTheme.MD;
+        GuiRenderer.fill(s[0] + 2, ly, s[2] - 2, ly + 1, VTheme.BORDER_LINE);
+    }
+
+    /** The switch flipped, as a click on it does (VisualsOptionScreenPilot: vm switch). */
+    public void toggleSwitch() {
+        if (this.master == null) return;
+        Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
+        this.master.setNewValue(!Boolean.TRUE.equals(this.master.getNewValue()));
+    }
+
     /** The option or button under the mouse (its tooltip), or null. */
     public VAbstractWidget hoveredWidget(double mouseX, double mouseY) {
         for (VButtonWidget button : this.buttons()) if (button.isVisible() && button.isMouseOver(mouseX, mouseY)) return null;
@@ -247,16 +299,20 @@ public class SettingsModal {
 
     /** The page header's tooltip for the mouse, or null. */
     public List<Component> headerTooltip(double mouseX, double mouseY) {
+        if (this.overSwitch(mouseX, mouseY)) {
+            Component tip = this.master.getTooltip();
+            return tip == null ? null : List.of(this.master.getName().copy().withStyle(net.minecraft.ChatFormatting.BOLD), tip);
+        }
         PageHeader header = this.page().getHeader();
         if (header == null) return null;
-        return header.tooltip(this.box.contentX(), this.box.contentY() + HEADING, this.box.contentWidth(), mouseX, mouseY);
+        return header.tooltip(this.box.contentX(), this.box.contentY(), this.box.contentWidth(), mouseX, mouseY);
     }
 
     /** The open page's header's box (x0, y0, x1, y1), or null when it has none. */
     public int[] headerBox() {
         PageHeader header = this.page().getHeader();
         if (header == null) return null;
-        int y = this.box.contentY() + HEADING;
+        int y = this.box.contentY();
         return new int[]{this.box.contentX() - 1, y - 1, this.box.contentX() + this.box.contentWidth() + 1, y + header.height(this.box.contentWidth()) + 1};
     }
 
@@ -278,10 +334,14 @@ public class SettingsModal {
             this.host.close();
             return true;
         }
+        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && this.overSwitch(mx, my)) {
+            this.toggleSwitch();
+            return true;
+        }
         for (VButtonWidget n : this.nav) if (n.mouseClicked(mx, my, button)) return true;
         for (VButtonWidget b : this.buttons()) if (b.isVisible() && b.mouseClicked(mx, my, button)) return true;
         PageHeader header = this.page().getHeader();
-        if (header != null && header.mouseClicked(this.box.contentX(), this.box.contentY() + HEADING, this.box.contentWidth(), mx, my, button)) return true;
+        if (header != null && header.mouseClicked(this.box.contentX(), this.box.contentY(), this.box.contentWidth(), mx, my, button)) return true;
         this.list().mouseClicked(mx, my, button);
         return true;
     }
