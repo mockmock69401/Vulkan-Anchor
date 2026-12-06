@@ -81,6 +81,9 @@ class RelightMathTest {
         assertEquals(15f, RelightMath.liftedSky(9, RelightMath.lift(1, 1)), 0f);
         String comp = net.vulkanmod.visuals.vk.shader.ShaderFiles.read("post/scene_copy.comp");
         assertTrue(comp.contains("if (water && !fromLod && lightMode.z > 0.5 && skyT < 15.0) {"));
+        //2026-12-06: the lift (the sun's or the moon's visibility x lightFrac.w) also lifts sky-0 water that sees open air sideways
+        assertTrue(comp.contains("float lift = passRan ? clamp(visibility, 0.0, 1.0)*clamp(lightFrac.w, 0.0, 1.0) : 0.0;"));
+        assertTrue(comp.contains("skyT = max(max(skyT, 15.0*waterSky(sky, side)), waterOpenLifted(sky, lift, side));"));
     }
 
     /** 2026-11-19: the ring counts only through open air: a cave pool behind rock does not see the open air outside it. */
@@ -116,6 +119,95 @@ class RelightMathTest {
         assertEquals(1f, RelightMath.sideBlend(0, 0, 0, 1, 1, 1), 0f);
     }
 
+    /**
+     * 2026-12-06 (per-pixel light audit, Nightfall Craft: hard stair-stepped edges on the shade under a big tree; a first fix lit a cave
+     * pool with one doorway in diagonal patches): a grid corner walks from its own cell's level, the same for every water pixel, and the
+     * pixel trusts it by how far that level lies from its own for the distance between them; a wall between them leaves it nothing.
+     */
+    @Test
+    void aCornerWalksFromItsOwnCellAndThePixelTrustsIt() {
+        int[] west = {-RelightMath.SIDE_FAR, 0};
+        int[] fromWest = {15, 15, 15, 15};
+        //Under a roof open to the west only: the west and the two west diagonals reach the open sky, the rest meet rock
+        int[][] levels = new int[RelightMath.SIDE_DIRECTIONS][];
+        int[][] ring = RelightMath.ring();
+        for (int i = 0; i < RelightMath.SIDE_DIRECTIONS; i++) {
+            levels[i] = ring[RelightMath.SIDE_DIRECTIONS + i][0] < 0 ? fromWest : new int[]{0, 0, 0, 0};
+        }
+        //The air's sky light falls 1 a block east from the corner's 9; the water is a level under the air above it, dithered a quarter
+        // step down: every pixel between this corner and the next ones trusts it fully and gets the corner's whole value
+        for (float p = 0; p < RelightMath.SIDE_GRID; p += 0.0625f) {
+            for (float q : new float[]{0, 1.5f, 3.9f}) {
+                float sky = 9 - p - 1.25f;
+                assertEquals(1f, RelightMath.sideTrust(9, sky, new float[]{p, q}), 0f, "pixel " + p + ", " + q);
+                assertEquals(1f, RelightMath.sideSkyCell(9, sky, new float[]{p, q}, levels), 0f, "pixel " + p + ", " + q);
+                //a gradient along both axes (the air falling 1 a block toward the pixel on each)
+                assertEquals(1f, RelightMath.sideTrust(9, 9 - p - q - 1.25f, new float[]{p, q}), 0f);
+            }
+        }
+        //Walked from the water's own level instead, the corner's bright side read as a wall past a threshold of that level: its value
+        // flipped between neighbouring pixels. The walk from the corner's own level reaches it from every pixel
+        assertEquals(0, RelightMath.sideSeen(9 - 1 - 1.25f, fromWest, west));
+        assertEquals(15, RelightMath.sideSeen(9, fromWest, west));
+        //Trust fades over SIDE_START_SOFT levels past the distance plus SIDE_START_SLACK: no step between pixels
+        assertEquals(0.5f, RelightMath.sideTrust(9, 9 - 1 - RelightMath.SIDE_START_SLACK - 1, new float[]{1, 0}), 1e-5f);
+        assertEquals(0f, RelightMath.sideTrust(9, 9 - 1 - RelightMath.SIDE_START_SLACK - RelightMath.SIDE_START_SOFT, new float[]{1, 0}), 1e-5f);
+        //The sky nibble decides: a corner at sky 0 with block light (a torch's air, an opaque light block such as glowstone, 0xF0) walks
+        // as rock does, from the water's level; block light beside sky light changes nothing
+        for (int own : new int[]{0x40, 0xF0, 0x30}) {
+            assertEquals(RelightMath.sideSkyCell(0, 6, new float[]{2, 1.5f}, levels), RelightMath.sideSkyCell(own, 6, new float[]{2, 1.5f}, levels), 0f);
+        }
+        assertEquals(RelightMath.sideSkyCell(9, 7.75f, new float[]{0, 0}, levels), RelightMath.sideSkyCell(0x59, 7.75f, new float[]{0, 0}, levels), 0f);
+        //A wall: open air at 15 on the far side of rock from sky-0 water counts for nothing from any corner of its grid cell
+        for (float[] start : new float[][]{{-2, 0}, {0.5f, 0.5f}, {3.9f, 3.9f}, {-3.9f, 3.9f}}) {
+            assertEquals(0f, RelightMath.sideSkyCell(15, 0, start, levels), 0f);
+        }
+        //a sky-4 pool behind rock as well, within its grid cell
+        assertEquals(0f, RelightMath.sideSkyCell(15, 4, new float[]{2, 2}, levels), 0f);
+        //An unknown corner gives nothing; a solid one walks from the water's level with its first step faded, not cut: 8 blocks to a
+        // 15 from sky 7 passes, from 6 half, from 5 not (cut, the water's level 6.9 to 7 flipped it from none to all)
+        assertEquals(0f, RelightMath.sideSkyCell(-1, 9, new float[]{0, 0}, levels), 0f);
+        assertEquals(15f, RelightMath.sideSeenSoft(7, fromWest, west), 0f);
+        assertEquals(7.5f, RelightMath.sideSeenSoft(6, fromWest, west), 1e-5f);
+        assertEquals(0f, RelightMath.sideSeenSoft(5, fromWest, west), 0f);
+        assertEquals(0, RelightMath.sideSeen(6.9f, fromWest, west));
+        //(the west diagonals' first cells are 10 blocks away: 9 levels up from 6 passes them whole)
+        assertEquals(RelightMath.side(new float[]{0, 7.5f, 0, 0, 0, 0, 15, 15}),
+                RelightMath.sideSkyCell(0, 6, new float[]{0, 0}, levels), 1e-5f);
+        //the start from each corner: the pixel's offset from the near corner, less a grid cell from the far one
+        assertEquals(3.2f, RelightMath.sideStart(100, 3.7f, false), 1e-5f);
+        assertEquals(3.2f - RelightMath.SIDE_GRID, RelightMath.sideStart(100, 3.7f, true), 1e-5f);
+        assertEquals(RelightMath.sideStart(100, 3.7f, false), RelightMath.sideStart(101, 2.7f, false), 1e-5f);
+    }
+
+    /**
+     * 2026-12-06 (per-pixel light audit, Nightfall Craft: moonlit water under a big tree in dark patches): sky-0 water that sees open
+     * air sideways is lifted where the light reaches, as sky-1 water is; a cave pool (side 0) is not.
+     */
+    @Test
+    void skyZeroWaterThatSeesOpenAirIsLifted() {
+        assertEquals(0f, RelightMath.waterOpenLifted(0, 1, 0), 0f);
+        assertEquals(15f, RelightMath.waterOpenLifted(0, 1, RelightMath.SIDE_OPEN_LOW), 0f);
+        assertEquals(15f, RelightMath.waterOpenLifted(0, 1, 0.5f), 0f);
+        assertEquals(7.5f, RelightMath.waterOpenLifted(0, 1, RelightMath.SIDE_OPEN_LOW / 2), 1e-5f);
+        //the reported patch: side 0.1 where the moon reached it
+        assertTrue(RelightMath.waterOpenLifted(0, 1, 0.1f) > 13f);
+        assertEquals(0f, RelightMath.waterOpenLifted(0, 0, 1), 0f);
+        assertEquals(7.5f, RelightMath.waterOpenLifted(0, 0.5f, 1), 1e-5f);
+        for (float sky : new float[]{1, 4, 9, 14}) {
+            for (float lift : new float[]{0, 0.5f, 1}) {
+                for (float side : new float[]{0, 0.3f, 1}) {
+                    assertEquals(RelightMath.liftedSky(sky, lift), RelightMath.waterOpenLifted(sky, lift, side), 1e-5f);
+                }
+            }
+        }
+        //never below liftedSky, the side sky's own level, or the water's
+        for (float sky = 0; sky <= 15; sky += 0.25f) {
+            assertTrue(RelightMath.waterOpenLifted(sky, 0.7f, 0.05f) >= RelightMath.liftedSky(sky, 0.7f) - 1e-5f);
+            assertTrue(RelightMath.waterOpenLifted(sky, 0.7f, 0.05f) >= sky - 1e-5f);
+        }
+    }
+
     /** lightvolume.glsl's sideSky follows sideSeen: its step count and its open-air rule. */
     @Test
     void theShaderReadsTheSideSkyAsMirrored() throws java.io.IOException {
@@ -123,9 +215,33 @@ class RelightMathTest {
                 java.nio.charset.StandardCharsets.UTF_8);
         assertTrue(glsl.contains("const int LIGHT_SIDE_STEPS = " + RelightMath.SIDE_STEPS + ";"));
         assertTrue(glsl.contains("ivec2 at = o[i]*(j + 1)/LIGHT_SIDE_STEPS;"));
-        assertTrue(glsl.contains("if (abs(level - prev) > float(m.x + m.y)) {"));
+        //sideSkyCell: the corner's own cell, the pixel's trust in it, and the walk from its level (a solid corner's from the water's)
+        assertTrue(glsl.contains("int own = lightByte(b);"));
+        assertTrue(glsl.contains("if (own < 0) {"));
+        assertTrue(glsl.contains("bool known = (own & 15) != 0;"));
+        assertTrue(glsl.contains("float from = sky;"));
+        assertTrue(glsl.contains("from = float(own & 15);"));
+        assertTrue(glsl.contains("if (known) {"));
+        assertTrue(glsl.contains("float allowed = abs(start.x) + abs(start.y) + LIGHT_SIDE_START_SLACK;"));
+        assertTrue(glsl.contains("trust = clamp((allowed + LIGHT_SIDE_START_SOFT - abs(from - sky))/LIGHT_SIDE_START_SOFT, 0.0, 1.0);"));
+        assertTrue(glsl.contains("const float LIGHT_SIDE_START_SLACK = " + RelightMath.SIDE_START_SLACK + ";"));
+        assertTrue(glsl.contains("const float LIGHT_SIDE_START_SOFT = " + RelightMath.SIDE_START_SOFT + ";"));
+        assertTrue(glsl.contains("float prev = from;"));
+        assertTrue(glsl.contains("if (j == 0 && !known) {"));
+        assertTrue(glsl.contains("if (seen >= 15.0) {"));
+        assertTrue(glsl.contains("pass = clamp((allowed + LIGHT_SIDE_START_SOFT - abs(level - prev))/LIGHT_SIDE_START_SOFT, 0.0, 1.0);"));
+        assertTrue(glsl.contains("} else if (abs(level - prev) > allowed) {"));
+        assertTrue(glsl.contains("seen = max(seen, pass*level);"));
+        //each corner gets the pixel's position from it (sideStart)
+        assertTrue(glsl.contains("vec2 at = t*float(LIGHT_SIDE_GRID);"));
+        assertTrue(glsl.contains("float s00 = sideSkyCell(b, sky, at);"));
+        assertTrue(glsl.contains("float s10 = sideSkyCell(b + ivec3(LIGHT_SIDE_GRID, 0, 0), sky, at - vec2(g, 0.0));"));
+        assertTrue(glsl.contains("float s01 = sideSkyCell(b + ivec3(0, 0, LIGHT_SIDE_GRID), sky, at - vec2(0.0, g));"));
+        assertTrue(glsl.contains("float s11 = sideSkyCell(b + ivec3(LIGHT_SIDE_GRID, 0, LIGHT_SIDE_GRID), sky, at - vec2(g, g));"));
+        assertTrue(glsl.contains("float open = max(clamp(sky, 0.0, 1.0), smoothstep(0.0, LIGHT_SIDE_OPEN_LOW, side));"));
+        assertTrue(glsl.contains("return sky + (15.0 - sky)*clamp(lift, 0.0, 1.0)*open;"));
         assertTrue(glsl.contains("if (j == LIGHT_SIDE_STEPS/2 - 1 || j == LIGHT_SIDE_STEPS - 1) {"));
-        assertTrue(glsl.contains("return float(best)/15.0*smoothstep(LIGHT_SIDE_OPEN_LOW, LIGHT_SIDE_OPEN_HIGH, float(sum)/(15.0*8.0));"));
+        assertTrue(glsl.contains("return trust*best/15.0*smoothstep(LIGHT_SIDE_OPEN_LOW, LIGHT_SIDE_OPEN_HIGH, sum/(15.0*8.0));"));
         assertTrue(glsl.contains("const float LIGHT_SIDE_OPEN_LOW = " + RelightMath.SIDE_OPEN_LOW + ";"));
         assertTrue(glsl.contains("const float LIGHT_SIDE_OPEN_HIGH = " + RelightMath.SIDE_OPEN_HIGH + ";"));
         assertEquals(8, RelightMath.SIDE_DIRECTIONS);
@@ -133,7 +249,7 @@ class RelightMathTest {
         assertTrue(glsl.contains("return mix(mix(s00, s10, t.x), mix(s01, s11, t.x), t.y);"));
         assertTrue(glsl.contains("const int LIGHT_SIDE_GRID = " + RelightMath.SIDE_GRID + ";"));
         assertTrue(glsl.contains("const int LIGHT_SIDE_FULL_SUM = " + RelightMath.SIDE_FULL_SUM + ";"));
-        assertTrue(glsl.contains("if (best == 15 && sum >= LIGHT_SIDE_FULL_SUM) {"));
+        assertTrue(glsl.contains("if (best >= 15.0 && sum >= float(LIGHT_SIDE_FULL_SUM)) {"));
     }
 
     /**

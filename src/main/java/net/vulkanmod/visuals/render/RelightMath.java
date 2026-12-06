@@ -70,6 +70,24 @@ public final class RelightMath {
         return Math.max(lifted, 15 * clamp01(waterSky));
     }
 
+    /**
+     * 2026-12-06 (per-pixel light audit, Nightfall Craft: moonlit water under a big tree in dark patches): lightvolume.glsl's
+     * waterOpenLifted. Water at sky light 0 (under a high canopy or overhang, past vanilla's 15-block flood fill) that sees open air
+     * sideways is lifted by the light's visibility as sky-1 water is, faded in by the side sky from 0 to SIDE_OPEN_LOW (the reported
+     * patch's side sky was 0.03 to 0.16 where the moon reached it); with side 0 (a cave pool: rock or a single doorway) it stays as
+     * liftedSky leaves it. From sky light 1 on it is liftedSky.
+     */
+    public static float waterOpenLifted(float sky, float lift, float side) {
+        float open = Math.max(clamp01(sky), smoothstep(SIDE_OPEN_LOW, side));
+        return sky + (15 - sky) * clamp01(lift) * open;
+    }
+
+    /** GLSL's smoothstep(0, edge, x). */
+    private static float smoothstep(float edge, float x) {
+        float t = clamp01(x / edge);
+        return t * t * (3 - 2 * t);
+    }
+
     /** lightvolume.glsl's LIGHT_SIDE_OPEN_LOW and _HIGH: the share of the horizon seen open over which the side sky fades in. */
     public static final float SIDE_OPEN_LOW = 0.125f, SIDE_OPEN_HIGH = 0.375f;
 
@@ -80,8 +98,15 @@ public final class RelightMath {
      * two sides and stepped from cell to cell.
      */
     public static float side(int[] directionLevels) {
-        int sum = 0, best = 0;
-        for (int s : directionLevels) {
+        float[] seen = new float[directionLevels.length];
+        for (int i = 0; i < seen.length; i++) seen[i] = directionLevels[i];
+        return side(seen);
+    }
+
+    /** side for directions whose levels a solid corner's soft first step faded (sideSeenSoft). */
+    public static float side(float[] directionLevels) {
+        float sum = 0, best = 0;
+        for (float s : directionLevels) {
             sum += Math.max(s, 0);
             best = Math.max(best, s);
         }
@@ -136,14 +161,15 @@ public final class RelightMath {
     }
 
     /**
-     * 2026-11-19 (cave water hazy through the rock): the sky level a direction's ring cells give, from the water's own sky level and
-     * the sky levels (-1 unknown) of its SIDE_STEPS cells (sideCell) along the far-ring offset far. The walk out from the water stops
-     * at an unknown cell or where the level jumps by more than the Manhattan distance between two cells (vanilla's sky light changes
-     * by at most 1 per block of open air: a jump is a wall); a ring cell counts only when reached. 0 when none is.
+     * 2026-11-19 (cave water hazy through the rock): the sky level a direction's ring cells give, from the sky level the walk starts at
+     * (the grid corner's own cell's; sideSkyCell) and the sky levels (-1 unknown) of its SIDE_STEPS cells (sideCell) along the far-ring
+     * offset far. The walk stops at an unknown cell or where the level jumps by more than the Manhattan distance between two cells
+     * (vanilla's sky light changes by at most 1 per block of open air: a jump is a wall); a ring cell counts only when reached. 0 when
+     * none is.
      */
-    public static int sideSeen(float sky, int[] levels, int[] far) {
+    public static int sideSeen(float from, int[] levels, int[] far) {
         int best = 0;
-        float prev = sky;
+        float prev = from;
         int[] last = {0, 0};
         for (int j = 0; j < SIDE_STEPS; j++) {
             if (levels[j] < 0) break;
@@ -155,6 +181,85 @@ public final class RelightMath {
             last = at;
         }
         return best;
+    }
+
+    /**
+     * lightvolume.glsl's LIGHT_SIDE_START_SLACK: how much further than the distance between them the grid corner's level may lie from
+     * the water's while the water pixel trusts it fully (the water's own level is one under the air above it, and the terrain light
+     * dithers it a quarter step).
+     */
+    public static final float SIDE_START_SLACK = 1.5f;
+    /** lightvolume.glsl's LIGHT_SIDE_START_SOFT: the levels past that over which the trust (and a solid corner's first step) fades to none. */
+    public static final float SIDE_START_SOFT = 2f;
+
+    /**
+     * 2026-12-06 (per-pixel light audit, Nightfall Craft: hard stair-stepped edges on the shade under a big tree): how far a water pixel
+     * at sky light sky trusts a grid corner whose own cell is at sky light corner, start blocks away (sideStart), 0..1: fully while the
+     * levels differ by no more than that distance plus SIDE_START_SLACK, none from SIDE_START_SOFT levels more (a wall between them).
+     */
+    public static float sideTrust(float corner, float sky, float[] start) {
+        float allowed = Math.abs(start[0]) + Math.abs(start[1]) + SIDE_START_SLACK;
+        return clamp01((allowed + SIDE_START_SOFT - Math.abs(corner - sky)) / SIDE_START_SOFT);
+    }
+
+    /**
+     * sideSeen for a solid grid corner (its cell's byte 0), which walks from the water's own sky level: the first step's allowed jump
+     * is then a threshold on that level, so past it the direction's level fades out over SIDE_START_SOFT instead of breaking.
+     */
+    public static float sideSeenSoft(float sky, int[] levels, int[] far) {
+        float best = 0, prev = sky, pass = 1;
+        int[] last = {0, 0};
+        for (int j = 0; j < SIDE_STEPS; j++) {
+            if (levels[j] < 0) break;
+            int[] at = sideCell(far, j);
+            float allowed = Math.abs(at[0] - last[0]) + Math.abs(at[1] - last[1]);
+            float jump = Math.abs(levels[j] - prev);
+            if (j == 0) {
+                pass = clamp01((allowed + SIDE_START_SOFT - jump) / SIDE_START_SOFT);
+                if (pass <= 0) break;
+            } else if (jump > allowed) {
+                break;
+            }
+            if (j == SIDE_STEPS / 2 - 1 || j == SIDE_STEPS - 1) best = Math.max(best, pass * levels[j]);
+            if (best >= 15) break;
+            prev = levels[j];
+            last = at;
+        }
+        return best;
+    }
+
+    /**
+     * lightvolume.glsl's sideSkyCell: the side sky a grid corner gives a water pixel at sky light sky, start blocks from it (sideStart),
+     * from the corner cell's byte own (-1 unknown, else its sky level in the low nibble, block light above) and the sky levels (-1
+     * unknown) of the SIDE_STEPS cells of each of the 8 directions (levels[i] along ring()'s far offset SIDE_DIRECTIONS + i). A corner
+     * with sky light walks from its own level, the same for every pixel, and counts by the pixel's sideTrust; one at sky 0 (rock, an
+     * opaque light block, dark or only block-lit air) walks from the water's level (sideSeenSoft). The walk started from the water's level for every corner, so its first step's threshold on that
+     * level flipped the corner's value between neighbouring pixels.
+     */
+    public static float sideSkyCell(int own, float sky, float[] start, int[][] levels) {
+        if (own < 0) return 0;
+        boolean known = (own & 15) != 0;
+        float trust = 1;
+        if (known) {
+            trust = sideTrust(own & 15, sky, start);
+            if (trust <= 0) return 0;
+        }
+        int[][] ring = ring();
+        float[] seen = new float[SIDE_DIRECTIONS];
+        for (int i = 0; i < SIDE_DIRECTIONS; i++) {
+            int[] far = ring[SIDE_DIRECTIONS + i];
+            seen[i] = known ? sideSeen(own & 15, levels[i], far) : sideSeenSoft(sky, levels[i], far);
+        }
+        return trust * side(seen);
+    }
+
+    /**
+     * The water pixel's position (blocks, one axis) from a grid corner, as lightvolume.glsl's sideSky passes it to sideSkyCell for its
+     * trust (sideTrust):
+     * from the near corner (sideCorner) sideWeight x SIDE_GRID, from the far one that less SIDE_GRID.
+     */
+    public static float sideStart(int camera, float rel, boolean farCorner) {
+        return sideWeight(camera, rel) * SIDE_GRID - (farCorner ? SIDE_GRID : 0);
     }
 
     /** The 16 ring offsets (x, z): at SIDE_NEAR then SIDE_FAR, +x, -x, +z, -z, then the four diagonals. */

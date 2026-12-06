@@ -1030,7 +1030,8 @@ public final class VisualsRenderer {
                     this.post.bloomLevels(), volumetric.on() ? volumetric.shaftLight() : atmosphere.shaftLight());
             //P7l design 3.3-3.5: the per-pixel light; the sun visibility is valid with this frame's lighting and a cascade
             LightVolumeUniforms.Values light = LightVolumeUniforms.compute(settings, lightVolume == null ? null : lightVolume.layout(),
-                    camera.x, camera.y, camera.z, this.atmosphere, serial, hasSkyLight, lighting.on() && (shadow.near() || shadow.far()));
+                    camera.x, camera.y, camera.z, this.atmosphere, serial, hasSkyLight, lighting.on() && (shadow.near() || shadow.far()),
+                    moonStrength(settings, level));
             //2026-10-23: the terrain light, where this frame's terrain filled it (the last frame cleared it at this size)
             boolean terrainOn = VisualsConfig.terrainLight && light.on();
             boolean terrainFilled = terrainOn && this.terrainLight.filled(main.width(), main.height());

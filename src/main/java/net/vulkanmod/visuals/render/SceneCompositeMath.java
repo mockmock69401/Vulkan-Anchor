@@ -591,8 +591,12 @@ public final class SceneCompositeMath {
             boolean ownSun = plant && plantSun >= 0;
             float direct = ownSun ? plantSun : lt[1], visibility = ownSun ? plantSun : lt[3];
             if (known) {
-                if (passRan) skyT = RelightMath.liftedSky(sky, RelightMath.lift(visibility, lightFrac[3]));
-                if (isWater && !px.fromLod && lightMode[2] > 0.5f) skyT = Math.max(skyT, 15 * RelightMath.waterSky(sky, px.sideSky));
+                float lift = passRan ? RelightMath.lift(visibility, lightFrac[3]) : 0;
+                if (passRan) skyT = RelightMath.liftedSky(sky, lift);
+                //2026-12-06: sky-0 water that sees open air sideways is lifted as the sky-lit water beside it (RelightMath.waterOpenLifted)
+                if (isWater && !px.fromLod && lightMode[2] > 0.5f) {
+                    skyT = Math.max(Math.max(skyT, 15 * RelightMath.waterSky(sky, px.sideSky)), RelightMath.waterOpenLifted(sky, lift, px.sideSky));
+                }
                 if (slots[HELD_ORIGIN][3] > 0.5f && slots[LIGHT_CAMERA][3] > 0.5f && !px.fromLod) blockT = Math.max(blockT, px.held);
             }
             //Final fix R5: each lightmap colour sampled once, equal levels reuse a sample (as the shader)

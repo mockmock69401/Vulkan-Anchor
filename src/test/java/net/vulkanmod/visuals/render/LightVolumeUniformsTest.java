@@ -1,6 +1,7 @@
 package net.vulkanmod.visuals.render;
 
 import net.vulkanmod.visuals.config.VisualsConfig;
+import org.joml.Matrix4f;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -35,6 +36,30 @@ class LightVolumeUniformsTest {
         LightVolumeUniforms.Values nether = LightVolumeUniforms.compute(s, L, 0, 0, 0, null, 1, false, true);
         assertFalse(nether.sky() || nether.sun());
         assertFalse(LightVolumeUniforms.compute(s, L, 0, 0, 0, null, 1, true, false).sun());
+    }
+
+    /** A frame at this time of day (serial 1), as SceneCompositeTest builds them. */
+    private static AtmosphereFrame frame(float timeOfDay) {
+        Matrix4f proj = new Matrix4f().perspective((float) Math.toRadians(70), 16f / 9f, 0.05f, 1000f);
+        return new AtmosphereFrame(1, proj.invert(new Matrix4f()), proj.invert(new Matrix4f()), new Matrix4f(), new Matrix4f(proj), 120, 63,
+                0.75f, 0.4f, 0.3f, false, false, timeOfDay, 0, 0, null, new float[]{121 / 255f, 167 / 255f, 1}, 256, null,
+                new CloudFrame(192, 100, 200, new float[]{1, 1, 1}));
+    }
+
+    /**
+     * 2026-12-06 (per-pixel light audit): the lift follows the shadow maps' light, the moon's at night (MoonShadowMath.liftWeight);
+     * it followed the sun's day factor alone, so nothing was lifted under the moon's shadow maps.
+     */
+    @Test
+    void theLiftFollowsTheMoonAtNight() {
+        PostProcessSettings s = PostProcessSettings.from(new VisualsConfig());
+        float fullMoon = MoonShadowMath.strength(MoonShadowMath.MOONLIGHT_DEFAULT, 0);
+        assertEquals(s.skyLightAmbient(), LightVolumeUniforms.compute(s, L, 0, 0, 0, frame(0), 1, true, true, fullMoon).lift(), 1e-6f);
+        assertEquals(s.skyLightAmbient(), LightVolumeUniforms.compute(s, L, 0, 0, 0, frame(0.5f), 1, true, true, fullMoon).lift(), 1e-6f);
+        assertEquals(0f, LightVolumeUniforms.compute(s, L, 0, 0, 0, frame(0.5f), 1, true, true).lift(), 0f);
+        assertEquals(0f, LightVolumeUniforms.compute(s, L, 0, 0, 0, frame(0.5f), 1, true, false, fullMoon).lift(), 0f);
+        assertEquals(0f, LightVolumeUniforms.compute(s, L, 0, 0, 0, frame(0.5f), 1, false, true, fullMoon).lift(), 0f);
+        assertEquals(0f, LightVolumeUniforms.compute(s, L, 0, 0, 0, frame(0.5f), 2, true, true, fullMoon).lift(), 0f);
     }
 
     @Test
