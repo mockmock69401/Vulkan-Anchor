@@ -193,17 +193,22 @@ float sideSkyCell(ivec3 b, float sky) {
 // bilinear between them. Under a roof open on one side the share of the horizon seen open changes from block to block (a diagonal
 // reaches out or meets a wall), so one cell's value, and even a blend of the 4 nearest blocks', lay on the water in patches; over the
 // wider grid it is a gradient. Each corner walks from the water's own sky level, so a corner beyond a thin wall still breaks at the
-// wall's jump. Water that sees the sky overhead (sky light 15) gets nothing from the ring and reads no cells
+// wall's jump. Water that sees the sky overhead (sky light 15) gets nothing from the ring and reads no cells.
+// 2026-12-06 (the user, Nightfall Craft: water in a big tree's shade changed its shadows as the camera turned or moved a little): the
+// grid was counted from the camera's block, so it slid over the water each time the camera crossed a block and the corners, read at
+// other blocks, laid other patches. Its corners are now on whole multiples of the grid in world blocks (RelightMath.sideCorner)
 const int LIGHT_SIDE_GRID = 4;
 float sideSky(vec3 world, float sky) {
     if (sky >= 15.0) {
         return 0.0;
     }
     vec3 q = lightFrac.xyz + world;
-    vec2 f = (q.xz - 0.5)/float(LIGHT_SIDE_GRID);
-    ivec2 c = ivec2(floor(f));
-    vec2 t = f - vec2(c);
-    ivec3 b = ivec3(lightCamera.xyz) + ivec3(c.x*LIGHT_SIDE_GRID, int(floor(q.y)) + 1, c.y*LIGHT_SIDE_GRID);
+    vec2 h = q.xz - 0.5;
+    ivec2 cell = ivec2(floor(h));
+    ivec2 block = ivec2(lightCamera.xz) + cell;
+    ivec2 m = ivec2(lightMod(block.x, LIGHT_SIDE_GRID), lightMod(block.y, LIGHT_SIDE_GRID));
+    vec2 t = (vec2(m) + h - vec2(cell))/float(LIGHT_SIDE_GRID);
+    ivec3 b = ivec3(block.x - m.x, int(lightCamera.y) + int(floor(q.y)) + 1, block.y - m.y);
     float s00 = sideSkyCell(b, sky);
     float s10 = sideSkyCell(b + ivec3(LIGHT_SIDE_GRID, 0, 0), sky);
     float s01 = sideSkyCell(b + ivec3(0, 0, LIGHT_SIDE_GRID), sky);
