@@ -24,7 +24,8 @@ import static net.vulkanmod.visuals.render.PostProcessSettings.KEY_PREFIX;
  * VisualsPilot's "vm" lines: drive VulkanMod-Reforged's option screen as a player would, without input, to check the Shaders
  * entry (VisualsSettingsPage). Reaches the screen's private page list, page switch and apply by reflection.
  * <pre>
- * vm open PAGE         open VulkanMod's video settings on the Shaders page PAGE (image, atmosphere, lighting, water), in the shader window
+ * vm open PAGE         open VulkanMod's video settings on the Shaders page PAGE (image, fog, sky, weather, lighting, shadows, water, wind,
+ *                      particles, colours, optimisation, experimental), in the shader window; atmosphere (the page split on 2026-12-06): sky
  *                      (2026-12-06: the Graphics page's button opens it); a PAGE of =NAME opens the sidebar page named NAME (그래픽)
  * vm modal close       close the shader window
  * vm switch            flip the shader window's sidebar switch (post-processing), as a click on it
@@ -59,6 +60,7 @@ final class VisualsOptionScreenPilot {
                 VOptionScreen screen = mc.screen instanceof VOptionScreen open ? open : new VOptionScreen(Component.literal("Video Setting"), null);
                 if (mc.screen != screen) mc.setScreen(screen);
                 //=NAME: a sidebar page by its name or its translation key (=vulkanmod.options.pages.graphics)
+                if (a[1].equals("atmosphere")) a[1] = "sky";
                 String name = a[1].startsWith("=") ? Component.translatable(a[1].substring(1)).getString() : Component.translatable(KEY_PREFIX + "page." + a[1]).getString();
                 List<OptionPage> pages = pages(screen);
                 //from the end: the Shaders pages follow VulkanMod's own, and in Korean "image" and VulkanMod's video page are both 화면

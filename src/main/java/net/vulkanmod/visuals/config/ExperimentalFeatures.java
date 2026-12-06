@@ -29,12 +29,16 @@ public final class ExperimentalFeatures {
     /** The page's key (vulkanmod.visuals.page.experimental). */
     public static final String PAGE = "experimental";
     /**
-     * The blocks, in order: the weather's particles; what the world does when the player touches it; the night sky (2026-11-21); the
-     * clouds' heights (2026-11-22).
+     * Where each entry goes: the weather's particles; what the world does when the player touches it; the night sky (2026-11-21); the
+     * clouds' heights (2026-11-22); other mods. 2026-12-06 (the user: "실험적 기능의 날씨 항목을 날씨 탭으로 옮기고, 하늘 항목과 구름 항목도
+     * 똑같이 해당 탭으로 옮겨줘. 나머지 상호작용과 호환 최적화는 그대로 둬"): WEATHER's entries are in the weather tab's weather block, SKY's
+     * and CLOUDS' in the sky tab's sky block (VisualsOptionLayout, through items and groups); the page keeps PAGE_BLOCKS.
      */
     public static final String WEATHER = "experimental_weather", INTERACTION = "experimental_interaction", SKY = "experimental_sky",
             CLOUDS = "experimental_clouds", COMPAT = "experimental_compat";
     public static final List<String> BLOCKS = List.of(WEATHER, INTERACTION, SKY, CLOUDS, COMPAT);
+    /** The blocks the Experimental page itself shows. */
+    public static final List<String> PAGE_BLOCKS = List.of(INTERACTION, COMPAT);
     /** 2026-11-23: FTB Chunks' map tasks under a time budget (FtbChunksTaskBudget); not tied to the post-process switch. */
     public static final String FTB_CHUNKS_TASK_BUDGET = "ftb_chunks_task_budget";
 
@@ -138,19 +142,28 @@ public final class ExperimentalFeatures {
             new VisualsOptionLayout.Group("star_twinkle", "star_twinkle", 2, true),
             new VisualsOptionLayout.Group("meteors", "meteors", 9, true));
 
-    /** The page's blocks, each with its entries in ENTRIES' order and its accordions (GROUPS). */
+    /** The page's blocks (PAGE_BLOCKS), each with its entries in ENTRIES' order and its accordions (GROUPS). */
     static List<Block> blocks() {
         List<Block> blocks = new ArrayList<>();
-        for (String b : BLOCKS) {
-            List<Item> items = new ArrayList<>();
-            for (Entry e : ENTRIES) if (e.block().equals(b)) items.add(e.item());
-            List<VisualsOptionLayout.Group> groups = new ArrayList<>();
-            for (VisualsOptionLayout.Group g : GROUPS) {
-                if (items.stream().anyMatch(i -> i.key().equals(g.first()))) groups.add(g);
-            }
-            blocks.add(new Block(b, List.copyOf(items), List.copyOf(groups)));
-        }
+        for (String b : PAGE_BLOCKS) blocks.add(new Block(b, items(b), groups(b)));
         return List.copyOf(blocks);
+    }
+
+    /** The entries of block (one of BLOCKS), in ENTRIES' order. */
+    static List<Item> items(String block) {
+        List<Item> items = new ArrayList<>();
+        for (Entry e : ENTRIES) if (e.block().equals(block)) items.add(e.item());
+        return List.copyOf(items);
+    }
+
+    /** The accordions (GROUPS) over block's entries. */
+    static List<VisualsOptionLayout.Group> groups(String block) {
+        List<Item> items = items(block);
+        List<VisualsOptionLayout.Group> groups = new ArrayList<>();
+        for (VisualsOptionLayout.Group g : GROUPS) {
+            if (items.stream().anyMatch(i -> i.key().equals(g.first()))) groups.add(g);
+        }
+        return List.copyOf(groups);
     }
 
     /** The entry behind key, or null. */

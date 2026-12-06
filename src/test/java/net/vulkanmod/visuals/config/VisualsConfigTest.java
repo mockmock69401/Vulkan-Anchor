@@ -233,7 +233,7 @@ class VisualsConfigTest {
         assertEquals(Set.of("revision", "frameGenerationFactor"), rest);
     }
 
-    /** FG design 7: the frame generation switch sits after TAA, off by default, with the factor at 2. */
+    /** FG design 7: the frame generation switch, off by default, with the factor at 2. */
     @Test
     void frameGenerationIsAnOffByDefaultToggle() {
         VisualsOptionLayout.Item fg = null, previous = null, beforeFg = null;
@@ -245,8 +245,8 @@ class VisualsConfigTest {
             previous = item;
         }
         assertNotNull(fg);
-        //2026-11-26: Output Dither follows TAA at the end of the effects block
-        assertEquals("output_dither", beforeFg.key());
+        //2026-12-06: on the optimisation page, after the upscaling block (its sharpening)
+        assertEquals(VisualsOptionLayout.FSR_SHARPNESS, beforeFg.key());
         assertEquals(VisualsOptionLayout.Kind.SWITCH, fg.kind());
         assertEquals(VisualsOptionLayout.Impact.LOW, fg.impact());
         assertNull(fg.requires());
