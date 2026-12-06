@@ -304,7 +304,7 @@ public class VOptionList extends GuiElement {
 
             GuiRenderer.fill(scrollbarPosition, this.getY(), scrollbarPosition + thickness, this.getY() + height, VTheme.alpha(VTheme.TRACK, 0.5f));
             boolean over = this.scrolling || (mouseX >= scrollbarPosition - 1 && mouseX < scrollbarPosition + 6 && mouseY >= barY && mouseY < barY + barHeight);
-            GuiRenderer.fill(scrollbarPosition, barY, scrollbarPosition + thickness, barY + barHeight, over ? VTheme.ACCENT_HOVER : VTheme.ACCENT);
+            GuiRenderer.fill(scrollbarPosition, barY, scrollbarPosition + thickness, barY + barHeight, over ? VTheme.THUMB_HOVER : VTheme.THUMB);
         }
     }
 
@@ -369,9 +369,9 @@ public class VOptionList extends GuiElement {
     /**
      * 2026-12-06 (the user: "하위 항목 제목 (일반, 후처리, 톤 등)의 크기를 최하위 항목들 대비 1.37배 정도 차이를 줘. 최하위 항목들의 들여쓰기는
      * 없애고 아코디언 하위 항목들에만 들여쓰기를 넣어줘"): a block's title is TITLE_SCALE its rows' text and starts at NAME_X, where the
-     * rows' names start (OptionWidget); only a fold's rows sit further in (FOLD_INDENT).
+     * rows' names start (OptionWidget); only a fold's rows sit further in (FOLD_INDENT). 2026-12-06 (the user: "1.37배에서 1.2배로 줄여봐줘"): 1.2.
      */
-    static final float TITLE_SCALE = 1.37f;
+    static final float TITLE_SCALE = 1.2f;
     static final int NAME_X = 8, TITLE_TOP = VTheme.LG;
 
     protected static class Entry implements GuiEventListener {
@@ -465,7 +465,11 @@ public class VOptionList extends GuiElement {
                 Component count = Component.translatable("vulkanmod.options.fold.count", this.foldOptions.length);
                 int cx = listX + listWidth - 8 - font.width(count);
                 GuiRenderer.drawString(font, count, cx, ty, VTheme.FG_MUTED);
-                if (this.anyChanged()) GuiRenderer.fill(cx - 8, ty + 3, cx - 5, ty + 6, VTheme.WARN);
+                //2026-12-06 (the user: "이름 뒤 작은 점으로"): the dot after the title, as a changed row's after its name
+                if (this.anyChanged()) {
+                    int nx = listX + 18 + font.width(this.text) + 4;
+                    GuiRenderer.fill(nx, y + rowHeight / 2 - 1, nx + 3, y + rowHeight / 2 + 2, VTheme.WARN);
+                }
                 return;
             }
 

@@ -517,6 +517,7 @@ public class VOptionScreen extends Screen {
         }
 
         List<FormattedCharSequence> headerTooltip = null;
+        boolean tooltipAtOnce = false;
         if (this.modal != null) {
             //the screen's text is batched and drawn after the fills: draw it now, then the window in front of it
             guiGraphics.flush();
@@ -545,6 +546,7 @@ public class VOptionScreen extends Screen {
             if (lines != null && !lines.isEmpty()) {
                 headerTooltip = new ArrayList<>();
                 for (Component c : lines) headerTooltip.addAll(this.font.split(c, 200));
+                tooltipAtOnce = this.modal.headerTooltipAtOnce(mouseX, mouseY);
             }
         }
 
@@ -564,7 +566,7 @@ public class VOptionScreen extends Screen {
             this.tooltipKey = key;
             this.tooltipSince = now;
         }
-        if (this.pilotHover == null && now - this.tooltipSince < TOOLTIP_DELAY_MS) return;
+        if (this.pilotHover == null && !tooltipAtOnce && now - this.tooltipSince < TOOLTIP_DELAY_MS) return;
 
         if (headerTooltip != null) {
             guiGraphics.flush();

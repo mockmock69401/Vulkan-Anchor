@@ -19,4 +19,9 @@ public interface PageHeader {
 
     /** The tooltip for the mouse at (mouseX, mouseY) inside its box, or null. */
     List<Component> tooltip(int x, int y, int width, double mouseX, double mouseY);
+
+    /** Whether its tooltip shows at once instead of after the screen's tooltip delay. */
+    default boolean tooltipAtOnce() {
+        return false;
+    }
 }

@@ -249,6 +249,8 @@ public final class VisualsOptionLayout {
     //2026-11-24 (the user: "물속 투명도도 더 불투명하게", "해의 눈부심"): the water's depth colour and the sun's glow, in the palettes' look block too
     private static final Item SUN_GLOW = percent("sun_glow", net.vulkanmod.visuals.render.PostProcessSettings.SUN_GLOW_MAX);
     private static final Item WATER_DEPTH = percent("water_depth", net.vulkanmod.visuals.render.PostProcessSettings.WATER_DEPTH_MAX);
+    /** The colour palette (the colour theme on the screen), on the image page and first on the colours page. */
+    private static final Item COLOUR_THEME = new Item(COLOUR_PRESET, Kind.CHOICE, ColourPresets.DEFAULT, ColourPresets.CUSTOM, Impact.NONE, null);
 
     /**
      * 2026-12-06 (the user: "대기 탭을 안개, 하늘, 날씨 세 탭으로 쪼개줘. 물 탭을 물, 바람 탭으로 쪼개줘. 조명 탭은 조명, 그림자로 쪼개줘", "프레임
@@ -257,7 +259,9 @@ public final class VisualsOptionLayout {
      */
     public static final List<Page> PAGES = List.of(
             new Page("image", List.of(
-                    new Block(GENERAL, List.of(new Item(PRESET, Kind.CHOICE, VisualsPresets.POTATO, VisualsPresets.CUSTOM, Impact.NONE, null))),
+                    //2026-12-06 (the user: "색 팔레트를 색상 테마로 바꾸고 화면 탭에서도 조정할 수 있게 추가해줘"): the colour theme under the
+                    // performance preset too (the same setting as the colours page's, two widgets kept equal: VisualsSettingsPage)
+                    new Block(GENERAL, List.of(new Item(PRESET, Kind.CHOICE, VisualsPresets.POTATO, VisualsPresets.CUSTOM, Impact.NONE, null), COLOUR_THEME)),
                     //the post-process switch: the shader window shows it in its sidebar (VisualsSettingsPage), not in this page's list
                     new Block("post", List.of(toggle(ENABLED, Impact.MEDIUM, null))),
                     new Block("tone", List.of(
@@ -388,7 +392,7 @@ public final class VisualsOptionLayout {
             // ShaderColours' colours by what they colour; the defaults are the look before the pickers, and the presets leave them alone
             new Page("colours", List.of(
                     new Block(COLOURS_FIRST, List.of(
-                            new Item(COLOUR_PRESET, Kind.CHOICE, ColourPresets.DEFAULT, ColourPresets.CUSTOM, Impact.NONE, null),
+                            COLOUR_THEME,
                             colour(Colour.DAY_SKY, null),
                             colour(Colour.SUNSET, null),
                             colour(Colour.SUNRISE, null),

@@ -36,10 +36,14 @@ public final class VTheme {
     public static final int WARN = 0xFFDB9300;
     public static final int BAD = 0xFFEC7E7E;
 
-    /** The anchor's red: a selection's bar, a switch that is on, the primary button. */
-    public static final int ACCENT = 0xFFC0302A;
-    public static final int ACCENT_HOVER = 0xFFD6423B;
-    public static final int ACCENT_SOFT = 0x40C0302A;
+    /**
+     * 2026-12-06 (the user: "모달 창에 테마 색상이 들어간 곳 중 스크롤 바, 레인지 바, 토글버튼, 적용버튼의 색상을 전부 없애줘"): the controls
+     * carry no colour. A slider's fill, a switch that is on and a choice's mark are a light grey over the dark track, lighter under the mouse.
+     */
+    public static final int CONTROL = 0xFFA8A59E;
+    public static final int CONTROL_HOVER = 0xFFD0CDC6;
+    /** A scrollbar's thumb, and under the mouse or while dragged. */
+    public static final int THUMB = 0xFF6A6863, THUMB_HOVER = 0xFF9A978F;
 
     /** A selected sidebar item (Claude's settings: a lighter band), and a row or item under the mouse. */
     public static final int SELECTED = 0xFF34332F;

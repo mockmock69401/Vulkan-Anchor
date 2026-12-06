@@ -272,13 +272,17 @@ public class SettingsModal {
         if (over) GuiRenderer.fill(s[0], s[1], s[2], s[3], VTheme.HOVER);
         int ty = s[1] + (SWITCH_ITEM - 8) / 2;
         Component name = this.master.getName().copy().withStyle(net.minecraft.ChatFormatting.BOLD);
-        if (this.master.isChanged()) name = name.copy().withStyle(style -> style.withItalic(true));
         GuiRenderer.drawString(font, name, s[0] + 6, ty, VTheme.FG);
+        //changed and not yet applied: a dot after the name, as the rows' (OptionWidget)
+        if (this.master.isChanged()) {
+            int nx = s[0] + 6 + font.width(name) + 4;
+            GuiRenderer.fill(nx, ty + 3, nx + 3, ty + 6, VTheme.WARN);
+        }
         int tw = 22, th = 10, x1 = s[2] - 6, x0 = x1 - tw, y0 = s[1] + (SWITCH_ITEM - th) / 2, y1 = y0 + th;
-        GuiRenderer.fill(x0, y0, x1, y1, on ? (over ? VTheme.ACCENT_HOVER : VTheme.ACCENT) : (over ? VTheme.FG_DISABLED : VTheme.TRACK));
+        GuiRenderer.fill(x0, y0, x1, y1, on ? (over ? VTheme.CONTROL_HOVER : VTheme.CONTROL) : (over ? VTheme.FG_DISABLED : VTheme.TRACK));
         GuiRenderer.renderBorder(x0 - 1, y0 - 1, x1 + 1, y1 + 1, 1, 0x66000000);
         int knobX = on ? x1 - 9 : x0 + 1;
-        GuiRenderer.fill(knobX, y0 + 1, knobX + 8, y1 - 1, VTheme.KNOB);
+        GuiRenderer.fill(knobX, y0 + 1, knobX + 8, y1 - 1, on ? VTheme.GROUND_DEEP : VTheme.KNOB);
         GuiRenderer.fill(knobX, y1 - 2, knobX + 8, y1 - 1, 0x40000000);
         int ly = s[3] + VTheme.MD;
         GuiRenderer.fill(s[0] + 2, ly, s[2] - 2, ly + 1, VTheme.BORDER_LINE);
@@ -306,6 +310,12 @@ public class SettingsModal {
         PageHeader header = this.page().getHeader();
         if (header == null) return null;
         return header.tooltip(this.box.contentX(), this.box.contentY(), this.box.contentWidth(), mouseX, mouseY);
+    }
+
+    /** Whether the tooltip for the mouse is the page header's and shows at once (the colour preview's). */
+    public boolean headerTooltipAtOnce(double mouseX, double mouseY) {
+        PageHeader header = this.page().getHeader();
+        return header != null && header.tooltipAtOnce() && !this.overSwitch(mouseX, mouseY);
     }
 
     /** The open page's header's box (x0, y0, x1, y1), or null when it has none. */
