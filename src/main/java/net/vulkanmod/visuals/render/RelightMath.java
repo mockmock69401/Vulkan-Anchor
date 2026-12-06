@@ -113,6 +113,23 @@ public final class RelightMath {
         return a + (b - a) * tz;
     }
 
+    /**
+     * 2026-12-06 (water's shade changed as the camera moved): lightvolume.glsl's sideSky grid corner on one horizontal axis, in world
+     * blocks, for a surface point rel blocks from the camera's block corner camera: the multiple of SIDE_GRID at or below the point's
+     * block centre, whatever the camera's block (the grid was counted from it, so it slid when the camera crossed a block).
+     */
+    public static int sideCorner(int camera, float rel) {
+        int block = camera + (int) Math.floor(rel - 0.5f);
+        return block - Math.floorMod(block, SIDE_GRID);
+    }
+
+    /** The bilinear weight of the far corner (sideCorner + SIDE_GRID) on that axis, 0..1. */
+    public static float sideWeight(int camera, float rel) {
+        float h = rel - 0.5f;
+        int cell = (int) Math.floor(h);
+        return (Math.floorMod(camera + cell, SIDE_GRID) + h - cell) / SIDE_GRID;
+    }
+
     /** Cell j (0..SIDE_STEPS-1) along a far-ring offset (x, z), as the shader's integer division gives it. */
     public static int[] sideCell(int[] far, int j) {
         return new int[]{far[0] * (j + 1) / SIDE_STEPS, far[1] * (j + 1) / SIDE_STEPS};

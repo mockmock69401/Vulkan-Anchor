@@ -55,6 +55,21 @@ class RelightMathTest {
         assertEquals(7f, RelightMath.waterLiftedSky(7, 0.1f), 0f);
     }
 
+    /** 2026-12-06: the side sky's grid stays on the world when the camera crosses a block (the water's shade kept its shape) */
+    @Test
+    void theSideGridStaysOnTheWorld() {
+        //World x 103.7 seen from the camera's block 100 and from 101: one corner (100), one weight ((103.7 - 0.5 - 100)/4)
+        assertEquals(100, RelightMath.sideCorner(100, 3.7f));
+        assertEquals(100, RelightMath.sideCorner(101, 2.7f));
+        assertEquals(0.8f, RelightMath.sideWeight(100, 3.7f), 1e-5f);
+        assertEquals(0.8f, RelightMath.sideWeight(101, 2.7f), 1e-5f);
+        //Negative coordinates: world x -3.8 (h -4.3) lies in the grid cell from -8
+        assertEquals(-8, RelightMath.sideCorner(-5, 1.2f));
+        assertEquals(-8, RelightMath.sideCorner(-3, -0.8f));
+        assertEquals(0.925f, RelightMath.sideWeight(-5, 1.2f), 1e-5f);
+        assertEquals(0.925f, RelightMath.sideWeight(-3, -0.8f), 1e-5f);
+    }
+
     /** 2026-11-20: water whose sky light is already full (sunlit, lifted to 15) keeps 15 whatever it sees sideways, so the shader skips the walk. */
     @Test
     void fullSkyLightSkipsTheSideWalk() {
