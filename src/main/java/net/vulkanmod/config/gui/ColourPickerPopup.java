@@ -6,6 +6,7 @@ import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.vulkanmod.config.gui.render.GuiRenderer;
 import net.vulkanmod.config.gui.util.ColourPickerMath;
+import net.vulkanmod.config.gui.util.VTheme;
 import net.vulkanmod.config.option.ColourOption;
 import org.lwjgl.glfw.GLFW;
 
@@ -20,12 +21,15 @@ public class ColourPickerPopup {
     public static final int WIDTH = 272, HEIGHT = 166;
     private static final int SV = 104, HUE_WIDTH = 12, SLIDER = 82, BUTTON_HEIGHT = 20;
     private static final int NONE = 0, SQUARE = 1, HUE = 2, RED = 3, GREEN = 4, BLUE = 5;
-    private static final int PANEL = 0xF0202020, EDGE = 0xFFA0A0A0, TEXT = 0xFFFFFFFF, MUTED = 0xFFB0B0B0;
+    //2026-12-06: the settings' tokens (VTheme)
+    private static final int PANEL = VTheme.GROUND, EDGE = VTheme.BORDER_LINE, TEXT = VTheme.FG, MUTED = VTheme.FG_MUTED;
 
     private final ColourOption option;
     private final Component title;
     private final int opened;
-    private final int x, y;
+    private int x, y;
+    /** 2026-12-06: a box the dim leaves clear (the colours page's preview, to see a pick on it), or null. */
+    private int[] clear;
     private float hue, saturation, value;
     private int rgb;
     private int dragging = NONE;
@@ -40,6 +44,16 @@ public class ColourPickerPopup {
         this.x = Math.max(4, (screenWidth - WIDTH) / 2);
         this.y = Math.max(4, (screenHeight - HEIGHT) / 2);
         this.setRgb(this.opened, true);
+    }
+
+    /**
+     * 2026-12-06: keeps the box x0, y0, x1, y1 clear of the dim (the colours page's preview) and moves the picker under it, or over it,
+     * when the screen has room.
+     */
+    public void keepClear(int x0, int y0, int x1, int y1, int screenHeight) {
+        this.clear = new int[]{x0, y0, x1, y1};
+        if (y1 + 6 + HEIGHT <= screenHeight - 4) this.y = y1 + 6;
+        else if (y0 - 6 - HEIGHT >= 4) this.y = y0 - 6 - HEIGHT;
     }
 
     public ColourOption option() {
@@ -116,10 +130,18 @@ public class ColourPickerPopup {
 
     public void render(double mouseX, double mouseY, int screenWidth, int screenHeight) {
         Font font = Minecraft.getInstance().font;
-        GuiRenderer.fill(0, 0, screenWidth, screenHeight, 0x80000000);
-        GuiRenderer.fill(this.x, this.y, this.x + WIDTH, this.y + HEIGHT, PANEL);
-        GuiRenderer.renderBorder(this.x, this.y, this.x + WIDTH, this.y + HEIGHT, 1, EDGE);
-        GuiRenderer.drawString(font, this.title, this.x + 8, this.y + 8, TEXT);
+        int dim = 0x80000000;
+        if (this.clear == null) {
+            GuiRenderer.fill(0, 0, screenWidth, screenHeight, dim);
+        } else {
+            int[] c = this.clear;
+            GuiRenderer.fill(0, 0, screenWidth, c[1], dim);
+            GuiRenderer.fill(0, c[3], screenWidth, screenHeight, dim);
+            GuiRenderer.fill(0, c[1], c[0], c[3], dim);
+            GuiRenderer.fill(c[2], c[1], screenWidth, c[3], dim);
+        }
+        GuiRenderer.frame(this.x, this.y, this.x + WIDTH, this.y + HEIGHT, PANEL);
+        GuiRenderer.drawString(font, this.title.copy().withStyle(net.minecraft.ChatFormatting.BOLD), this.x + 8, this.y + 8, TEXT);
 
         //the saturation (across) / value (down) square at this hue, one column at a time
         int sx = this.squareX(), sy = this.squareY();
@@ -179,8 +201,9 @@ public class ColourPickerPopup {
 
     private static void button(Font font, int[] r, Component text, double mx, double my) {
         boolean hover = in(mx, my, r);
-        GuiRenderer.fill(r[0], r[1], r[0] + r[2], r[1] + r[3], hover ? 0xC0505050 : 0xC0303030);
-        GuiRenderer.renderBorder(r[0], r[1], r[0] + r[2], r[1] + r[3], 1, hover ? 0xFFFFFFFF : EDGE);
+        GuiRenderer.fill(r[0], r[1], r[0] + r[2], r[1] + r[3], hover ? VTheme.SELECTED : VTheme.GROUND_DEEP);
+        GuiRenderer.renderBorder(r[0], r[1], r[0] + r[2], r[1] + r[3], 1, hover ? VTheme.FG_MUTED : EDGE);
+        GuiRenderer.fill(r[0] + 1, r[1] + 1, r[0] + r[2] - 1, r[1] + 2, VTheme.FRAME_HIGHLIGHT);
         GuiRenderer.drawCenteredString(font, text, r[0] + r[2] / 2, r[1] + (r[3] - 8) / 2, TEXT);
     }
 

@@ -39,6 +39,7 @@ import java.util.List;
  * cmd COMMAND          run a server command as the server, its output logged (tp, time, weather, gamemode, locate ...)
  * ccmd COMMAND         run a client command as the player would type it
  * rd CHUNKS            set the render distance as the options screen does
+ * lang CODE            switch the game's language (ko_kr, en_us) as the language screen does (wait a few seconds after it)
  * fov DEGREES          set the field of view
  * zoom DEGREES         force the rendered field of view, below the options' 30 (a spyglass); 0 stops
  * key NAME             press a key mapping once, as a tap (key.attack, key.use, a mod's key name)
@@ -259,6 +260,13 @@ public final class VisualsPilot {
                 case "ccmd" -> {
                     if (mc.player == null) return -1;
                     if (!ClientCommandHandler.runCommand(arg)) VisualsLog.warn("Visuals pilot: not a client command: " + arg);
+                    return 1;
+                }
+                case "lang" -> {
+                    //2026-12-06: the game's language (ko_kr), as the language screen sets it; the resources reload over the next seconds
+                    mc.getLanguageManager().setSelected(arg);
+                    mc.options.languageCode = arg;
+                    mc.reloadResourcePacks();
                     return 1;
                 }
                 case "rd" -> {

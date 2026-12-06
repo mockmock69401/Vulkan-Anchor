@@ -6,9 +6,9 @@ import net.minecraft.client.gui.narration.NarratableEntry;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.network.chat.Component;
 import net.vulkanmod.config.gui.render.GuiRenderer;
+import net.vulkanmod.config.gui.util.VTheme;
 import net.vulkanmod.config.option.Option;
 import net.vulkanmod.config.option.PerformanceImpact;
-import net.vulkanmod.vulkan.util.ColorUtil;
 import org.jetbrains.annotations.NotNull;
 
 public abstract class OptionWidget<O extends Option<?>> extends VAbstractWidget implements NarratableEntry {
@@ -18,6 +18,8 @@ public abstract class OptionWidget<O extends Option<?>> extends VAbstractWidget 
     protected Component displayedValue;
 
     protected boolean controlHovered;
+    /** 2026-12-06: room left of the name (a led fold's header draws its chevron there, VOptionList). */
+    public int nameIndent;
 
     final O option;
 
@@ -91,16 +93,9 @@ public abstract class OptionWidget<O extends Option<?>> extends VAbstractWidget 
 
     public void renderWidget(double mouseX, double mouseY) {
         Minecraft minecraftClient = Minecraft.getInstance();
+        this.renderRowHover();
 
-        int xPadding = 0;
-        int yPadding = 0;
-
-        int color = ColorUtil.ARGB.pack(0.0f, 0.0f, 0.0f, 0.45f);
-        GuiRenderer.fill(this.x - xPadding, this.y - yPadding, this.x + this.width + xPadding, this.y + this.height + yPadding, color);
-
-        this.renderHovering(0, 0);
-
-        color = this.active ? 0xFFFFFFFF : 0xFFA0A0A0;
+        int color = this.active ? VTheme.FG : VTheme.FG_DISABLED;
 
         Font textRenderer = minecraftClient.font;
         Component nameComp = this.getName();
@@ -112,7 +107,7 @@ public abstract class OptionWidget<O extends Option<?>> extends VAbstractWidget 
         GuiRenderer.drawString(
                 textRenderer,
                 nameComp.getVisualOrderText(),
-                this.x + 8,
+                this.x + 8 + this.nameIndent,
                 this.y + (this.height - 8) / 2,
                 color
         );
@@ -122,15 +117,27 @@ public abstract class OptionWidget<O extends Option<?>> extends VAbstractWidget 
         this.renderControls(mouseX, mouseY);
     }
 
+    /** 2026-12-06 (the user: "호버할 때 제외하곤 카드(상자형태) 사용은 자제"): the mouse over the row gives it a light box and marks its left edge in the accent. */
+    protected void renderRowHover() {
+        float hover = this.active && this.visible ? this.getHoverMultiplier(150) : 0;
+        if (hover > 0) {
+            GuiRenderer.fill(this.x, this.y + 1, this.x + this.width, this.y + this.height, VTheme.alpha(VTheme.HOVER, hover));
+            GuiRenderer.renderBorder(this.x, this.y + 1, this.x + this.width, this.y + this.height, 1, VTheme.alpha(VTheme.BORDER_LINE, hover));
+            GuiRenderer.fill(this.x + 1, this.y + 3, this.x + 3, this.y + this.height - 2, VTheme.alpha(VTheme.ACCENT, hover));
+        }
+    }
+
     private void renderInline() {
         if (this.inlineLabel == null) return;
         int x0 = this.inlineX(), y0 = this.y + INLINE_INSET, x1 = x0 + this.inlineWidth(), y1 = this.y + this.height - INLINE_INSET;
-        int fill = this.inlineHovered ? ColorUtil.ARGB.pack(1.0f, 1.0f, 1.0f, 0.18f) : ColorUtil.ARGB.pack(0.0f, 0.0f, 0.0f, 0.35f);
-        GuiRenderer.fill(x0, y0, x1, y1, fill);
-        GuiRenderer.renderBorder(x0, y0, x1, y1, 1, this.active ? 0xFFB0B0B0 : 0xFF606060);
+        //a text button: muted, boxed only under the mouse
+        if (this.inlineHovered) {
+            GuiRenderer.fill(x0, y0, x1, y1, VTheme.SELECTED);
+            GuiRenderer.renderBorder(x0, y0, x1, y1, 1, VTheme.FG_MUTED);
+        }
         Font font = Minecraft.getInstance().font;
         GuiRenderer.drawString(font, this.inlineLabel.getVisualOrderText(), x0 + INLINE_PADDING, this.y + (this.height - 8) / 2,
-                this.active ? 0xFFFFFFFF : 0xFFA0A0A0);
+                !this.active ? VTheme.FG_DISABLED : this.inlineHovered ? VTheme.FG : VTheme.FG_MUTED);
     }
 
     protected abstract void renderControls(double mouseX, double mouseY);

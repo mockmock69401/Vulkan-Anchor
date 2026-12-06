@@ -8,6 +8,8 @@ public class OptionPage {
     public OptionBlock[] optionBlocks;
     private VOptionList optionList;
     private int order;
+    /** 2026-12-06: what the page shows above its list (the colours page's preview), or null. */
+    private net.vulkanmod.config.gui.PageHeader header;
 
     public OptionPage(String name, OptionBlock[] optionBlocks) {
         this.name = name;
@@ -17,6 +19,15 @@ public class OptionPage {
     public void createList(int x, int y, int width, int height, int itemHeight) {
         this.optionList = new VOptionList(x, y, width, height, itemHeight);
         this.optionList.addAll(optionBlocks);
+    }
+
+    public OptionPage setHeader(net.vulkanmod.config.gui.PageHeader header) {
+        this.header = header;
+        return this;
+    }
+
+    public net.vulkanmod.config.gui.PageHeader getHeader() {
+        return this.header;
     }
 
     public VOptionList getOptionList() {

@@ -62,6 +62,37 @@ public abstract class GuiRenderer {
         GuiRenderer.fill(x1 - width, y0 + width, x1, y1 - width, color);
     }
 
+    /**
+     * 2026-12-06: a window in Minecraft's way (a black outline, a faint highlight along its top and left inside it) over fill: the
+     * shader settings modal and the colour picker.
+     */
+    public static void frame(int x0, int y0, int x1, int y1, int fill) {
+        fill(x0, y0, x1, y1, fill);
+        renderBorder(x0 - 1, y0 - 1, x1 + 1, y1 + 1, 1, net.vulkanmod.config.gui.util.VTheme.FRAME_OUTER);
+        int hl = net.vulkanmod.config.gui.util.VTheme.FRAME_HIGHLIGHT;
+        fill(x0, y0, x1, y0 + 1, hl);
+        fill(x0, y0 + 1, x0 + 1, y1, hl);
+    }
+
+    /** 2026-12-06: a small pixel chevron 5 wide with its corner at (x, y): pointing right (closed) or down (open). */
+    public static void chevron(int x, int y, boolean open, int colour) {
+        if (open) {
+            //down: rows of 5, 3, 1
+            for (int r = 0; r < 3; r++) fill(x + r, y + 1 + r, x + 5 - r, y + 2 + r, colour);
+        } else {
+            //right: columns of 5, 3, 1
+            for (int c = 0; c < 3; c++) fill(x + 1 + c, y + c, x + 2 + c, y + 5 - c, colour);
+        }
+    }
+
+    /** 2026-12-06: a small pixel cross (the modal's close button), size x size at (x, y). */
+    public static void cross(int x, int y, int size, int colour) {
+        for (int i = 0; i < size; i++) {
+            fill(x + i, y + i, x + i + 1, y + i + 1, colour);
+            fill(x + size - 1 - i, y + i, x + size - i, y + i + 1, colour);
+        }
+    }
+
     public static void drawString(Font font, Component component, int x, int y, int color) {
         drawString(font, component.getVisualOrderText(), x, y, color);
     }

@@ -4,27 +4,44 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.events.GuiEventListener;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.Mth;
 import net.vulkanmod.config.gui.render.GuiRenderer;
+import net.vulkanmod.config.gui.util.VTheme;
 import net.vulkanmod.config.gui.widget.OptionWidget;
 import net.vulkanmod.config.gui.widget.VAbstractWidget;
 import net.vulkanmod.config.option.Option;
-import net.vulkanmod.vulkan.util.ColorUtil;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
+/**
+ * An option page's scrolling list. 2026-12-06 (the user: the artifact dashboard's design; "호버할 때 제외하곤 카드(상자형태) 사용은
+ * 자제"): each block is its rows under its bold title, a hairline between them and no box (a row shows one only under the mouse), its
+ * note a warning caption below it; a block's folds (OptionBlock.Fold) are accordions whose rows
+ * show only while open. Which folds are open is kept for the session (OPEN), so an Apply, which rebuilds the lists, leaves them as they were.
+ */
 public class VOptionList extends GuiElement {
+    /** The keys of the open folds (OptionBlock.Fold.key), for the session. */
+    private static final Set<String> OPEN = new HashSet<>();
+
     private final List<Entry> children = new ObjectArrayList<>();
+    /** The entries shown: every one but the rows of a closed fold (layout()). */
+    private final List<Entry> shown = new ObjectArrayList<>();
     boolean scrolling = false;
     float scrollAmount = 0.0f;
     int itemWidth;
-    int totalItemHeight;
     int itemHeight;
-    int itemMargin;
     int listLength = 0;
     Entry focused;
+    private int blockCount;
+
+    /** The indent of a fold's rows under its header. */
+    private static final int FOLD_INDENT = 10;
 
     public VOptionList(int x, int y, int width, int height, int itemHeight) {
         this.setPosition(x, y, width, height);
@@ -34,74 +51,118 @@ public class VOptionList extends GuiElement {
 
         this.itemWidth = this.width - 7;
         this.itemHeight = itemHeight;
-        this.itemMargin = 3;
-        this.totalItemHeight = this.itemHeight + this.itemMargin;
     }
 
-    @SuppressWarnings("unused")
-    public void addButton(OptionWidget<?> widget) {
-        this.addEntry(new Entry(widget, widget.x, widget.width, this.itemMargin));
+    public static boolean isOpen(String foldKey) {
+        return OPEN.contains(foldKey);
+    }
+
+    /** Opens or closes the fold key in every list (it takes effect in a list at its next layout, which toggleFold runs). */
+    public static void setOpen(String foldKey, boolean open) {
+        if (open) OPEN.add(foldKey);
+        else OPEN.remove(foldKey);
+    }
+
+    /** Opens or closes a fold of this list (by its key, or the key's last part) and lays it out again; false when it has none such. */
+    public boolean setFoldOpen(String foldKey, boolean open) {
+        for (Entry e : this.children) {
+            if (e.heads != null && (e.heads.key().equals(foldKey) || e.heads.key().endsWith("." + foldKey))) {
+                setOpen(e.heads.key(), open);
+                this.layout();
+                return true;
+            }
+        }
+        return false;
     }
 
     public void addAll(OptionBlock[] blocks) {
         for (OptionBlock block : blocks) {
+            int b = this.blockCount++;
             int x0 = this.x;
             int width = this.itemWidth;
             int height = this.itemHeight;
 
             String title = block.title();
             if (title != null && !title.isEmpty()) {
-                this.addEntry(Entry.text(Kind.TITLE, title, 10, 0xFFFFFFFF));
+                this.children.add(Entry.text(Kind.TITLE, title, b));
             }
 
             var options = block.options();
-            String[] subtitles = block.subtitles();
             for (int i = 0; i < options.length; i++) {
-                if (subtitles != null && i < subtitles.length && subtitles[i] != null) {
-                    this.addEntry(Entry.text(Kind.SUBTITLE, subtitles[i], i == 0 ? 2 : 8, SUBTITLE_COLOUR));
-                }
+                OptionBlock.Fold fold = block.foldOf(i);
+                boolean header = fold != null && i == fold.start();
                 OptionWidget<?> widget = options[i].getWidget();
-                widget.setDimensions(x0, 0, width, height);
-                this.addEntry(new Entry(widget, x0, width, this.itemMargin));
+                widget.nameIndent = 0;
+                if (header && !fold.led()) {
+                    //a fold headed by its title: a row of its own above its options
+                    Entry h = Entry.text(Kind.FOLD, fold.title(), b);
+                    h.heads = fold;
+                    h.foldOptions = java.util.Arrays.copyOfRange(options, fold.start(), fold.start() + fold.count());
+                    this.children.add(h);
+                }
+                Entry e;
+                if (header && fold.led()) {
+                    //a fold headed by its first option: that option's row, a chevron before its name
+                    widget.nameIndent = 10;
+                    widget.setDimensions(x0, 0, width, height);
+                    e = new Entry(Kind.FOLD, widget, x0, width, null, b);
+                    e.heads = fold;
+                    e.foldOptions = java.util.Arrays.copyOfRange(options, fold.start() + 1, fold.start() + fold.count());
+                } else {
+                    boolean inside = fold != null;
+                    int indent = inside ? FOLD_INDENT : 0;
+                    widget.setDimensions(x0 + indent, 0, width - indent, height);
+                    e = new Entry(Kind.WIDGET, widget, x0 + indent, width - indent, null, b);
+                    if (inside) e.in = fold;
+                }
+                this.children.add(e);
             }
 
             String note = block.note();
             if (note != null && !note.isEmpty()) {
                 var font = Minecraft.getInstance().font;
+                boolean first = true;
                 for (var line : font.getSplitter().splitLines(note, width - 16, net.minecraft.network.chat.Style.EMPTY)) {
-                    this.addEntry(Entry.text(Kind.NOTE, line.getString(), 2, NOTE_COLOUR));
+                    Entry n = Entry.text(Kind.NOTE, line.getString(), b);
+                    n.firstNote = first;
+                    first = false;
+                    this.children.add(n);
                 }
             }
 
-            this.addEntry(Entry.text(Kind.SPACER, null, 10, 0));
+            this.children.add(Entry.text(Kind.SPACER, null, b));
         }
+        this.layout();
     }
 
-    private void addEntry(Entry entry) {
-        this.children.add(entry);
-        this.listLength += entry.getTotalHeight();
-    }
-
-    @SuppressWarnings("unused")
-    public void clearEntries() {
-        this.listLength = 0;
-        this.children.clear();
+    /** Works out the rows shown (a closed fold's are not), which spacers divide, and the list's length; keeps the scroll in range. */
+    public void layout() {
+        this.shown.clear();
+        for (Entry e : this.children) {
+            if (e.in == null || OPEN.contains(e.in.key())) this.shown.add(e);
+        }
+        //a block's spacer divides it from the next; the list's last has nothing under it
+        for (int i = 0; i < this.shown.size(); i++) {
+            Entry e = this.shown.get(i);
+            if (e.kind == Kind.SPACER) e.divides = i + 1 < this.shown.size();
+        }
+        int length = 0;
+        for (Entry e : this.shown) length += e.getTotalHeight();
+        this.listLength = length;
+        this.setScrollAmount(this.scrollAmount);
     }
 
     protected void updateScrollingState(double mouseX, int button) {
         this.scrolling = button == 0 && mouseX >= (double) this.getScrollbarPosition() && mouseX < (double) (this.getScrollbarPosition() + 6);
     }
 
-    protected float getScrollAmount() {
+    /** The scroll in pixels from the top (2026-12-06: kept across an Apply, VOptionScreen). */
+    public float getScrollAmount() {
         return scrollAmount;
     }
 
     public void setScrollAmount(double d) {
         this.scrollAmount = (float) Mth.clamp(d, 0.0, this.getMaxScroll());
-    }
-
-    private int getItemCount() {
-        return this.children.size();
     }
 
     GuiEventListener getFocused() {
@@ -117,6 +178,13 @@ public class VOptionList extends GuiElement {
         this.updateScrollingState(mouseX, button);
         if (this.isMouseOver(mouseX, mouseY)) {
             Entry entry = this.getEntryAtPos(mouseX, mouseY);
+            if (entry != null && entry.heads != null && button == 0 && entry.togglesAt(mouseX)) {
+                //a fold's header (left of a led fold's control): open or close it
+                Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
+                setOpen(entry.heads.key(), !isOpen(entry.heads.key()));
+                this.layout();
+                return true;
+            }
             if (entry != null && entry.mouseClicked(mouseX, mouseY, button)) {
                 setFocused(entry);
                 entry.setFocused(true);
@@ -173,7 +241,7 @@ public class VOptionList extends GuiElement {
     }
 
     public boolean mouseScrolled(double mouseX, double mouseY, double yScroll) {
-        this.setScrollAmount(this.getScrollAmount() - yScroll * (double) this.totalItemHeight / 2.0);
+        this.setScrollAmount(this.getScrollAmount() - yScroll * (double) this.itemHeight / 2.0);
         return true;
     }
 
@@ -191,14 +259,12 @@ public class VOptionList extends GuiElement {
 
     @Nullable
     protected VOptionList.Entry getEntryAtPos(double x, double y) {
-        int x0 = this.x;
-
-        if (x > this.getScrollbarPosition() || x < (double) x0)
+        if (x > this.getScrollbarPosition() || x < (double) this.x || y < this.y || y > this.getBottom())
             return null;
 
-        for (var entry : this.children) {
-            VAbstractWidget widget = entry.widget;
-            if (widget != null && y >= widget.y && y <= widget.y + widget.height) {
+        for (var entry : this.shown) {
+            if (!entry.isRow()) continue;
+            if (y >= entry.top && y < entry.top + this.itemHeight) {
                 return entry;
             }
         }
@@ -219,7 +285,6 @@ public class VOptionList extends GuiElement {
         this.renderList(mouseX, mouseY);
         GuiRenderer.disableScissor();
 
-                     
         int maxScroll = this.getMaxScroll();
         if (maxScroll > 0) {
             RenderSystem.enableBlend();
@@ -236,11 +301,9 @@ public class VOptionList extends GuiElement {
             int scrollbarPosition = this.getScrollbarPosition();
             int thickness = 3;
 
-            int backgroundColor = ColorUtil.ARGB.pack(0.8f, 0.8f, 0.8f, 0.2f);
-            GuiRenderer.fill(scrollbarPosition, this.getY(), scrollbarPosition + thickness, this.getY() + height, backgroundColor);
-
-            int barColor = ColorUtil.ARGB.pack(0.3f, 0.0f, 0.0f, 0.6f);
-            GuiRenderer.fill(scrollbarPosition, barY, scrollbarPosition + thickness, barY + barHeight, barColor);
+            GuiRenderer.fill(scrollbarPosition, this.getY(), scrollbarPosition + thickness, this.getY() + height, VTheme.alpha(VTheme.TRACK, 0.5f));
+            boolean over = this.scrolling || (mouseX >= scrollbarPosition - 1 && mouseX < scrollbarPosition + 6 && mouseY >= barY && mouseY < barY + barHeight);
+            GuiRenderer.fill(scrollbarPosition, barY, scrollbarPosition + thickness, barY + barHeight, over ? VTheme.ACCENT_HOVER : VTheme.ACCENT);
         }
     }
 
@@ -255,109 +318,136 @@ public class VOptionList extends GuiElement {
         if (!this.isMouseOver(mouseX, mouseY))
             return null;
 
-        for (VOptionList.Entry entry : this.children) {
+        for (VOptionList.Entry entry : this.shown) {
             var widget = entry.widget;
 
             if (widget == null || !widget.isMouseOver(mouseX, mouseY))
                 continue;
+            //a led fold's header shows its option's tooltip only over the option, not over its chevron
+            if (entry.heads != null && widget instanceof OptionWidget<?> ow && mouseX < ow.x + 8 + ow.nameIndent) return null;
             return widget;
         }
         return null;
     }
 
     protected void renderList(int mouseX, int mouseY) {
-        int itemCount = this.getItemCount();
-
         int rowTop = this.y - (int) this.getScrollAmount();
-        for (int j = 0; j < itemCount; ++j) {
-            VOptionList.Entry entry = this.getEntry(j);
-
-            if (rowTop + entry.getTotalHeight() >= this.y && rowTop <= (this.y + this.height)) {
+        boolean overList = this.isMouseOver(mouseX, mouseY);
+        for (Entry entry : this.shown) {
+            entry.top = rowTop;
+            int h = entry.getTotalHeight();
+            if (rowTop + h >= this.y && rowTop <= (this.y + this.height)) {
                 boolean updateState = this.focused == null;
-                entry.render(rowTop, mouseX, mouseY, updateState, this.x, this.itemWidth);
+                entry.render(rowTop, overList ? mouseX : -1, overList ? mouseY : -1, updateState, this.x, this.itemWidth, this.itemHeight);
             } else if (entry.widget != null) {
                 //2026-11-29: an option scrolled out of view still moves with the list, so the mouse (a hover, a click) cannot
                 // find it where it was last drawn
                 entry.widget.y = rowTop;
             }
 
-            rowTop += entry.getTotalHeight();
+            rowTop += h;
         }
-    }
-
-    private Entry getEntry(int j) {
-        return this.children.get(j);
     }
 
     protected boolean isValidClickButton(int i) {
         return i == 0;
     }
 
-    /** A block's note under its options: a warning colour. */
-    private static final int NOTE_COLOUR = 0xFFFFC870;
-    /** 2026-11-29: a subtitle's text (grey, under the white titles), and the hairline under a block's title. */
-    private static final int SUBTITLE_COLOUR = 0xFFAAAAAA;
-    private static final int TITLE_RULE = 0x55FFFFFF;
+    /** What a row of the list is: an option, a fold's header (its title or its first option), a block's title, a line of its note, a gap. */
+    enum Kind {WIDGET, FOLD, TITLE, NOTE, SPACER}
 
-    /** What a row of the list is: an option, a block's title, a subtitle in a block, a line of a block's note, or a gap. */
-    enum Kind {WIDGET, TITLE, SUBTITLE, NOTE, SPACER}
+    /** The gap between two blocks, its divider in the middle. */
+    private static final int SPACER = 2 * VTheme.LG;
 
     protected static class Entry implements GuiEventListener {
         final Kind kind;
         final VAbstractWidget widget;
-        /** An option's x and width in the list (an option under a subtitle is indented). */
+        /** An option's x and width in the list (an option in a fold is indented). */
         final int widgetX, widgetWidth;
-        /** The space above a text row, or below an option. */
-        final int margin;
         final String text;
-        final int textColour;
+        /** The block (card) the entry is in, by its index in the list. */
+        final int block;
+        /** The fold whose rows this option is in (null: always shown), and the fold this entry heads (null: none). */
+        OptionBlock.Fold in, heads;
+        /** A header's folded options (to show whether any changed). */
+        Option<?>[] foldOptions;
+        boolean firstNote, divides;
+        /** Where the entry was drawn last (the list's mouse finds rows by it). */
+        int top;
 
-        private Entry(OptionWidget<?> widget, int widgetX, int widgetWidth, int margin) {
-            this(Kind.WIDGET, widget, widgetX, widgetWidth, margin, null, 0);
-        }
-
-        private Entry(Kind kind, VAbstractWidget widget, int widgetX, int widgetWidth, int margin, String text, int textColour) {
+        private Entry(Kind kind, VAbstractWidget widget, int widgetX, int widgetWidth, String text, int block) {
             this.kind = kind;
             this.widget = widget;
             this.widgetX = widgetX;
             this.widgetWidth = widgetWidth;
-            this.margin = margin;
             this.text = text;
-            this.textColour = textColour;
+            this.block = block;
         }
 
-        static Entry text(Kind kind, String text, int margin, int colour) {
-            return new Entry(kind, null, 0, 0, margin, text, colour);
+        static Entry text(Kind kind, String text, int block) {
+            return new Entry(kind, null, 0, 0, text, block);
         }
 
-        public void render(int y, int mouseX, int mouseY, boolean updateState, int listX, int listWidth) {
+        /** A row of a card: an option or a fold's header. */
+        boolean isRow() {
+            return this.kind == Kind.WIDGET || this.kind == Kind.FOLD;
+        }
+
+        /** Whether a click at mouseX opens or closes the fold this heads (a led header: left of its option's control). */
+        boolean togglesAt(double mouseX) {
+            if (this.heads == null) return false;
+            if (this.widget instanceof OptionWidget<?> w) return mouseX < w.controlX - 4;
+            return true;
+        }
+
+        private boolean anyChanged() {
+            if (this.foldOptions == null) return false;
+            for (Option<?> o : this.foldOptions) if (o.isChanged()) return true;
+            return false;
+        }
+
+        public void render(int y, int mouseX, int mouseY, boolean updateState, int listX, int listWidth, int rowHeight) {
             var font = Minecraft.getInstance().font;
             switch (this.kind) {
                 case TITLE -> {
-                    //a block's title: bold, a hairline across the list under it
-                    int textY = y + this.margin;
-                    GuiRenderer.drawString(font, Component.literal(this.text).withStyle(net.minecraft.ChatFormatting.BOLD), listX + 2, textY, this.textColour);
-                    int ruleY = textY + font.lineHeight + 2;
-                    GuiRenderer.fill(listX + 2, ruleY, listX + listWidth, ruleY + 1, TITLE_RULE);
-                    return;
-                }
-                case SUBTITLE -> {
-                    //a subtitle: its name in grey, aligned with the options' names
-                    GuiRenderer.drawString(font, Component.literal(this.text), listX + 8, y + this.margin, this.textColour);
+                    //a block's title: a heading above its card
+                    GuiRenderer.drawString(font, Component.literal(this.text).withStyle(net.minecraft.ChatFormatting.BOLD), listX + 2, y + 6, VTheme.FG);
                     return;
                 }
                 case NOTE -> {
-                    GuiRenderer.drawString(font, Component.literal(this.text), listX + 8, y + this.margin, this.textColour);
+                    //a block's note: a warning caption under its card
+                    GuiRenderer.drawString(font, Component.literal(this.text), listX + 8, y + (this.firstNote ? 4 : 1), VTheme.WARN);
                     return;
                 }
                 case SPACER -> {
+                    //2026-12-06 (the user: "아코디언 사이 구분선 없애고 상위항목 (날씨, 상호작용, 하늘 등) 사이에 구분선을 넣어줘"): the one
+                    //hairline in a list runs between its blocks; rows and folds have none
+                    if (this.divides) GuiRenderer.fill(listX + 2, y + SPACER / 2, listX + listWidth - 2, y + SPACER / 2 + 1, VTheme.BORDER_LINE);
                     return;
                 }
                 default -> {
                 }
             }
 
-            //an option: back in its own place if another list (the search results) moved it
+            if (this.widget == null) {
+                //a fold headed by its title: chevron, title, then how many settings it holds (and a dot when one of them changed)
+                boolean open = isOpen(this.heads.key());
+                boolean over = mouseX >= listX && mouseX < listX + listWidth && mouseY >= y && mouseY < y + rowHeight;
+                if (over) {
+                    GuiRenderer.fill(listX, y + 1, listX + listWidth, y + rowHeight, VTheme.HOVER);
+                    GuiRenderer.renderBorder(listX, y + 1, listX + listWidth, y + rowHeight, 1, VTheme.BORDER_LINE);
+                }
+                int ty = y + (rowHeight - 8) / 2;
+                GuiRenderer.chevron(listX + 8, ty + 1, open, over ? VTheme.FG : VTheme.FG_MUTED);
+                GuiRenderer.drawString(font, Component.literal(this.text), listX + 18, ty, VTheme.FG);
+                Component count = Component.translatable("vulkanmod.options.fold.count", this.foldOptions.length);
+                int cx = listX + listWidth - 8 - font.width(count);
+                GuiRenderer.drawString(font, count, cx, ty, VTheme.FG_MUTED);
+                if (this.anyChanged()) GuiRenderer.fill(cx - 8, ty + 3, cx - 5, ty + 6, VTheme.WARN);
+                return;
+            }
+
+            //an option: back in its own place if another list moved it
             if (widget.x != this.widgetX || widget.width != this.widgetWidth) {
                 ((OptionWidget<?>) widget).setDimensions(this.widgetX, y, this.widgetWidth, widget.height);
             }
@@ -367,16 +457,25 @@ public class VOptionList extends GuiElement {
                 widget.updateState(mouseX, mouseY);
 
             widget.render(mouseX, mouseY);
+
+            if (this.heads != null) {
+                boolean open = isOpen(this.heads.key());
+                boolean over = mouseX >= listX && mouseX < ((OptionWidget<?>) widget).controlX - 4 && mouseY >= y && mouseY < y + rowHeight;
+                GuiRenderer.chevron(widget.x + 7, y + (rowHeight - 8) / 2 + 1, open, over ? VTheme.FG : VTheme.FG_MUTED);
+                if (!open && this.anyChanged()) {
+                    int nx = widget.x + 8 + ((OptionWidget<?>) widget).nameIndent + font.width(((OptionWidget<?>) widget).getName()) + 4;
+                    GuiRenderer.fill(nx, y + rowHeight / 2 - 1, nx + 3, y + rowHeight / 2 + 2, VTheme.WARN);
+                }
+            }
         }
 
         public int getTotalHeight() {
             var font = Minecraft.getInstance().font;
             return switch (this.kind) {
-                case TITLE -> this.margin + font.lineHeight + 8;
-                case SUBTITLE -> this.margin + font.lineHeight + 4;
-                case NOTE -> this.margin + font.lineHeight;
-                case SPACER -> this.margin;
-                case WIDGET -> widget.height + this.margin;
+                case TITLE -> font.lineHeight + 10;
+                case NOTE -> font.lineHeight + (this.firstNote ? 4 : 1);
+                case SPACER -> SPACER;
+                case WIDGET, FOLD -> this.widget != null ? this.widget.getHeight() : 20;
             };
         }
 

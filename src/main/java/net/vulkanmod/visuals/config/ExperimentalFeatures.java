@@ -125,13 +125,30 @@ public final class ExperimentalFeatures {
         void set(VisualsConfig c, boolean on);
     }
 
-    /** The page's blocks, each with its entries in ENTRIES' order. */
+    /**
+     * 2026-12-06 (the user: "유성은 하나로 아코디언으로 묶어도 문제없어 보여. 이런 부분들을 찾아내서 정리해봐줘"): the page's accordions, each over
+     * size entries in ENTRIES' order from first; led, its first entry (a switch) heads it, else its title is KEY_PREFIX + "group." + key.
+     */
+    static final List<VisualsOptionLayout.Group> GROUPS = List.of(
+            new VisualsOptionLayout.Group("sandstorm", "sandstorm_grain_size", 2, false),
+            new VisualsOptionLayout.Group("blizzard", "blizzard_flake_size", 2, false),
+            new VisualsOptionLayout.Group("footprints", "footprint_depth", 2, false),
+            new VisualsOptionLayout.Group("water_wakes", "water_wakes", 2, true),
+            new VisualsOptionLayout.Group("lens_water", "lens_water", 2, true),
+            new VisualsOptionLayout.Group("star_twinkle", "star_twinkle", 2, true),
+            new VisualsOptionLayout.Group("meteors", "meteors", 9, true));
+
+    /** The page's blocks, each with its entries in ENTRIES' order and its accordions (GROUPS). */
     static List<Block> blocks() {
         List<Block> blocks = new ArrayList<>();
         for (String b : BLOCKS) {
             List<Item> items = new ArrayList<>();
             for (Entry e : ENTRIES) if (e.block().equals(b)) items.add(e.item());
-            blocks.add(new Block(b, List.copyOf(items)));
+            List<VisualsOptionLayout.Group> groups = new ArrayList<>();
+            for (VisualsOptionLayout.Group g : GROUPS) {
+                if (items.stream().anyMatch(i -> i.key().equals(g.first()))) groups.add(g);
+            }
+            blocks.add(new Block(b, List.copyOf(items), List.copyOf(groups)));
         }
         return List.copyOf(blocks);
     }

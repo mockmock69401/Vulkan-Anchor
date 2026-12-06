@@ -6,6 +6,7 @@ import net.minecraft.network.chat.Component;
 import net.vulkanmod.config.gui.ColourPickerPopup;
 import net.vulkanmod.config.gui.VOptionScreen;
 import net.vulkanmod.config.gui.render.GuiRenderer;
+import net.vulkanmod.config.gui.util.VTheme;
 import net.vulkanmod.config.option.ColourOption;
 
 /**
@@ -24,7 +25,7 @@ public class ColourOptionWidget extends OptionWidget<ColourOption> {
     protected void renderControls(double mouseX, double mouseY) {
         int rgb = this.option.getNewValue();
         int x0 = this.controlX + 2, y0 = this.y + 4, y1 = this.y + this.height - 4;
-        int border = this.active ? (this.controlHovered ? 0xFFFFFFFF : 0xFFA0A0A0) : 0xFF606060;
+        int border = this.active ? (this.controlHovered ? VTheme.FG : VTheme.FG_MUTED) : VTheme.FG_DISABLED;
         GuiRenderer.fill(x0, y0, x0 + SWATCH_WIDTH, y1, 0xFF000000 | (this.active ? rgb : dim(rgb)));
         GuiRenderer.renderBorder(x0, y0, x0 + SWATCH_WIDTH, y1, 1, border);
         if (rgb != this.option.defaultRgb()) {
@@ -33,7 +34,7 @@ public class ColourOptionWidget extends OptionWidget<ColourOption> {
             GuiRenderer.fill(x0 + SWATCH_WIDTH - 4, y0 + 2, x0 + SWATCH_WIDTH - 2, y0 + 4, 0xFF000000);
         }
         Font font = Minecraft.getInstance().font;
-        int color = this.active ? 0xFFFFFFFF : 0xFFA0A0A0;
+        int color = this.active ? VTheme.FG_MUTED : VTheme.FG_DISABLED;
         GuiRenderer.drawString(font, this.getDisplayedValue(), x0 + SWATCH_WIDTH + 8, this.y + (this.height - 8) / 2, color);
     }
 
