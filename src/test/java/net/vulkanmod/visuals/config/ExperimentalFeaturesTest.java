@@ -22,23 +22,35 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ExperimentalFeaturesTest {
     private static final float EPS = 1e-5f;
 
+    private static VisualsOptionLayout.Page page(String key) {
+        return VisualsOptionLayout.PAGES.stream().filter(p -> p.key().equals(key)).findFirst().orElseThrow();
+    }
+
+    private static List<String> keys(VisualsOptionLayout.Block block) {
+        return block.items().stream().map(VisualsOptionLayout.Item::key).toList();
+    }
+
     @Test
-    void thePageIsLastWithItsWeatherAndInteractionBlocks() {
+    void thePageIsLastWithItsInteractionAndCompatBlocksAndTheRestIsOnItsTabs() {
         VisualsOptionLayout.Page page = VisualsOptionLayout.PAGES.get(VisualsOptionLayout.PAGES.size() - 1);
         assertEquals(ExperimentalFeatures.PAGE, page.key());
-        assertEquals(List.of(ExperimentalFeatures.WEATHER, ExperimentalFeatures.INTERACTION, ExperimentalFeatures.SKY, ExperimentalFeatures.CLOUDS,
-                        ExperimentalFeatures.COMPAT),
-                page.blocks().stream().map(VisualsOptionLayout.Block::key).toList());
+        //2026-12-06 (the user: "실험적 기능의 날씨 항목을 날씨 탭으로 옮기고, 하늘 항목과 구름 항목도 똑같이 해당 탭으로 옮겨줘")
+        assertEquals(List.of(ExperimentalFeatures.INTERACTION, ExperimentalFeatures.COMPAT), page.blocks().stream().map(VisualsOptionLayout.Block::key).toList());
+        assertEquals(List.of("footprint_depth", "footprint_duration", "water_wakes", "water_wake_strength", "lens_water", "lens_water_strength"), keys(page.blocks().get(0)));
+        //the storms' particles end the weather tab's weather block
+        List<String> weather = keys(page("weather").blocks().get(0));
         assertEquals(List.of("sandstorm_grain_size", "sandstorm_grain_amount", "blizzard_flake_size", "blizzard_flake_amount"),
-                page.blocks().get(0).items().stream().map(VisualsOptionLayout.Item::key).toList());
-        assertEquals(List.of("footprint_depth", "footprint_duration", "water_wakes", "water_wake_strength", "lens_water", "lens_water_strength"), page.blocks().get(1).items().stream().map(VisualsOptionLayout.Item::key).toList());
-        //2026-11-21: the night sky's events
+                weather.subList(weather.size() - 4, weather.size()));
+        //2026-11-21: the night sky's events, after the stars in the sky tab's sky block
+        List<String> sky = keys(page("sky").blocks().get(0));
+        int at = sky.indexOf("star_twinkle");
+        assertEquals(sky.indexOf("star_brightness") + 1, at);
         assertEquals(List.of("star_twinkle", "star_twinkle_strength", "meteors", "meteor_amount", "meteor_brightness", "meteor_curve",
-                        "meteor_duration", "meteor_ease_x1", "meteor_ease_y1", "meteor_ease_x2", "meteor_ease_y2"),
-                page.blocks().get(2).items().stream().map(VisualsOptionLayout.Item::key).toList());
-        //2026-11-22: the clouds' heights, greyed out with the far clouds
-        assertEquals(List.of("cloud_level_low", "cloud_level_high", "cloud_level_spread"),
-                page.blocks().get(3).items().stream().map(VisualsOptionLayout.Item::key).toList());
+                        "meteor_duration", "meteor_ease_x1", "meteor_ease_y1", "meteor_ease_x2", "meteor_ease_y2"), sky.subList(at, at + 11));
+        //2026-11-22: the clouds' heights, last in the clouds' accordion, greyed out with the far clouds
+        int levels = sky.indexOf("cloud_level_low");
+        assertEquals(sky.indexOf("half_res_effects") + 1, levels);
+        assertEquals(List.of("cloud_level_low", "cloud_level_high", "cloud_level_spread"), sky.subList(levels, levels + 3));
         assertEquals("far_clouds", VisualsOptionLayout.item("cloud_level_low").requires());
         assertEquals(VisualsOptionLayout.Kind.BLOCKS, VisualsOptionLayout.item("cloud_level_high").kind());
         //each greys out with the effect it tunes
@@ -117,7 +129,8 @@ class ExperimentalFeaturesTest {
                 throw new AssertionError(e);
             }
             assertTrue(json.has(PostProcessSettings.KEY_PREFIX + "page." + ExperimentalFeatures.PAGE), lang);
-            for (String b : ExperimentalFeatures.BLOCKS) assertTrue(json.has(PostProcessSettings.KEY_PREFIX + "block." + b), lang + " " + b);
+            for (String b : ExperimentalFeatures.PAGE_BLOCKS) assertTrue(json.has(PostProcessSettings.KEY_PREFIX + "block." + b), lang + " " + b);
+            assertTrue(json.has(PostProcessSettings.KEY_PREFIX + "page." + ExperimentalFeatures.PAGE + ".note"), lang + " the page's note");
         }
     }
 }

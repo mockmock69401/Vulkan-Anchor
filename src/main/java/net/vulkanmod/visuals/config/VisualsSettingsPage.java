@@ -121,6 +121,10 @@ public final class VisualsSettingsPage {
         }
         for (int i = 0; i < VisualsOptionLayout.PAGES.size(); i++) {
             if (VisualsOptionLayout.PAGES.get(i).key().equals(COLOURS_PAGE)) pages.get(i).setHeader(new ColourPreview(colourOptions));
+            //2026-12-06: a page's note (page.KEY.note: the Experimental page's) at its top
+            String noteKey = KEY_PREFIX + "page." + VisualsOptionLayout.PAGES.get(i).key() + ".note";
+            if (pages.get(i).getHeader() == null && net.minecraft.locale.Language.getInstance().has(noteKey))
+                pages.get(i).setHeader(new net.vulkanmod.config.gui.PageNote(Component.translatable(noteKey).getString()));
         }
         //Everything but frame generation follows the post-process switch (VisualsOptionLayout.followsMasterSwitch), and an item its own
         // switch; a switch updates the others as it changes

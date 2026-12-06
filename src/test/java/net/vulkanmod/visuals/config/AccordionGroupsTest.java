@@ -30,7 +30,7 @@ class AccordionGroupsTest {
     @Test
     void skyIsGroupedInOrder() {
         List<String> keys = block("sky").groups().stream().map(VisualsOptionLayout.Group::key).toList();
-        assertEquals(List.of("clouds", "sun", "moon", "aurora", "stars", "desert_sky"), keys);
+        assertEquals(List.of("clouds", "sun", "moon", "aurora", "stars", "star_twinkle", "meteors", "desert_sky", "end"), keys);
     }
 
     @Test
@@ -63,7 +63,9 @@ class AccordionGroupsTest {
         assertEquals("stars", groupOf(sky, "star_brightness"));
         assertEquals("desert_sky", groupOf(sky, "desert_clouds"));
         //the user's example: every meteor setting in one accordion headed by the meteors' switch
-        VisualsOptionLayout.Block experimentalSky = block(ExperimentalFeatures.SKY);
+        assertEquals("clouds", groupOf(sky, "cloud_level_spread"));
+        assertEquals("end", groupOf(sky, "end_sky"));
+        VisualsOptionLayout.Block experimentalSky = sky;
         for (String key : List.of("meteors", "meteor_amount", "meteor_brightness", "meteor_curve", "meteor_duration",
                 "meteor_ease_x1", "meteor_ease_y1", "meteor_ease_x2", "meteor_ease_y2")) {
             assertEquals("meteors", groupOf(experimentalSky, key), key);

@@ -48,6 +48,13 @@ public class VOptionScreen extends Screen {
 
     /** Set only by VisualsOptionScreenPilot (vm hover): the widget the screen renders as hovered, to shoot its tooltip. */
     private VAbstractWidget pilotHover;
+    /**
+     * 2026-12-06 (the user: "호버할 때 나오는 설명글에 초반 딜레이를 1.5초정도 넣어줘"): what the mouse rests on (a widget, or a header's tooltip
+     * text) and since when; its tooltip shows once it has rested TOOLTIP_DELAY_MS (at once for the pilot's vm hover).
+     */
+    private Object tooltipKey;
+    private long tooltipSince;
+    private static final long TOOLTIP_DELAY_MS = 1500;
     /** Set only by VisualsOptionScreenPilot (vm mouse, vm previewhover): where the screen draws the mouse, or null. */
     private int[] pilotMouse;
 
@@ -561,6 +568,14 @@ public class VOptionScreen extends Screen {
             return;
         }
 
+        Object key = headerTooltip != null ? lines0(headerTooltip) : hoveredWidget;
+        long now = net.minecraft.Util.getMillis();
+        if (!java.util.Objects.equals(key, this.tooltipKey)) {
+            this.tooltipKey = key;
+            this.tooltipSince = now;
+        }
+        if (this.pilotHover == null && now - this.tooltipSince < TOOLTIP_DELAY_MS) return;
+
         if (headerTooltip != null) {
             guiGraphics.flush();
             guiGraphics.pose().pushPose();
@@ -575,6 +590,19 @@ public class VOptionScreen extends Screen {
             this.renderPopover(hoveredWidget);
             guiGraphics.pose().popPose();
         }
+    }
+
+    /** A header tooltip's text, to tell one tooltip from another. */
+    private static String lines0(List<FormattedCharSequence> lines) {
+        StringBuilder sb = new StringBuilder();
+        for (FormattedCharSequence line : lines) {
+            line.accept((index, style, codePoint) -> {
+                sb.appendCodePoint(codePoint);
+                return true;
+            });
+            sb.append('|');
+        }
+        return sb.toString();
     }
 
     private static final int POPOVER_PADDING = 5, POPOVER_GAP = 2, LINE_HEIGHT = 10;

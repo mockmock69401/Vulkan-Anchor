@@ -101,7 +101,12 @@ public final class VisualsOptionLayout {
     private static Block block(String key, Object... parts) {
         List<Item> items = new java.util.ArrayList<>();
         List<Group> groups = new java.util.ArrayList<>();
+        List<Object> flat = new java.util.ArrayList<>();
         for (Object part : parts) {
+            if (part instanceof List<?> list && list.stream().anyMatch(o -> o instanceof Part)) flat.addAll(list);
+            else flat.add(part);
+        }
+        for (Object part : flat) {
             if (part instanceof Item item) items.add(item);
             else if (part instanceof Part p) {
                 groups.add(new Group(p.key(), p.items().get(0).key(), p.items().size(), p.led()));
@@ -111,6 +116,27 @@ public final class VisualsOptionLayout {
             } else throw new IllegalArgumentException(String.valueOf(part));
         }
         return new Block(key, List.copyOf(items), List.copyOf(groups));
+    }
+
+    /**
+     * 2026-12-06: an ExperimentalFeatures block's entries with its accordions (GROUPS), as parts of another block: each accordion a Part,
+     * an entry in none an Item.
+     */
+    private static List<Object> experimental(String experimentalBlock) {
+        List<Item> items = ExperimentalFeatures.items(experimentalBlock);
+        List<Group> groups = ExperimentalFeatures.groups(experimentalBlock);
+        List<Object> parts = new java.util.ArrayList<>();
+        for (int i = 0; i < items.size(); ) {
+            Group g = null;
+            for (Group c : groups) if (c.first().equals(items.get(i).key())) g = c;
+            if (g == null) {
+                parts.add(items.get(i++));
+            } else {
+                parts.add(new Part(g.key(), g.led(), items.subList(i, i + g.size())));
+                i += g.size();
+            }
+        }
+        return parts;
     }
 
     /** A block in one accordion headed by its title. */
@@ -141,6 +167,8 @@ public final class VisualsOptionLayout {
                 && !item.key().equals(ExperimentalFeatures.FTB_CHUNKS_TASK_BUDGET);
     }
 
+    /** 2026-12-06: the optimisation page (anti-aliasing, upscaling, frame generation). */
+    public static final String OPTIMISATION_PAGE = "optimisation";
     /** The Distant Horizons block: shown only when DH draws through the fork (VisualsSettingsPage.shownBlocks). */
     public static final String DH_BLOCK = "dh";
     /** Optical Flow and FSR frame generation, with a warning under them. */
@@ -176,7 +204,9 @@ public final class VisualsOptionLayout {
     private static Block weatherBlock() {
         return block(WEATHER_BLOCK, weatherItems(),
                 fold("snow", ParticleEffect.SNOW.items(Impact.LOW).toArray(Item[]::new)),
-                fold("rain", ParticleEffect.RAIN.items(Impact.LOW).toArray(Item[]::new)));
+                fold("rain", ParticleEffect.RAIN.items(Impact.LOW).toArray(Item[]::new)),
+                //2026-11-16: the sandstorm's and the blizzard's particles (once Experimental)
+                experimental(ExperimentalFeatures.WEATHER));
     }
 
     /** 2026-11-10 (session 4): the performance preset (VisualsPresets), first on the first page, above the reset. */
@@ -220,9 +250,15 @@ public final class VisualsOptionLayout {
     private static final Item SUN_GLOW = percent("sun_glow", net.vulkanmod.visuals.render.PostProcessSettings.SUN_GLOW_MAX);
     private static final Item WATER_DEPTH = percent("water_depth", net.vulkanmod.visuals.render.PostProcessSettings.WATER_DEPTH_MAX);
 
+    /**
+     * 2026-12-06 (the user: "대기 탭을 안개, 하늘, 날씨 세 탭으로 쪼개줘. 물 탭을 물, 바람 탭으로 쪼개줘. 조명 탭은 조명, 그림자로 쪼개줘", "프레임
+     * 생성과 업스케일링은 최적화 메뉴를 만들어서 따로 넣어줘", "안티에일리어싱, TAA를 최적화에", "엔드 은하수 하늘, 엔드 하늘을 하늘 항목에", "네더 열기
+     * 아지랑이는 안개 항목에 넣고, 포탈 빛은 조명>음영 항목에"): the pages in the sidebar's order.
+     */
     public static final List<Page> PAGES = List.of(
             new Page("image", List.of(
                     new Block(GENERAL, List.of(new Item(PRESET, Kind.CHOICE, VisualsPresets.POTATO, VisualsPresets.CUSTOM, Impact.NONE, null))),
+                    //the post-process switch: the shader window shows it in its sidebar (VisualsSettingsPage), not in this page's list
                     new Block("post", List.of(toggle(ENABLED, Impact.MEDIUM, null))),
                     new Block("tone", List.of(
                             EXPOSURE,
@@ -233,42 +269,22 @@ public final class VisualsOptionLayout {
                     new Block("effects", List.of(
                             BLOOM,
                             percent("vignette_strength", STRENGTH_MAX),
-                            new Item("anti_aliasing", Kind.CHOICE, 0, ANTI_ALIASING_MAX, Impact.MEDIUM, null),
-                            toggle("taa", Impact.LOW, null),
                             //2026-11-26: the dither into the 8-bit screen (PostMath.DITHER_*)
-                            new Item("output_dither", Kind.CHOICE, 0, net.vulkanmod.visuals.render.PostMath.DITHER_STRONG, Impact.NONE, null))),
-                    //2026-10-25: the two generators in their own block, with the cost warning under them (block.frame_generation.note)
-                    new Block(FRAME_GENERATION_BLOCK, List.of(
-                            toggle(FRAME_GENERATION, Impact.LOW, null),
-                            toggle(FSR_FRAME_GENERATION, Impact.LOW, null))),
-                    //2026-12-01 (FSR upscaling prototype): the mode, and the sharpening while it is on
-                    new Block(UPSCALING_BLOCK, List.of(
-                            new Item(FSR_UPSCALING, Kind.CHOICE, 0, net.vulkanmod.visuals.fsr.FsrUpscaleMath.MODE_MAX, Impact.NONE, null),
-                            new Item(FSR_SHARPNESS, Kind.PERCENT, 0, 100, Impact.NONE, FSR_UPSCALING))))),
-            new Page("atmosphere", List.of(
+                            new Item("output_dither", Kind.CHOICE, 0, net.vulkanmod.visuals.render.PostMath.DITHER_STRONG, Impact.NONE, null))))),
+            new Page("fog", List.of(
                     new Block("fog", List.of(
                             FOG,
                             new Item("fog_height", Kind.BLOCKS, FOG_HEIGHT_MIN, FOG_HEIGHT_MAX, Impact.NONE, null),
                             percent("weather_fog", 0, FOG_STRENGTH_MAX, Impact.NONE),
                             percent("distance_haze", 0, FOG_STRENGTH_MAX, Impact.NONE),
-                            SUN_GLOW)),
-                    //2026-11-29: in subtitled groups (clouds, sun, moon, aurora, stars, the desert's night sky)
-                    //2026-11-29: in subtitled groups (clouds, sun, moon, aurora, stars, the desert's night sky); 2026-12-06: accordions
+                            SUN_GLOW,
+                            //2026-11-13 (session 19): the Nether's heat haze
+                            percent("nether_heat_haze", 0, DimensionUniforms.STRENGTH_MAX, Impact.LOW))))),
+            new Page("sky", List.of(
+                    //2026-11-29: in subtitled groups (clouds, sun, moon, aurora, stars, the desert's night sky); 2026-12-06: accordions, with the
+                    // clouds' heights, the stars' twinkle, the meteors (once Experimental) and the End's sky
                     block("sky",
-                            fold("clouds",
-                                    toggle("far_clouds", Impact.MEDIUM, null),
-                                    //2026-11-09 (session 3): the realistic clouds and their settings (greyed out with the vanilla shape)
-                                    new Item("cloud_style", Kind.CHOICE, 0, CloudMath.STYLE_MAX, Impact.HIGH, "far_clouds"),
-                                    //2026-11-29: the anime style painted on the sky (VisualsConfig.fakeClouds)
-                                    toggle("fake_clouds", Impact.NONE, "cloud_style"),
-                                    new Item("cloud_coverage", Kind.PERCENT, 0, CLOUD_COVERAGE_MAX, Impact.NONE, "cloud_style"),
-                                    //2026-11-09 (after session 3b): each cloud's size (a bigger cloud is also taller: a little more cost) and how many
-                                    new Item("cloud_size", Kind.PERCENT, CLOUD_SIZE_MIN, CLOUD_SIZE_MAX, Impact.LOW, "cloud_style"),
-                                    new Item("cloud_count", Kind.PERCENT, 0, CLOUD_COUNT_MAX, Impact.NONE, "cloud_style"),
-                                    new Item("cloud_quality", Kind.CHOICE, 0, CloudMath.QUALITY_MAX, Impact.HIGH, "cloud_style"),
-                                    //2026-11-12 (session 14 follow-up): the far clouds and the shader weather at half resolution (much cheaper, a
-                                    // little softer); on in the Potato, Low and Medium presets
-                                    toggle("half_res_effects", Impact.NONE, null)),
+                            fold("clouds", clouds()),
                             //2026-11-09 (session 5): round sun and moon (its shape leads the sun's group, the moon's size follows it)
                             fold("sun",
                                     new Item("celestial_shape", Kind.CHOICE, 0, CelestialUniforms.SHAPE_MAX, Impact.NONE, null),
@@ -290,24 +306,24 @@ public final class VisualsOptionLayout {
                                     new Item("star_count", Kind.PERCENT, 0, StarMath.COUNT_MAX, Impact.NONE, null),
                                     new Item("star_size", Kind.PERCENT, StarMath.SIZE_MIN, StarMath.SIZE_MAX, Impact.NONE, null),
                                     new Item("star_brightness", Kind.PERCENT, 0, StarMath.BRIGHTNESS_MAX, Impact.NONE, null)),
+                            //2026-11-21: the stars' twinkle and the meteors, each headed by its switch
+                            experimental(ExperimentalFeatures.SKY),
                             //2026-11-15 (session 25): a desert's darker, deeper night sky and brighter stars; its cloudless sky
                             fold("desert_sky",
                                     percent("desert_night", 0, BiomeSkyMath.NIGHT_MAX, Impact.NONE),
                                     //2026-11-17: the desert night's colour (greyed out with the desert night sky off)
                                     new Item("desert_night_colour", Kind.CHOICE, 0, BiomeSkyMath.COLOUR_MAX, Impact.NONE, "desert_night"),
-                                    percent("desert_clouds", 0, BiomeSkyMath.CLEAR_MAX, Impact.NONE))),
-                    //2026-11-13 (session 19): the Nether's heat haze, nether portals' glow, the End's galaxy sky
-                    new Block("dimensions", List.of(
-                            percent("nether_heat_haze", 0, DimensionUniforms.STRENGTH_MAX, Impact.LOW),
-                            percent("portal_glow", 0, DimensionUniforms.STRENGTH_MAX, Impact.LOW),
-                            percent("end_galaxy", 0, DimensionUniforms.STRENGTH_MAX, Impact.LOW),
-                            //2026-11-23: the End's sky (Vanilla, Space, Anime; the palettes pick it)
-                            new Item("end_sky", Kind.CHOICE, 0, DimensionUniforms.END_SKY_MAX, Impact.NONE, null))),
-                    //2026-11-09 (session 6): shader-drawn rain and snow (off: vanilla's columns); 2026-11-11: the snow's and the rain's type,
-                    // size and amount (ParticleEffect's rows; the amount costs as many drops: about 75% of the pass at 50, 110% at 200)
-                    weatherBlock())),
+                                    percent("desert_clouds", 0, BiomeSkyMath.CLEAR_MAX, Impact.NONE)),
+                            //2026-11-13 (session 19): the End's galaxy sky; 2026-11-23: the End's sky (Vanilla, Space, Anime; the palettes pick it)
+                            fold("end",
+                                    percent("end_galaxy", 0, DimensionUniforms.STRENGTH_MAX, Impact.LOW),
+                                    new Item("end_sky", Kind.CHOICE, 0, DimensionUniforms.END_SKY_MAX, Impact.NONE, null))))),
+            //2026-11-09 (session 6): shader-drawn rain and snow (off: vanilla's columns); 2026-11-11: the snow's and the rain's type, size and
+            // amount (ParticleEffect's rows; the amount costs as many drops: about 75% of the pass at 50, 110% at 200); 2026-12-06: with the
+            // sandstorm's and the blizzard's particles (once Experimental)
+            new Page("weather", List.of(weatherBlock())),
             new Page("lighting", List.of(
-                    //2026-12-06: the block light's settings in an accordion
+                    //2026-12-06: the block light's settings in an accordion; nether portals' glow (2026-11-13, session 19)
                     block("shading",
                             percent("sun_shading", STRENGTH_MAX),
                             percent("ao_strength", 0, STRENGTH_MAX, Impact.MEDIUM),
@@ -318,18 +334,8 @@ public final class VisualsOptionLayout {
                                     percent("block_glow", GLOW_MAX),
                                     percent("ore_glow", GLOW_MAX),
                                     LIGHT_REACH),
+                            percent("portal_glow", 0, DimensionUniforms.STRENGTH_MAX, Impact.LOW),
                             toggle("edge_cover", Impact.NONE, null)),
-                    new Block(DH_BLOCK, List.of(
-                            toggle("dh_lods", Impact.HIGH, null),
-                            toggle("dh_shadows", Impact.MEDIUM, "dh_lods"))),
-                    //2026-12-06: the sun's shadows head the settings that need them
-                    block("shadows", led("sun_shadows",
-                            toggle("sun_shadows", Impact.HIGH, null),
-                            toggle("vanilla_shadows", Impact.MEDIUM, "sun_shadows"),
-                            new Item("shadow_distance", Kind.CHUNKS, ShadowMath.SHADOW_DISTANCE_MIN, ShadowMath.SHADOW_DISTANCE_MAX, Impact.HIGH, "vanilla_shadows"),
-                            toggle("entity_shadows", Impact.MEDIUM, "sun_shadows"),
-                            //2026-11-13 (session 20): the penumbra widens with the caster's height (0: sharp, as before)
-                            new Item("soft_shadows", Kind.PERCENT, 0, SoftShadowMath.STRENGTH_MAX, Impact.MEDIUM, "sun_shadows"))),
                     block("light", led("per_pixel_light",
                             toggle("per_pixel_light", Impact.LOW, null),
                             new Item("sky_light_ambient", Kind.PERCENT, 0, SKY_LIGHT_AMBIENT_MAX, Impact.NONE, "per_pixel_light"),
@@ -341,7 +347,19 @@ public final class VisualsOptionLayout {
                             new Item("pbr_normal_strength", Kind.PERCENT, 0, PbrMath.NORMAL_STRENGTH_MAX, Impact.NONE, "pbr"),
                             toggle("pbr_reflections", Impact.MEDIUM, "pbr"),
                             toggle("pbr_parallax", Impact.LOW, "pbr"))),
+                    new Block(DH_BLOCK, List.of(
+                            toggle("dh_lods", Impact.HIGH, null),
+                            toggle("dh_shadows", Impact.MEDIUM, "dh_lods"))),
                     new Block("debug", List.of(new Item("light_debug", Kind.CHOICE, 0, LIGHT_DEBUG_MAX, Impact.NONE, null))))),
+            new Page("shadows", List.of(
+                    //2026-12-06: the sun's shadows head the settings that need them
+                    block("shadows", led("sun_shadows",
+                            toggle("sun_shadows", Impact.HIGH, null),
+                            toggle("vanilla_shadows", Impact.MEDIUM, "sun_shadows"),
+                            new Item("shadow_distance", Kind.CHUNKS, ShadowMath.SHADOW_DISTANCE_MIN, ShadowMath.SHADOW_DISTANCE_MAX, Impact.HIGH, "vanilla_shadows"),
+                            toggle("entity_shadows", Impact.MEDIUM, "sun_shadows"),
+                            //2026-11-13 (session 20): the penumbra widens with the caster's height (0: sharp, as before)
+                            new Item("soft_shadows", Kind.PERCENT, 0, SoftShadowMath.STRENGTH_MAX, Impact.MEDIUM, "sun_shadows"))))),
             new Page("water", List.of(
                     //2026-12-06: the reflections and the ripples, each in an accordion
                     block("water",
@@ -357,7 +375,8 @@ public final class VisualsOptionLayout {
                                     percent("water_ripple_density", RIPPLE_DENSITY_MIN, RIPPLE_DENSITY_MAX, Impact.NONE)),
                             percent("underwater_visibility", UNDERWATER_VISIBILITY_MIN, UNDERWATER_VISIBILITY_MAX, Impact.NONE),
                             //2026-11-13 (session 20): the sunlight the ripples focus on the floor under water (0: off)
-                            CAUSTICS),
+                            CAUSTICS))),
+            new Page("wind", List.of(
                     new Block("wind", List.of(
                             percent("foliage_wind", STRENGTH_MAX),
                             //2026-11-13 (session 20): hanging lanterns, chains and hanging plants swing (0: still)
@@ -409,9 +428,42 @@ public final class VisualsOptionLayout {
                             colour(Colour.PARTICLE_MAGIC, null),
                             colour(Colour.PARTICLE_AMBIENT, null),
                             colour(Colour.PARTICLE_COMBAT, null))))),
-            //2026-11-16 (session 25 follow-up, the user: "셰이더에 실험적 기능 메뉴를 추가"): the Experimental page, its weather and interaction
-            // blocks (ExperimentalFeatures: add a setting there)
+            //2026-12-06: what trades the picture for frames: the edges' smoothing, the frame generators, the upscaling
+            new Page(OPTIMISATION_PAGE, List.of(
+                    new Block("anti_aliasing", List.of(
+                            new Item("anti_aliasing", Kind.CHOICE, 0, ANTI_ALIASING_MAX, Impact.MEDIUM, null),
+                            toggle("taa", Impact.LOW, null))),
+                    //2026-12-01 (FSR upscaling prototype): the mode, and the sharpening while it is on
+                    new Block(UPSCALING_BLOCK, List.of(
+                            new Item(FSR_UPSCALING, Kind.CHOICE, 0, net.vulkanmod.visuals.fsr.FsrUpscaleMath.MODE_MAX, Impact.NONE, null),
+                            new Item(FSR_SHARPNESS, Kind.PERCENT, 0, 100, Impact.NONE, FSR_UPSCALING))),
+                    //2026-10-25: the two generators in their own block, with the cost warning under them (block.frame_generation.note)
+                    new Block(FRAME_GENERATION_BLOCK, List.of(
+                            toggle(FRAME_GENERATION, Impact.LOW, null),
+                            toggle(FSR_FRAME_GENERATION, Impact.LOW, null))))),
+            //2026-11-16 (session 25 follow-up, the user: "셰이더에 실험적 기능 메뉴를 추가"): the Experimental page, its interaction and
+            // compatibility blocks (ExperimentalFeatures: add a setting there)
             new Page(ExperimentalFeatures.PAGE, ExperimentalFeatures.blocks()));
+
+    /** The clouds' accordion: the far clouds and their look, then their heights (2026-11-22, once Experimental). */
+    private static Item[] clouds() {
+        List<Item> items = new java.util.ArrayList<>(List.of(
+                toggle("far_clouds", Impact.MEDIUM, null),
+                //2026-11-09 (session 3): the realistic clouds and their settings (greyed out with the vanilla shape)
+                new Item("cloud_style", Kind.CHOICE, 0, CloudMath.STYLE_MAX, Impact.HIGH, "far_clouds"),
+                //2026-11-29: the anime style painted on the sky (VisualsConfig.fakeClouds)
+                toggle("fake_clouds", Impact.NONE, "cloud_style"),
+                new Item("cloud_coverage", Kind.PERCENT, 0, CLOUD_COVERAGE_MAX, Impact.NONE, "cloud_style"),
+                //2026-11-09 (after session 3b): each cloud's size (a bigger cloud is also taller: a little more cost) and how many
+                new Item("cloud_size", Kind.PERCENT, CLOUD_SIZE_MIN, CLOUD_SIZE_MAX, Impact.LOW, "cloud_style"),
+                new Item("cloud_count", Kind.PERCENT, 0, CLOUD_COUNT_MAX, Impact.NONE, "cloud_style"),
+                new Item("cloud_quality", Kind.CHOICE, 0, CloudMath.QUALITY_MAX, Impact.HIGH, "cloud_style"),
+                //2026-11-12 (session 14 follow-up): the far clouds and the shader weather at half resolution (much cheaper, a little
+                // softer); on in the Potato, Low and Medium presets
+                toggle("half_res_effects", Impact.NONE, null)));
+        items.addAll(ExperimentalFeatures.items(ExperimentalFeatures.CLOUDS));
+        return items.toArray(Item[]::new);
+    }
 
     private VisualsOptionLayout() {
     }
