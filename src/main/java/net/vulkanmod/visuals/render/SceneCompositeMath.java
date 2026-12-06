@@ -93,6 +93,8 @@ public final class SceneCompositeMath {
     public static final float ORE_HOST_BLOCKS = 0.3f, ORE_HOST_STEP_MAX = 16.0f;
     public static final float ORE_LIGHTMAP_MIN = 0.15f;
     public static final float LIGHT_SPLIT_MIN = 0.00001f;
+    /** 2026-12-06: skyLitShare takes a channel's own split from LOW (linear light above the floor) and fully from HIGH; below, the luminance split. */
+    public static final float SHARE_CHANNEL_LOW = 0.01f, SHARE_CHANNEL_HIGH = 0.06f;
     public static final int DEBUG_SKY_VIEW = 1, DEBUG_BLOCK_VIEW = 2, DEBUG_SHARE_VIEW = 3;
     /** 2026-10-23: where each pixel's light came from. */
     public static final int DEBUG_SOURCE_VIEW = 5;
@@ -153,13 +155,20 @@ public final class SceneCompositeMath {
 
     /**
      * The sky-lit share per channel from the lightmap's sky-only and combined colours above its dark floor (0 where both are dark): block
-     * light only takes what it adds to the sky's (2026-10-22: a torch in full daylight no longer darkens the sunlit ground).
+     * light only takes what it adds to the sky's (2026-10-22: a torch in full daylight no longer darkens the sunlit ground). 2026-12-06: a
+     * channel only a few 8-bit lightmap steps above the floor takes the luminance split (SHARE_CHANNEL_LOW/HIGH), not its rounding's.
      */
     public static float[] skyLitShare(float[] skyOnly, float[] lightAll, float[] dark) {
-        float[] out = new float[3];
+        float[] s = new float[3], total = new float[3], out = new float[3];
         for (int i = 0; i < 3; i++) {
-            float s = Math.max(skyOnly[i] - dark[i], 0), total = Math.max(lightAll[i] - dark[i], s);
-            out[i] = total > LIGHT_SPLIT_MIN ? s / Math.max(total, LIGHT_SPLIT_MIN) : 0;
+            s[i] = Math.max(skyOnly[i] - dark[i], 0);
+            total[i] = Math.max(lightAll[i] - dark[i], s[i]);
+        }
+        float lumTotal = PostMath.luminance(total[0], total[1], total[2]);
+        float grey = lumTotal > LIGHT_SPLIT_MIN ? PostMath.luminance(s[0], s[1], s[2]) / lumTotal : 0;
+        for (int i = 0; i < 3; i++) {
+            float own = total[i] > LIGHT_SPLIT_MIN ? s[i] / Math.max(total[i], LIGHT_SPLIT_MIN) : 0;
+            out[i] = mix(grey, own, AtmosphereMath.smoothstep(SHARE_CHANNEL_LOW, SHARE_CHANNEL_HIGH, total[i]));
         }
         return out;
     }

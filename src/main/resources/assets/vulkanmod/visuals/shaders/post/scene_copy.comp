@@ -441,6 +441,10 @@ const float ORE_SHADE_MIN = 0.2;
 const float ORE_LIGHTMAP_MIN = 0.15;
 //Below this a lightmap difference counts as no light (the sky/block split)
 const float LIGHT_SPLIT_MIN = 0.00001;
+//skyLitShare: a channel's own sky/block split counts from LOW (linear light above the floor, a few 8-bit steps of a dim lightmap) and
+// fully from HIGH; below, the split of the light's luminance
+const float SHARE_CHANNEL_LOW = 0.01;
+const float SHARE_CHANNEL_HIGH = 0.06;
 //B18: the light debug views (lightMode.x; 4 is W6's reflective view)
 const int DEBUG_SKY_VIEW = 1;
 const int DEBUG_BLOCK_VIEW = 2;
@@ -481,10 +485,16 @@ float faceUnshade(float shade, float sunWeight) {
 //The sky-lit share of the light per channel: the lightmap's sky-only part against its combined colour (each above the dark floor), so
 // block light only takes what it adds to the sky's (2026-10-22: a torch in daylight, where vanilla's lightmap is already full, took half
 // the light to the lower day block exposure and darkened the sunlit ground)
+// 2026-12-06 (the user, Nightfall Craft at night: a red, green or yellow band on dark floor where a torch's light ran out): a channel
+// only a few of the 8-bit lightmap's steps above the floor splits by its rounding, red into all sky and green into all block, and the
+// sky-lit share's moon shade then dimmed some channels only, in a hue that changed with vanilla's lightmap flicker every frame. Such a
+// channel takes the luminance split, fully below SHARE_CHANNEL_LOW, its own from SHARE_CHANNEL_HIGH up
 vec3 skyLitShare(vec3 skyOnly, vec3 lightAll, vec3 dark) {
     vec3 s = max(skyOnly - dark, vec3(0.0));
     vec3 total = max(lightAll - dark, s);
-    return mix(vec3(0.0), s/max(total, vec3(LIGHT_SPLIT_MIN)), greaterThan(total, vec3(LIGHT_SPLIT_MIN)));
+    vec3 own = mix(vec3(0.0), s/max(total, vec3(LIGHT_SPLIT_MIN)), greaterThan(total, vec3(LIGHT_SPLIT_MIN)));
+    float grey = luminance(total) > LIGHT_SPLIT_MIN ? luminance(s)/luminance(total) : 0.0;
+    return mix(vec3(grey), own, smoothstep(vec3(SHARE_CHANNEL_LOW), vec3(SHARE_CHANNEL_HIGH), total));
 }
 
 //B15: the colour of the sky-lit light at luminance 1 (both colours are): the shade colour where only the sky reaches, the sun's colour

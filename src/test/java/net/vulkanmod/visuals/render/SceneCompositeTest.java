@@ -1120,6 +1120,30 @@ class SceneCompositeTest {
         assertFalse(clear.withCameraFluid(AtmosphereFrame.CameraFluid.NONE).fogCoversAllRendering());
     }
 
+    /**
+     * 2026-12-06 (Nightfall Craft at night): where a torch's light runs out, each channel is a step or two of the 8-bit lightmap above the
+     * floor and its own split was its rounding's (red all sky, green all block); the moon's shade on the sky share then tinted the floor
+     * red, green or yellow, changing with the lightmap's flicker. Such channels split as the light's luminance does: one grey share.
+     */
+    @Test
+    void aDimLightmapSplitsWithoutAHue() {
+        float step = 0.0003f;
+        float[] floor = {0.05f, 0.05f, 0.06f};
+        float[] skyOnly = {floor[0] + step, floor[1], floor[2] + 2 * step};
+        float[] lightAll = {floor[0] + step, floor[1] + step, floor[2] + 2 * step};
+        float[] share = SceneCompositeMath.skyLitShare(skyOnly, lightAll, floor);
+        assertEquals(share[0], share[1], 1e-6f, "red and green split alike");
+        assertEquals(share[1], share[2], 1e-6f, "green and blue split alike");
+        float[] bright = {0.5f, 0.5f, 0.5f};
+        float[] warm = {0.9f, 0.7f, 0.5f};
+        float[] lit = SceneCompositeMath.skyLitShare(bright, warm, floor);
+        assertEquals((0.5f - 0.05f) / (0.9f - 0.05f), lit[0], 1e-6f, "a bright channel keeps its own split");
+        assertEquals((0.5f - 0.05f) / (0.7f - 0.05f), lit[1], 1e-6f);
+        assertTrue(COMP.contains("smoothstep(vec3(SHARE_CHANNEL_LOW), vec3(SHARE_CHANNEL_HIGH), total)"));
+        assertTrue(COMP.contains("const float SHARE_CHANNEL_LOW = " + SceneCompositeMath.SHARE_CHANNEL_LOW + ";"));
+        assertTrue(COMP.contains("const float SHARE_CHANNEL_HIGH = " + SceneCompositeMath.SHARE_CHANNEL_HIGH + ";"));
+    }
+
     /** 2026-10-22: block light only takes what it adds to the sky's light, so a torch placed or held on sunlit ground does not darken it. */
     @Test
     void aTorchInFullDaylightDoesNotDarkenTheGround() {
