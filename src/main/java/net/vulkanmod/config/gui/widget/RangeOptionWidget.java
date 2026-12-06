@@ -37,7 +37,7 @@ public class RangeOptionWidget extends OptionWidget<RangeOption> {
         boolean hot = this.controlHovered && this.active || this.isFocused();
 
         GuiRenderer.fill(x0, railY, x1, railY + 2, VTheme.TRACK);
-        GuiRenderer.fill(x0, railY, valueX, railY + 2, this.active ? (hot ? VTheme.ACCENT_HOVER : VTheme.ACCENT) : VTheme.FG_DISABLED);
+        GuiRenderer.fill(x0, railY, valueX, railY + 2, this.active ? (hot ? VTheme.CONTROL_HOVER : VTheme.CONTROL) : VTheme.FG_DISABLED);
         if (hot) {
             GuiRenderer.fill(valueX - 2, railY - 3, valueX + 2, railY + 5, VTheme.KNOB);
             GuiRenderer.fill(valueX - 2, railY + 4, valueX + 2, railY + 5, 0x40000000);

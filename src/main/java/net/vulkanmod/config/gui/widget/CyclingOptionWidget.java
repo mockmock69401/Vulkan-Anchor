@@ -52,9 +52,9 @@ public class CyclingOptionWidget extends OptionWidget<CyclingOption<?>> {
         int padding = 4;
 
         int barWidth = (this.controlWidth - (2 * margin) - (padding * count)) / count;
-        //2026-12-06: the dashboard's design: the choice's place in the accent on a dim track
+        //2026-12-06: the dashboard's design: the choice's place light on a dim track
         int color = VTheme.TRACK;
-        int activeColor = this.active ? VTheme.ACCENT : VTheme.FG_DISABLED;
+        int activeColor = this.active ? VTheme.CONTROL : VTheme.FG_DISABLED;
 
         if (barWidth <= 0)
             return;

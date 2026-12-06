@@ -50,7 +50,6 @@ public class VButtonWidget extends VAbstractWidget {
             case NAV -> {
                 if (this.selected) {
                     GuiRenderer.fill(this.x, this.y, x1, y1, VTheme.SELECTED);
-                    GuiRenderer.fill(this.x, this.y + 2, this.x + 2, y1 - 2, VTheme.ACCENT);
                 } else if (hover > 0) {
                     GuiRenderer.fill(this.x, this.y, x1, y1, VTheme.alpha(VTheme.HOVER, hover));
                 }
@@ -62,16 +61,17 @@ public class VButtonWidget extends VAbstractWidget {
                 GuiRenderer.fill(this.x + 1, this.y + 1, x1 - 1, this.y + 2, VTheme.FRAME_HIGHLIGHT);
             }
             case PRIMARY -> {
-                int fill = this.isActive() ? VTheme.mix(VTheme.ACCENT, VTheme.ACCENT_HOVER, hover) : VTheme.alpha(VTheme.ACCENT, 0.3f);
+                //2026-12-06 (the user: "적용버튼의 색상을 전부 없애줘"): grey, a step lighter than a secondary button and with a lighter edge
+                int fill = this.isActive() ? VTheme.mix(VTheme.SELECTED, 0xFF4A4843, hover) : VTheme.GROUND_DEEP;
                 GuiRenderer.fill(this.x, this.y, x1, y1, fill);
-                GuiRenderer.renderBorder(this.x, this.y, x1, y1, 1, 0x80000000);
-                GuiRenderer.fill(this.x + 1, this.y + 1, x1 - 1, this.y + 2, 0x30FFFFFF);
-                if (!this.isActive()) textColor = VTheme.alpha(VTheme.FG, 0.45f);
+                GuiRenderer.renderBorder(this.x, this.y, x1, y1, 1, this.isActive() ? VTheme.mix(VTheme.FG_DISABLED, VTheme.FG_MUTED, hover) : VTheme.BORDER_LINE);
+                GuiRenderer.fill(this.x + 1, this.y + 1, x1 - 1, this.y + 2, VTheme.FRAME_HIGHLIGHT);
+                if (!this.isActive()) textColor = VTheme.FG_DISABLED;
             }
         }
 
         //keyboard focus: an accent edge
-        if (this.focused) GuiRenderer.renderBorder(this.x, this.y, x1, y1, 1, VTheme.ACCENT);
+        if (this.focused) GuiRenderer.renderBorder(this.x, this.y, x1, y1, 1, VTheme.FG);
 
         if (this.centeredText) {
             GuiRenderer.drawCenteredString(

@@ -15,7 +15,7 @@ public class SwitchOptionWidget extends OptionWidget<SwitchOption> {
         updateDisplayedValue();
     }
 
-    /** 2026-12-06 (the dashboard's design): a pixel toggle at the control's right, its knob right and the track in the accent when on. */
+    /** 2026-12-06 (the dashboard's design): a pixel toggle at the control's right, its knob right and the track light grey when on. */
     private static final int TRACK_W = 22, TRACK_H = 10;
 
     @Override
@@ -23,12 +23,12 @@ public class SwitchOptionWidget extends OptionWidget<SwitchOption> {
         boolean on = this.option.getNewValue();
         int x1 = this.controlX + this.controlWidth - 2, x0 = x1 - TRACK_W;
         int y0 = this.y + (this.height - TRACK_H) / 2, y1 = y0 + TRACK_H;
-        int track = on ? (this.active ? (this.controlHovered ? VTheme.ACCENT_HOVER : VTheme.ACCENT) : VTheme.alpha(VTheme.ACCENT, 0.45f))
+        int track = on ? (this.active ? (this.controlHovered ? VTheme.CONTROL_HOVER : VTheme.CONTROL) : VTheme.FG_DISABLED)
                 : (this.active && this.controlHovered ? VTheme.FG_DISABLED : VTheme.TRACK);
         GuiRenderer.fill(x0, y0, x1, y1, track);
         GuiRenderer.renderBorder(x0 - 1, y0 - 1, x1 + 1, y1 + 1, 1, 0x66000000);
         int knobX = on ? x1 - 9 : x0 + 1;
-        GuiRenderer.fill(knobX, y0 + 1, knobX + 8, y1 - 1, this.active ? VTheme.KNOB : VTheme.FG_MUTED);
+        GuiRenderer.fill(knobX, y0 + 1, knobX + 8, y1 - 1, !this.active ? VTheme.FG_MUTED : on ? VTheme.GROUND_DEEP : VTheme.KNOB);
         //the knob's shade: Minecraft's pixel bevel
         GuiRenderer.fill(knobX, y1 - 2, knobX + 8, y1 - 1, 0x40000000);
 

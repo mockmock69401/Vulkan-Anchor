@@ -289,9 +289,19 @@ public final class VisualsSettingsPage {
         Option<Integer> preset = (Option<Integer>) byKey.get(VisualsOptionLayout.COLOUR_PRESET);
         if (preset == null) return () -> {
         };
+        //2026-12-06: the theme has a widget on the image page and one on the colours page; the first runs the theme, the others show its
+        // value and hand theirs to it
+        List<Option<Integer>> mirrors = new java.util.ArrayList<>();
+        for (Option<?> o : allByKey.getOrDefault(VisualsOptionLayout.COLOUR_PRESET, List.of())) if (o != preset) mirrors.add((Option<Integer>) o);
+        for (Option<Integer> m : mirrors) {
+            m.setOnChange(() -> {
+                if (!m.getNewValue().equals(preset.getNewValue())) preset.setNewValue(m.getNewValue());
+            });
+        }
         boolean[] linking = {false};
         preset.setOnChange(() -> {
             int level = preset.getNewValue();
+            for (Option<Integer> m : mirrors) if (!m.getNewValue().equals(level)) m.setNewValue(level);
             if (linking[0] || !ColourPresets.isLevel(level)) return;
             linking[0] = true;
             try {

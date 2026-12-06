@@ -105,10 +105,6 @@ public abstract class OptionWidget<O extends Option<?>> extends VAbstractWidget 
         Font textRenderer = minecraftClient.font;
         Component nameComp = this.shownName();
 
-        if (this.option.isChanged()) {
-            nameComp = nameComp.copy().withStyle(style -> style.withItalic(true));
-        }
-
         GuiRenderer.drawString(
                 textRenderer,
                 nameComp.getVisualOrderText(),
@@ -116,19 +112,25 @@ public abstract class OptionWidget<O extends Option<?>> extends VAbstractWidget 
                 this.y + (this.height - 8) / 2,
                 color
         );
+        //2026-12-06 (the user: "변경사항에 기울임 글꼴을 적용하지 말고 ... 이름 뒤 작은 점으로 만들어줘"): a setting changed and not yet applied
+        // has a small dot after its name, in the colour of the footer's "changes not applied" mark (as a closed accordion's head)
+        if (this.option.isChanged()) {
+            int nx = this.x + 8 + this.nameIndent + textRenderer.width(nameComp) + 4;
+            GuiRenderer.fill(nx, this.y + this.height / 2 - 1, nx + 3, this.y + this.height / 2 + 2, VTheme.WARN);
+        }
 
 
         this.renderInline();
         this.renderControls(mouseX, mouseY);
     }
 
-    /** 2026-12-06 (the user: "호버할 때 제외하곤 카드(상자형태) 사용은 자제"): the mouse over the row gives it a light box and marks its left edge in the accent. */
+    /** 2026-12-06 (the user: "호버할 때 제외하곤 카드(상자형태) 사용은 자제"): the mouse over the row gives it a light box. 2026-12-06 (the user:
+     * "버튼 왼쪽 라인은 빼줘"): no accent line at its left. */
     protected void renderRowHover() {
         float hover = this.active && this.visible ? this.getHoverMultiplier(150) : 0;
         if (hover > 0) {
             GuiRenderer.fill(this.x, this.y + 1, this.x + this.width, this.y + this.height, VTheme.alpha(VTheme.HOVER, hover));
             GuiRenderer.renderBorder(this.x, this.y + 1, this.x + this.width, this.y + this.height, 1, VTheme.alpha(VTheme.BORDER_LINE, hover));
-            GuiRenderer.fill(this.x + 1, this.y + 3, this.x + 3, this.y + this.height - 2, VTheme.alpha(VTheme.ACCENT, hover));
         }
     }
 

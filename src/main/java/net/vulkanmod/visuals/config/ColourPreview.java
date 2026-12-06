@@ -73,6 +73,13 @@ public final class ColourPreview implements PageHeader {
     private int hover;
     /** Where the picture was drawn last (GUI pixels). */
     private int boxX, boxY;
+    /**
+     * 2026-12-06 (the user: "색상 선택화면에서 입자 부분에 애니메이션이 적용되어 있어서 선택하기 어려워. 범위를 정하고 호버 가능하게 만들어줘"):
+     * on the particles tab, a fixed column (ZONE_W picture pixels wide) for each particle colour, in the order drawn; the mouse anywhere in a
+     * column is over its colour. Null on the other tabs, where the mouse picks the pixel under it.
+     */
+    private Colour[] zones;
+    private int zoneW;
 
     ColourPreview(Map<Colour, ColourOption> options) {
         this.options = new EnumMap<>(options);
@@ -104,14 +111,14 @@ public final class ColourPreview implements PageHeader {
     @Override
     public void render(int x, int y, int width, double mouseX, double mouseY) {
         Font font = Minecraft.getInstance().font;
-        //the tabs: the open one in the foreground colour over the accent
+        //the tabs: the open one in the foreground colour over a light line
         int tx = x + 2;
         for (Tab t : Tab.values()) {
             Component name = Component.translatable("vulkanmod.options.preview.tab." + t.key);
             int tw = font.width(name);
             boolean over = mouseX >= tx - 3 && mouseX < tx + tw + 3 && mouseY >= y && mouseY < y + TAB_HEIGHT;
             GuiRenderer.drawString(font, name, tx, y + 2, t == tab || over ? VTheme.FG : VTheme.FG_MUTED);
-            if (t == tab) GuiRenderer.fill(tx - 1, y + TAB_HEIGHT - 3, tx + tw + 1, y + TAB_HEIGHT - 1, VTheme.ACCENT);
+            if (t == tab) GuiRenderer.fill(tx - 1, y + TAB_HEIGHT - 3, tx + tw + 1, y + TAB_HEIGHT - 1, VTheme.FG);
             tx += tw + 12;
         }
         Component hint = Component.translatable("vulkanmod.options.preview.hint");
@@ -162,6 +169,7 @@ public final class ColourPreview implements PageHeader {
             for (int x = 0; x < this.w; x++) {
                 int i = y * this.w + x;
                 int c = this.rgb[i];
+                if (hv != 0 && this.zones != null && this.zoneAt(x) == hv) c = add(c, 0xFFFFFF, 0.1f);
                 if (hv != 0 && this.ids[i] == hv) {
                     boolean edge = x == 0 || y == 0 || x == this.w - 1 || y == this.h - 1 || this.ids[i - 1] != hv || this.ids[i + 1] != hv
                             || this.ids[i - this.w] != hv || this.ids[i + this.w] != hv;
@@ -176,13 +184,21 @@ public final class ColourPreview implements PageHeader {
     private int idAt(double mx, double my) {
         int px = (int) Math.floor((mx - this.boxX) / PIXEL), py = (int) Math.floor((my - this.boxY) / PIXEL);
         if (px < 0 || py < 0 || px >= this.w || py >= this.h) return 0;
+        if (this.zones != null) return this.zoneAt(px);
         return this.ids[py * this.w + px];
+    }
+
+    /** The particle colour whose column holds picture column px (Colour.ordinal() + 1, 0: none). */
+    private int zoneAt(int px) {
+        int k = px / this.zoneW;
+        return k < this.zones.length ? this.zones[k].ordinal() + 1 : 0;
     }
 
     // ---- the painting ----
 
     private void paint(float t) {
         java.util.Arrays.fill(this.ids, (byte) 0);
+        this.zones = null;
         switch (tab) {
             case DAY -> this.day(t);
             case DUSK -> this.dusk(t);
@@ -711,6 +727,8 @@ public final class ColourPreview implements PageHeader {
         int cw = this.w / 7;
         Colour[] order = {Colour.PARTICLE_SMOKE, Colour.PARTICLE_FLAMES, Colour.PARTICLE_EMBERS, Colour.PARTICLE_DRIPS,
                 Colour.PARTICLE_MAGIC, Colour.PARTICLE_AMBIENT, Colour.PARTICLE_COMBAT};
+        this.zones = order;
+        this.zoneW = cw;
         for (int k = 0; k < order.length; k++) {
             Colour pc = order[k];
             int col = c(pc);
@@ -878,6 +896,12 @@ public final class ColourPreview implements PageHeader {
     }
 
     @Override
+    public boolean tooltipAtOnce() {
+        //2026-12-06 (the user: "색상을 화면에서 설정하는 툴팁은 딜레이 없이 바로 뜨게"): the part's name and colour as the mouse moves over it
+        return true;
+    }
+
+    @Override
     public List<Component> tooltip(int x, int y, int width, double mouseX, double mouseY) {
         int id = this.idAt(mouseX, mouseY);
         if (id <= 0) return null;
@@ -911,6 +935,12 @@ public final class ColourPreview implements PageHeader {
     /** VisualsOptionScreenPilot: a point (GUI pixels) inside colour c's pixels drawn last, away from their edge when it can, or null. */
     public int[] pointOf(Colour c) {
         int want = c.ordinal() + 1;
+        if (this.zones != null) {
+            for (int k = 0; k < this.zones.length; k++) {
+                if (this.zones[k] == c) return new int[]{this.boxX + (k * this.zoneW + this.zoneW / 2) * PIXEL, this.boxY + this.h * PIXEL / 2};
+            }
+            return null;
+        }
         int[] any = null;
         for (int y = 1; y < this.h - 1; y++) {
             for (int x = 1; x < this.w - 1; x++) {
