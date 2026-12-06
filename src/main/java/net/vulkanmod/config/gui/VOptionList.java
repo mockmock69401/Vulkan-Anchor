@@ -464,7 +464,7 @@ public class VOptionList extends GuiElement implements SettingsPageListener {
                 GuiRenderer.chevron(listX + 8, ty + 1, open, over ? VTheme.FG : VTheme.FG_MUTED);
                 GuiRenderer.drawString(font, Component.literal(this.text), listX + 18, ty, VTheme.FG);
                 Component count = Component.translatable("vulkanmod.options.fold.count", this.foldOptions.length);
-                int cx = listX + listWidth - 8 - font.width(count);
+                int cx = listX + listWidth - OptionWidget.END_INSET - font.width(count);
                 GuiRenderer.drawString(font, count, cx, ty, VTheme.FG_MUTED);
                 //2026-12-06 (the user: "이름 뒤 작은 점으로"): the dot after the title, as a changed row's after its name
                 if (this.anyChanged()) {

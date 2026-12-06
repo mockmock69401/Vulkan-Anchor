@@ -28,7 +28,7 @@ public class RangeOptionWidget extends OptionWidget<RangeOption> {
     @Override
     protected void renderControls(double mouseX, double mouseY) {
         float scaledValue = this.option.getScaledNewValue();
-        int x0 = this.controlX + 4, x1 = this.controlX + this.controlWidth - 4;
+        int x0 = this.controlX + 4, x1 = this.controlEnd();
         int valueX = x0 + Math.round(scaledValue * (x1 - x0));
         //2026-12-06 (the user: "호버할 때 프로그래스 바와 퍼센트 부분의 상하 여백이 부족해보여. 둘 사이 간격을 좁혀봐줘"): the value and the rail
         // close together (VALUE_GAP) as one group in the row's middle, with room above and below inside the row's hover box

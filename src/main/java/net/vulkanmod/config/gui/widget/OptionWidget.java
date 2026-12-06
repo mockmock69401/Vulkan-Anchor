@@ -43,6 +43,17 @@ public abstract class OptionWidget<O extends Option<?>> extends VAbstractWidget 
         this.displayedValue = Component.literal("N/A");
     }
 
+    /**
+     * 2026-12-06 (the user: "우측 레인지 바와 텍스트(설정 4개) 시작점, 토글 버튼의 시작점이 안 맞아"): every row's control ends this far in from the
+     * row's right edge: a slider's rail and value, a choice's right arrow, a switch's outline and an accordion's count.
+     */
+    public static final int END_INSET = 12;
+
+    /** The x every control on this row ends at (END_INSET). */
+    protected int controlEnd() {
+        return this.x + this.width - END_INSET;
+    }
+
     @Override
     public void setDimensions(int x, int y, int width, int height) {
         super.setDimensions(x, y, width, height);
