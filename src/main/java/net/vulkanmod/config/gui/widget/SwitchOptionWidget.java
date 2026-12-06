@@ -21,7 +21,8 @@ public class SwitchOptionWidget extends OptionWidget<SwitchOption> {
     @Override
     protected void renderControls(double mouseX, double mouseY) {
         boolean on = this.option.getNewValue();
-        int x1 = this.controlX + this.controlWidth - 2, x0 = x1 - TRACK_W;
+        //its outline (one pixel outside the track) ends at controlEnd
+        int x1 = this.controlEnd() - 1, x0 = x1 - TRACK_W;
         int y0 = this.y + (this.height - TRACK_H) / 2, y1 = y0 + TRACK_H;
         int track = on ? (this.active ? (this.controlHovered ? VTheme.CONTROL_HOVER : VTheme.CONTROL) : VTheme.FG_DISABLED)
                 : (this.active && this.controlHovered ? VTheme.FG_DISABLED : VTheme.TRACK);
