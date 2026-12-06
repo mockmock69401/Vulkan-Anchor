@@ -20,6 +20,11 @@ public abstract class OptionWidget<O extends Option<?>> extends VAbstractWidget 
     protected boolean controlHovered;
     /** 2026-12-06: room left of the name (a led fold's header draws its chevron there, VOptionList). */
     public int nameIndent;
+    /**
+     * 2026-12-06 (the user: "하위항목들 중 이름이 중복되는 항목 (예: 안개 > 안개 높이)을 빼줘"): the name the row shows under a heading that
+     * already says what it is about (Fog > Height), or null for its own name.
+     */
+    private Component shortName;
 
     final O option;
 
@@ -98,7 +103,7 @@ public abstract class OptionWidget<O extends Option<?>> extends VAbstractWidget 
         int color = this.active ? VTheme.FG : VTheme.FG_DISABLED;
 
         Font textRenderer = minecraftClient.font;
-        Component nameComp = this.getName();
+        Component nameComp = this.shownName();
 
         if (this.option.isChanged()) {
             nameComp = nameComp.copy().withStyle(style -> style.withItalic(true));
@@ -207,6 +212,15 @@ public abstract class OptionWidget<O extends Option<?>> extends VAbstractWidget 
 
     public Component getName() {
         return this.name;
+    }
+
+    public void setShortName(Component shortName) {
+        this.shortName = shortName;
+    }
+
+    /** The name the row shows: its short name under its heading, else its name. */
+    public Component shownName() {
+        return this.shortName != null ? this.shortName : this.getName();
     }
 
     public Component getDisplayedValue() {

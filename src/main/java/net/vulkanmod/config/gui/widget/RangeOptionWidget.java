@@ -18,16 +18,22 @@ public class RangeOptionWidget extends OptionWidget<RangeOption> {
         this.setValue(option.getScaledValue());
     }
 
+    /** The gap between the value's text and the rail under it. */
+    private static final int VALUE_GAP = 3;
+
     /**
-     * 2026-12-06 (the dashboard's design): the value right-aligned over a rail along the control's bottom, filled in the accent up to the
-     * value, with a square handle there while the mouse is over it.
+     * 2026-12-06 (the dashboard's design): the value right-aligned over a rail, filled in the accent up to the value, with a square handle
+     * there while the mouse is over it.
      */
     @Override
     protected void renderControls(double mouseX, double mouseY) {
         float scaledValue = this.option.getScaledNewValue();
         int x0 = this.controlX + 4, x1 = this.controlX + this.controlWidth - 4;
         int valueX = x0 + Math.round(scaledValue * (x1 - x0));
-        int railY = this.y + this.height - 6;
+        //2026-12-06 (the user: "호버할 때 프로그래스 바와 퍼센트 부분의 상하 여백이 부족해보여. 둘 사이 간격을 좁혀봐줘"): the value and the rail
+        // close together (VALUE_GAP) as one group in the row's middle, with room above and below inside the row's hover box
+        int groupTop = this.y + (this.height - (8 + VALUE_GAP + 2)) / 2;
+        int railY = groupTop + 8 + VALUE_GAP;
         boolean hot = this.controlHovered && this.active || this.isFocused();
 
         GuiRenderer.fill(x0, railY, x1, railY + 2, VTheme.TRACK);
@@ -40,7 +46,7 @@ public class RangeOptionWidget extends OptionWidget<RangeOption> {
         int color = this.active ? VTheme.FG : VTheme.FG_DISABLED;
         Font font = Minecraft.getInstance().font;
         var text = this.getDisplayedValue();
-        GuiRenderer.drawString(font, text.getVisualOrderText(), x1 - font.width(text), this.y + 3, color);
+        GuiRenderer.drawString(font, text.getVisualOrderText(), x1 - font.width(text), groupTop, color);
     }
 
     @Override

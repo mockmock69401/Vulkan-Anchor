@@ -125,6 +125,8 @@ public final class VisualsSettingsPage {
         //Everything but frame generation follows the post-process switch (VisualsOptionLayout.followsMasterSwitch), and an item its own
         // switch; a switch updates the others as it changes
         Option<?> enabled = byKey.get(VisualsOptionLayout.ENABLED);
+        //2026-12-06 (the user: "셰이더 후처리를 없애고 왼쪽 탭에서 ON/OFF 토글을 만들어줘"): the post-process switch is the window's sidebar toggle
+        if (enabled instanceof SwitchOption s && !pages.isEmpty()) pages.get(0).setMasterSwitch(s);
         for (VisualsOptionLayout.Page page : VisualsOptionLayout.PAGES) {
             for (VisualsOptionLayout.Block block : shownBlocks(page, dh)) {
                 for (Item item : block.items()) {
@@ -152,6 +154,13 @@ public final class VisualsSettingsPage {
                     }
                 }
             }
+        }
+        //2026-12-06 (the user: "하위항목들 중 이름이 중복되는 항목 (예: 안개 > 안개 높이)을 빼줘. 안개 높이의 경우 \"높이\"로 보여야 해"): a
+        // setting whose name repeats its block's or accordion's heading shows its short name (KEY.short) there; its second widget (a
+        // palette look setting's on the colours page, under another heading) keeps the whole name
+        for (var entry : allByKey.entrySet()) {
+            String shortKey = KEY_PREFIX + entry.getKey() + ".short";
+            if (net.minecraft.locale.Language.getInstance().has(shortKey)) entry.getValue().get(0).getWidget().setShortName(Component.translatable(shortKey));
         }
         Runnable refresh = () -> pages.forEach(OptionPage::updateOptionStates);
         for (Option<?> o : byKey.values()) {
