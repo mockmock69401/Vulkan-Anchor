@@ -43,10 +43,16 @@ public final class VisualsSettingsPage {
     }
 
     public static void register() {
+        //2026-12-06 (the user: "셰이더 전체 메뉴를 그래픽 하위로 옮겨줘. 셰이더 설정 버튼을 누르면 별도의 모달 창이 떠야 해"): a button on the
+        // Graphics page opens the pages in a window over the screen
         ModSettingsRegistry.INSTANCE.addModEntry(new ModSettingsEntry(Component.translatable(KEY_PREFIX + "title"),
-                () -> ModSettingsRegistry.ANCHOR_ICON, VisualsSettingsPage::pages, VisualsSettingsPage::save));
-        LOGGER.info("Shader settings added to the video settings screen");
+                () -> ModSettingsRegistry.ANCHOR_ICON, VisualsSettingsPage::pages, VisualsSettingsPage::save)
+                .inModal("vulkanmod.options.pages.graphics", Component.translatable("vulkanmod.options.modal.open", Component.translatable(KEY_PREFIX + "title"))));
+        LOGGER.info("Shader settings added to the video settings screen's Graphics page");
     }
+
+    /** The colours page (its preview, ColourPreview). */
+    static final String COLOURS_PAGE = "colours";
 
     private static VisualsConfig config() {
         return VisualsConfig.get();
@@ -84,32 +90,37 @@ public final class VisualsSettingsPage {
             List<OptionBlock> blocks = new ArrayList<>();
             for (VisualsOptionLayout.Block block : shownBlocks(page, dh)) {
                 List<Option<?>> list = new ArrayList<>();
-                //2026-11-29: the block's subtitles, one per option (null where none starts)
-                List<String> subtitles = new ArrayList<>();
                 for (Item item : block.items()) {
                     Option<?> o = option(item);
                     byKey.putIfAbsent(item.key(), o);
                     allByKey.computeIfAbsent(item.key(), k -> new ArrayList<>()).add(o);
                     items.put(o, item);
                     list.add(o);
-                    String group = block.groupStartingAt(item);
-                    subtitles.add(group == null ? null : Component.translatable(KEY_PREFIX + "group." + group).getString());
                 }
                 //2026-11-10 (session 4): the first page's general block is the preset; 2026-11-29 (the user): its reset is a button in the
                 // preset's row, just left of its arrows (below), not a row of its own
                 if (block.key().equals(VisualsOptionLayout.COLOURS_FIRST)) {
                     int at = Math.min(1, list.size());
                     list.add(at, resetColours);
-                    subtitles.add(at, null);
                 }
                 Option<?>[] options = list.toArray(Option<?>[]::new);
                 boolean noPbrPack = block.key().equals(VisualsOptionLayout.MATERIALS_BLOCK) && !pbrPack;
                 String noteKey = KEY_PREFIX + "block." + block.key() + (noPbrPack ? ".note_no_pack" : ".note");
                 String note = net.minecraft.locale.Language.getInstance().has(noteKey) ? Component.translatable(noteKey).getString() : null;
-                String[] subtitleArray = block.groups().isEmpty() ? null : subtitles.toArray(String[]::new);
-                blocks.add(new OptionBlock(Component.translatable(KEY_PREFIX + "block." + block.key()).getString(), options, note, subtitleArray));
+                String title = Component.translatable(KEY_PREFIX + "block." + block.key()).getString();
+                OptionBlock.Fold[] folds = folds(page, block, list, items, title);
+                //2026-12-06: a block in one accordion shows its title on the accordion's header only
+                blocks.add(new OptionBlock(block.foldedWhole() ? null : title, options, note, folds));
             }
             pages.add(new OptionPage(Component.translatable(KEY_PREFIX + "page." + page.key()).getString(), blocks.toArray(OptionBlock[]::new)));
+        }
+        //2026-12-06 (the user: "색 기능에 프리뷰 기능을 만들어보고 싶어"): the colours page's preview, over the page's colour options
+        Map<net.vulkanmod.visuals.render.ShaderColours.Colour, ColourOption> colourOptions = new java.util.EnumMap<>(net.vulkanmod.visuals.render.ShaderColours.Colour.class);
+        for (var c : net.vulkanmod.visuals.render.ShaderColours.Colour.values()) {
+            if (byKey.get(c.key()) instanceof ColourOption o) colourOptions.put(c, o);
+        }
+        for (int i = 0; i < VisualsOptionLayout.PAGES.size(); i++) {
+            if (VisualsOptionLayout.PAGES.get(i).key().equals(COLOURS_PAGE)) pages.get(i).setHeader(new ColourPreview(colourOptions));
         }
         //Everything but frame generation follows the post-process switch (VisualsOptionLayout.followsMasterSwitch), and an item its own
         // switch; a switch updates the others as it changes
@@ -179,6 +190,30 @@ public final class VisualsSettingsPage {
             refresh.run();
         });
         return pages;
+    }
+
+    /**
+     * 2026-12-06 (the user: "각 셰이더 하위메뉴들을 아코디언 형태로 묶어봐줘"): the block's groups as the screen's accordions over the options
+     * shown (options, which may hold a button the layout does not); null without groups. A fold's key is unique on the screen.
+     */
+    private static OptionBlock.Fold[] folds(VisualsOptionLayout.Page page, VisualsOptionLayout.Block block, List<Option<?>> options,
+                                            Map<Option<?>, Item> items, String blockTitle) {
+        if (block.groups().isEmpty()) return null;
+        List<OptionBlock.Fold> folds = new ArrayList<>();
+        for (VisualsOptionLayout.Group g : block.groups()) {
+            int start = -1;
+            for (int i = 0; i < options.size(); i++) {
+                Item item = items.get(options.get(i));
+                if (item != null && item.key().equals(g.first())) {
+                    start = i;
+                    break;
+                }
+            }
+            if (start < 0) continue;
+            String title = block.foldedWhole() ? blockTitle : g.led() ? null : Component.translatable(KEY_PREFIX + "group." + g.key()).getString();
+            folds.add(new OptionBlock.Fold("visuals." + page.key() + "." + block.key() + "." + g.key(), title, start, g.size(), g.led()));
+        }
+        return folds.toArray(OptionBlock.Fold[]::new);
     }
 
     /**

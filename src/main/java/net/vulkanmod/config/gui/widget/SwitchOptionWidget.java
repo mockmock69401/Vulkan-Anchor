@@ -5,7 +5,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.network.chat.Component;
 import net.vulkanmod.config.gui.render.GuiRenderer;
 import net.vulkanmod.config.option.SwitchOption;
-import net.vulkanmod.vulkan.util.ColorUtil;
+import net.vulkanmod.config.gui.util.VTheme;
 
 public class SwitchOptionWidget extends OptionWidget<SwitchOption> {
     private boolean focused;
@@ -15,43 +15,27 @@ public class SwitchOptionWidget extends OptionWidget<SwitchOption> {
         updateDisplayedValue();
     }
 
+    /** 2026-12-06 (the dashboard's design): a pixel toggle at the control's right, its knob right and the track in the accent when on. */
+    private static final int TRACK_W = 22, TRACK_H = 10;
+
     @Override
     protected void renderControls(double mouseX, double mouseY) {
-        int center = controlX + controlWidth / 2;
-        int halfWidth = 12;
-        int x0 = center - halfWidth;
-        int y0 = y + 4;
-        int height = this.height - 8;
-        int color;
+        boolean on = this.option.getNewValue();
+        int x1 = this.controlX + this.controlWidth - 2, x0 = x1 - TRACK_W;
+        int y0 = this.y + (this.height - TRACK_H) / 2, y1 = y0 + TRACK_H;
+        int track = on ? (this.active ? (this.controlHovered ? VTheme.ACCENT_HOVER : VTheme.ACCENT) : VTheme.alpha(VTheme.ACCENT, 0.45f))
+                : (this.active && this.controlHovered ? VTheme.FG_DISABLED : VTheme.TRACK);
+        GuiRenderer.fill(x0, y0, x1, y1, track);
+        GuiRenderer.renderBorder(x0 - 1, y0 - 1, x1 + 1, y1 + 1, 1, 0x66000000);
+        int knobX = on ? x1 - 9 : x0 + 1;
+        GuiRenderer.fill(knobX, y0 + 1, knobX + 8, y1 - 1, this.active ? VTheme.KNOB : VTheme.FG_MUTED);
+        //the knob's shade: Minecraft's pixel bevel
+        GuiRenderer.fill(knobX, y1 - 2, knobX + 8, y1 - 1, 0x40000000);
 
-        int w1 = halfWidth - 4;
-        int h1 = height - 4;
-        if (this.option.getNewValue()) {
-            int x1 = x0 + halfWidth + 2;
-
-            color = ColorUtil.ARGB.pack(0.4f, 0.4f, 0.4f, 1.0f);
-            GuiRenderer.fillBox(x0 + 2, y0 + 2, x1 - (x0 + 2) - 1, h1, color);
-
-            color = ColorUtil.ARGB.pack(1.0f, 1.0f, 1.0f, 1.0f);
-            GuiRenderer.fillBox(x1, y0 + 2, w1, h1, color);
-        } else {
-            color = ColorUtil.ARGB.pack(1.0f, 1.0f, 1.0f, 0.4f);
-            GuiRenderer.fillBox(x0 + 2, y0 + 2, w1, h1, color);
-        }
-
-        color = ColorUtil.ARGB.pack(0.6f, 0.6f, 0.6f, 1.0f);
-        GuiRenderer.renderBoxBorder(x0, y0, halfWidth * 2, height, 1,  color);
-
-        color = this.active ? 0xFFFFFFFF : 0xFFA0A0A0;
-        Font textRenderer = Minecraft.getInstance().font;
-        int margin = Math.max(
-                textRenderer.width(Component.translatable("options.on").getString()) / 3,
-                textRenderer.width(Component.translatable("options.off").getString()) / 3
-        );
-
-        int x = this.controlX + this.controlWidth / 2 - (int) (halfWidth * 1.5f) - 4 - margin;
-        int y = this.y + (this.height - 8) / 2;
-        GuiRenderer.drawCenteredString(textRenderer, this.getDisplayedValue(), x, y, color);
+        Font font = Minecraft.getInstance().font;
+        Component text = this.getDisplayedValue();
+        int color = !this.active ? VTheme.FG_DISABLED : on ? VTheme.FG : VTheme.FG_MUTED;
+        GuiRenderer.drawString(font, text, x0 - 6 - font.width(text), this.y + (this.height - 8) / 2, color);
     }
 
     public void onClick(double mouseX, double mouseY) {

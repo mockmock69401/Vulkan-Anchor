@@ -37,36 +37,85 @@ public final class VisualsOptionLayout {
     }
 
     /**
-     * groups: 2026-11-29 (the user: "하위 항목들을 적절히 묶어봐줘 (해, 달, 오로라, 별)") the subtitles inside the block, each over the
-     * items from its first one to the next group's; empty for a block without them. items is every item in order either way.
+     * groups: 2026-11-29 (the user: "하위 항목들을 적절히 묶어봐줘 (해, 달, 오로라, 별)") the block's groups, each over a run of its items;
+     * empty for a block without them. 2026-12-06 (the user: "각 셰이더 하위메뉴들을 아코디언 형태로 묶어봐줘"): each group is an accordion on
+     * the screen. items is every item in order either way.
      */
     public record Block(String key, List<Item> items, List<Group> groups) {
         public Block(String key, List<Item> items) {
             this(key, items, List.of());
         }
 
-        /** The subtitle's key whose group starts at item, or null. */
+        /** The key of the group whose run starts at item, or null. */
         public String groupStartingAt(Item item) {
             for (Group g : this.groups) if (g.first().equals(item.key())) return g.key();
             return null;
         }
+
+        /** The group whose run holds item, or null. */
+        public Group groupOf(Item item) {
+            int at = this.items.indexOf(item);
+            for (Group g : this.groups) {
+                int first = this.indexOf(g.first());
+                if (at >= first && at < first + g.size()) return g;
+            }
+            return null;
+        }
+
+        int indexOf(String key) {
+            for (int i = 0; i < this.items.size(); i++) if (this.items.get(i).key().equals(key)) return i;
+            return -1;
+        }
+
+        /** A whole block in one accordion headed by its own title (the group's key is the block's). */
+        public boolean foldedWhole() {
+            return this.groups.size() == 1 && this.groups.get(0).key().equals(this.key) && !this.groups.get(0).led();
+        }
     }
 
-    /** A subtitle in a block (KEY_PREFIX + "group." + key) over the items from first on. */
-    public record Group(String key, String first) {
+    /**
+     * A group in a block: size items from first on. led: 2026-12-06, its first item heads it (the accordion's header is that setting's
+     * row, the others fold under it); else its header is KEY_PREFIX + "group." + key (or the block's title for a whole block).
+     */
+    public record Group(String key, String first, int size, boolean led) {
     }
 
-    /** A block made of subtitled groups, each given as its key and items. */
-    private static Block grouped(String key, Object... keysAndItems) {
+    /** A run of items in a block: its own (key null) or a group's. */
+    private record Part(String key, boolean led, List<Item> items) {
+    }
+
+    /** An accordion headed by its title (KEY_PREFIX + "group." + key) over items. */
+    private static Part fold(String key, Item... items) {
+        return new Part(key, false, List.of(items));
+    }
+
+    /** An accordion headed by lead's row over rest (the settings that need it). */
+    private static Part led(String key, Item lead, Item... rest) {
+        List<Item> items = new java.util.ArrayList<>();
+        items.add(lead);
+        items.addAll(List.of(rest));
+        return new Part(key, true, List.copyOf(items));
+    }
+
+    /** A block of parts: an Item (shown as it is), a List of Items, or a Part (fold, led). */
+    private static Block block(String key, Object... parts) {
         List<Item> items = new java.util.ArrayList<>();
         List<Group> groups = new java.util.ArrayList<>();
-        for (int i = 0; i < keysAndItems.length; i += 2) {
-            @SuppressWarnings("unchecked")
-            List<Item> part = (List<Item>) keysAndItems[i + 1];
-            groups.add(new Group((String) keysAndItems[i], part.get(0).key()));
-            items.addAll(part);
+        for (Object part : parts) {
+            if (part instanceof Item item) items.add(item);
+            else if (part instanceof Part p) {
+                groups.add(new Group(p.key(), p.items().get(0).key(), p.items().size(), p.led()));
+                items.addAll(p.items());
+            } else if (part instanceof List<?> list) {
+                for (Object o : list) items.add((Item) o);
+            } else throw new IllegalArgumentException(String.valueOf(part));
         }
         return new Block(key, List.copyOf(items), List.copyOf(groups));
+    }
+
+    /** A block in one accordion headed by its title. */
+    static Block foldedBlock(String key, List<Item> items) {
+        return new Block(key, items, List.of(new Group(key, items.get(0).key(), items.size(), false)));
     }
 
     public record Page(String key, List<Block> blocks) {
@@ -120,9 +169,14 @@ public final class VisualsOptionLayout {
         items.add(percent("storm_weather", 0, StormMath.STRENGTH_MAX, Impact.LOW));
         //2026-11-15 (session 25): the players' footprints in snow and sand, fading after a while (0: off)
         items.add(percent("footprints", 0, FootprintMath.STRENGTH_MAX, Impact.LOW));
-        items.addAll(ParticleEffect.SNOW.items(Impact.LOW));
-        items.addAll(ParticleEffect.RAIN.items(Impact.LOW));
         return List.copyOf(items);
+    }
+
+    /** 2026-12-06: the weather block: the switches, then the snow's and the rain's look, each in an accordion. */
+    private static Block weatherBlock() {
+        return block(WEATHER_BLOCK, weatherItems(),
+                fold("snow", ParticleEffect.SNOW.items(Impact.LOW).toArray(Item[]::new)),
+                fold("rain", ParticleEffect.RAIN.items(Impact.LOW).toArray(Item[]::new)));
     }
 
     /** 2026-11-10 (session 4): the performance preset (VisualsPresets), first on the first page, above the reset. */
@@ -199,47 +253,49 @@ public final class VisualsOptionLayout {
                             percent("distance_haze", 0, FOG_STRENGTH_MAX, Impact.NONE),
                             SUN_GLOW)),
                     //2026-11-29: in subtitled groups (clouds, sun, moon, aurora, stars, the desert's night sky)
-                    grouped("sky", "clouds", List.of(
-                            toggle("far_clouds", Impact.MEDIUM, null),
-                            //2026-11-09 (session 3): the realistic clouds and their settings (greyed out with the vanilla shape)
-                            new Item("cloud_style", Kind.CHOICE, 0, CloudMath.STYLE_MAX, Impact.HIGH, "far_clouds"),
-                            //2026-11-29: the anime style painted on the sky (VisualsConfig.fakeClouds)
-                            toggle("fake_clouds", Impact.NONE, "cloud_style"),
-                            new Item("cloud_coverage", Kind.PERCENT, 0, CLOUD_COVERAGE_MAX, Impact.NONE, "cloud_style"),
-                            //2026-11-09 (after session 3b): each cloud's size (a bigger cloud is also taller: a little more cost) and how many there are
-                            new Item("cloud_size", Kind.PERCENT, CLOUD_SIZE_MIN, CLOUD_SIZE_MAX, Impact.LOW, "cloud_style"),
-                            new Item("cloud_count", Kind.PERCENT, 0, CLOUD_COUNT_MAX, Impact.NONE, "cloud_style"),
-                            new Item("cloud_quality", Kind.CHOICE, 0, CloudMath.QUALITY_MAX, Impact.HIGH, "cloud_style"),
-                            //2026-11-12 (session 14 follow-up): the far clouds and the shader weather at half resolution (much cheaper, a little
-                            // softer); on in the Potato, Low and Medium presets
-                            toggle("half_res_effects", Impact.NONE, null)),
+                    //2026-11-29: in subtitled groups (clouds, sun, moon, aurora, stars, the desert's night sky); 2026-12-06: accordions
+                    block("sky",
+                            fold("clouds",
+                                    toggle("far_clouds", Impact.MEDIUM, null),
+                                    //2026-11-09 (session 3): the realistic clouds and their settings (greyed out with the vanilla shape)
+                                    new Item("cloud_style", Kind.CHOICE, 0, CloudMath.STYLE_MAX, Impact.HIGH, "far_clouds"),
+                                    //2026-11-29: the anime style painted on the sky (VisualsConfig.fakeClouds)
+                                    toggle("fake_clouds", Impact.NONE, "cloud_style"),
+                                    new Item("cloud_coverage", Kind.PERCENT, 0, CLOUD_COVERAGE_MAX, Impact.NONE, "cloud_style"),
+                                    //2026-11-09 (after session 3b): each cloud's size (a bigger cloud is also taller: a little more cost) and how many
+                                    new Item("cloud_size", Kind.PERCENT, CLOUD_SIZE_MIN, CLOUD_SIZE_MAX, Impact.LOW, "cloud_style"),
+                                    new Item("cloud_count", Kind.PERCENT, 0, CLOUD_COUNT_MAX, Impact.NONE, "cloud_style"),
+                                    new Item("cloud_quality", Kind.CHOICE, 0, CloudMath.QUALITY_MAX, Impact.HIGH, "cloud_style"),
+                                    //2026-11-12 (session 14 follow-up): the far clouds and the shader weather at half resolution (much cheaper, a
+                                    // little softer); on in the Potato, Low and Medium presets
+                                    toggle("half_res_effects", Impact.NONE, null)),
                             //2026-11-09 (session 5): round sun and moon (its shape leads the sun's group, the moon's size follows it)
-                            "sun", List.of(
-                            new Item("celestial_shape", Kind.CHOICE, 0, CelestialUniforms.SHAPE_MAX, Impact.NONE, null),
-                            //2026-11-11 (session 10 follow-up): the round sun's and moon's size (greyed out with the square shape: vanilla's art)
-                            new Item("sun_size", Kind.PERCENT, CelestialUniforms.SIZE_MIN, CelestialUniforms.SIZE_MAX, Impact.NONE, "celestial_shape"),
-                            percent("sunset_light", STRENGTH_MAX),
-                            percent("light_shafts", 0, STRENGTH_MAX, Impact.MEDIUM)),
-                            "moon", List.of(
-                            new Item("moon_size", Kind.PERCENT, CelestialUniforms.SIZE_MIN, CelestialUniforms.SIZE_MAX, Impact.NONE, "celestial_shape"),
-                            MOONLIGHT),
-                            //auroras (the strength greyed out with them off)
-                            "aurora", List.of(
-                            new Item("aurora", Kind.CHOICE, 0, CelestialUniforms.AURORA_MAX, Impact.LOW, null),
-                            new Item("aurora_strength", Kind.PERCENT, 0, CelestialUniforms.AURORA_STRENGTH_MAX, Impact.NONE, "aurora")),
+                            fold("sun",
+                                    new Item("celestial_shape", Kind.CHOICE, 0, CelestialUniforms.SHAPE_MAX, Impact.NONE, null),
+                                    //2026-11-11 (session 10 follow-up): the round sun's and moon's size (greyed out with the square shape)
+                                    new Item("sun_size", Kind.PERCENT, CelestialUniforms.SIZE_MIN, CelestialUniforms.SIZE_MAX, Impact.NONE, "celestial_shape"),
+                                    percent("sunset_light", STRENGTH_MAX),
+                                    percent("light_shafts", 0, STRENGTH_MAX, Impact.MEDIUM)),
+                            fold("moon",
+                                    new Item("moon_size", Kind.PERCENT, CelestialUniforms.SIZE_MIN, CelestialUniforms.SIZE_MAX, Impact.NONE, "celestial_shape"),
+                                    MOONLIGHT),
+                            //auroras (the strength greyed out with them off): the mode heads its accordion
+                            led("aurora",
+                                    new Item("aurora", Kind.CHOICE, 0, CelestialUniforms.AURORA_MAX, Impact.LOW, null),
+                                    new Item("aurora_strength", Kind.PERCENT, 0, CelestialUniforms.AURORA_STRENGTH_MAX, Impact.NONE, "aurora")),
                             //2026-11-11 (session 12): vanilla's stars: how many, how big, how bright (100 = vanilla's)
                             //2026-11-11 (session 13): their shape (vanilla's squares or round soft points)
-                            "stars", List.of(
-                            new Item("star_type", Kind.CHOICE, 0, StarMath.TYPE_MAX, Impact.NONE, null),
-                            new Item("star_count", Kind.PERCENT, 0, StarMath.COUNT_MAX, Impact.NONE, null),
-                            new Item("star_size", Kind.PERCENT, StarMath.SIZE_MIN, StarMath.SIZE_MAX, Impact.NONE, null),
-                            new Item("star_brightness", Kind.PERCENT, 0, StarMath.BRIGHTNESS_MAX, Impact.NONE, null)),
+                            fold("stars",
+                                    new Item("star_type", Kind.CHOICE, 0, StarMath.TYPE_MAX, Impact.NONE, null),
+                                    new Item("star_count", Kind.PERCENT, 0, StarMath.COUNT_MAX, Impact.NONE, null),
+                                    new Item("star_size", Kind.PERCENT, StarMath.SIZE_MIN, StarMath.SIZE_MAX, Impact.NONE, null),
+                                    new Item("star_brightness", Kind.PERCENT, 0, StarMath.BRIGHTNESS_MAX, Impact.NONE, null)),
                             //2026-11-15 (session 25): a desert's darker, deeper night sky and brighter stars; its cloudless sky
-                            "desert_sky", List.of(
-                            percent("desert_night", 0, BiomeSkyMath.NIGHT_MAX, Impact.NONE),
-                            //2026-11-17: the desert night's colour (greyed out with the desert night sky off)
-                            new Item("desert_night_colour", Kind.CHOICE, 0, BiomeSkyMath.COLOUR_MAX, Impact.NONE, "desert_night"),
-                            percent("desert_clouds", 0, BiomeSkyMath.CLEAR_MAX, Impact.NONE))),
+                            fold("desert_sky",
+                                    percent("desert_night", 0, BiomeSkyMath.NIGHT_MAX, Impact.NONE),
+                                    //2026-11-17: the desert night's colour (greyed out with the desert night sky off)
+                                    new Item("desert_night_colour", Kind.CHOICE, 0, BiomeSkyMath.COLOUR_MAX, Impact.NONE, "desert_night"),
+                                    percent("desert_clouds", 0, BiomeSkyMath.CLEAR_MAX, Impact.NONE))),
                     //2026-11-13 (session 19): the Nether's heat haze, nether portals' glow, the End's galaxy sky
                     new Block("dimensions", List.of(
                             percent("nether_heat_haze", 0, DimensionUniforms.STRENGTH_MAX, Impact.LOW),
@@ -249,53 +305,59 @@ public final class VisualsOptionLayout {
                             new Item("end_sky", Kind.CHOICE, 0, DimensionUniforms.END_SKY_MAX, Impact.NONE, null))),
                     //2026-11-09 (session 6): shader-drawn rain and snow (off: vanilla's columns); 2026-11-11: the snow's and the rain's type,
                     // size and amount (ParticleEffect's rows; the amount costs as many drops: about 75% of the pass at 50, 110% at 200)
-                    new Block(WEATHER_BLOCK, weatherItems()))),
+                    weatherBlock())),
             new Page("lighting", List.of(
-                    new Block("shading", List.of(
+                    //2026-12-06: the block light's settings in an accordion
+                    block("shading",
                             percent("sun_shading", STRENGTH_MAX),
                             percent("ao_strength", 0, STRENGTH_MAX, Impact.MEDIUM),
                             percent("light_colour", STRENGTH_MAX),
                             percent("sun_warmth", SUN_WARMTH_MAX),
-                            percent("block_light_colour", STRENGTH_MAX),
-                            percent("block_glow", GLOW_MAX),
-                            percent("ore_glow", GLOW_MAX),
-                            LIGHT_REACH,
-                            toggle("edge_cover", Impact.NONE, null))),
+                            fold("block_light",
+                                    percent("block_light_colour", STRENGTH_MAX),
+                                    percent("block_glow", GLOW_MAX),
+                                    percent("ore_glow", GLOW_MAX),
+                                    LIGHT_REACH),
+                            toggle("edge_cover", Impact.NONE, null)),
                     new Block(DH_BLOCK, List.of(
                             toggle("dh_lods", Impact.HIGH, null),
                             toggle("dh_shadows", Impact.MEDIUM, "dh_lods"))),
-                    new Block("shadows", List.of(
+                    //2026-12-06: the sun's shadows head the settings that need them
+                    block("shadows", led("sun_shadows",
                             toggle("sun_shadows", Impact.HIGH, null),
                             toggle("vanilla_shadows", Impact.MEDIUM, "sun_shadows"),
                             new Item("shadow_distance", Kind.CHUNKS, ShadowMath.SHADOW_DISTANCE_MIN, ShadowMath.SHADOW_DISTANCE_MAX, Impact.HIGH, "vanilla_shadows"),
                             toggle("entity_shadows", Impact.MEDIUM, "sun_shadows"),
                             //2026-11-13 (session 20): the penumbra widens with the caster's height (0: sharp, as before)
                             new Item("soft_shadows", Kind.PERCENT, 0, SoftShadowMath.STRENGTH_MAX, Impact.MEDIUM, "sun_shadows"))),
-                    new Block("light", List.of(
+                    block("light", led("per_pixel_light",
                             toggle("per_pixel_light", Impact.LOW, null),
                             new Item("sky_light_ambient", Kind.PERCENT, 0, SKY_LIGHT_AMBIENT_MAX, Impact.NONE, "per_pixel_light"),
                             toggle("held_light", Impact.LOW, "per_pixel_light"))),
                     //2026-11-10 (shader roadmap session 9): LabPBR materials from the resource packs (PbrAtlas): the switch, the normal maps'
                     // strength, the reflections of smooth materials and the parallax (each greyed out with PBR off)
-                    new Block(MATERIALS_BLOCK, List.of(
+                    block(MATERIALS_BLOCK, led("pbr",
                             toggle("pbr", Impact.MEDIUM, "per_pixel_light"),
                             new Item("pbr_normal_strength", Kind.PERCENT, 0, PbrMath.NORMAL_STRENGTH_MAX, Impact.NONE, "pbr"),
                             toggle("pbr_reflections", Impact.MEDIUM, "pbr"),
                             toggle("pbr_parallax", Impact.LOW, "pbr"))),
                     new Block("debug", List.of(new Item("light_debug", Kind.CHOICE, 0, LIGHT_DEBUG_MAX, Impact.NONE, null))))),
             new Page("water", List.of(
-                    new Block("water", List.of(
+                    //2026-12-06: the reflections and the ripples, each in an accordion
+                    block("water",
                             WATER_DEPTH,
-                            percent("water_reflections", 0, STRENGTH_MAX, Impact.MEDIUM),
-                            new Item("block_reflections", Kind.CHOICE, 0, BLOCK_REFLECTIONS_MAX, Impact.MEDIUM, null),
-                            //2026-11-13 (session 20): rain-wet ground and its puddles' reflections (0: off)
-                            percent("wet_ground", 0, WetGroundMath.STRENGTH_MAX, Impact.MEDIUM),
-                            percent("water_ripples", STRENGTH_MAX),
-                            percent("water_ripple_speed", RIPPLE_SPEED_MAX),
-                            percent("water_ripple_density", RIPPLE_DENSITY_MIN, RIPPLE_DENSITY_MAX, Impact.NONE),
+                            fold("reflections",
+                                    percent("water_reflections", 0, STRENGTH_MAX, Impact.MEDIUM),
+                                    new Item("block_reflections", Kind.CHOICE, 0, BLOCK_REFLECTIONS_MAX, Impact.MEDIUM, null),
+                                    //2026-11-13 (session 20): rain-wet ground and its puddles' reflections (0: off)
+                                    percent("wet_ground", 0, WetGroundMath.STRENGTH_MAX, Impact.MEDIUM)),
+                            fold("ripples",
+                                    percent("water_ripples", STRENGTH_MAX),
+                                    percent("water_ripple_speed", RIPPLE_SPEED_MAX),
+                                    percent("water_ripple_density", RIPPLE_DENSITY_MIN, RIPPLE_DENSITY_MAX, Impact.NONE)),
                             percent("underwater_visibility", UNDERWATER_VISIBILITY_MIN, UNDERWATER_VISIBILITY_MAX, Impact.NONE),
                             //2026-11-13 (session 20): the sunlight the ripples focus on the floor under water (0: off)
-                            CAUSTICS)),
+                            CAUSTICS),
                     new Block("wind", List.of(
                             percent("foliage_wind", STRENGTH_MAX),
                             //2026-11-13 (session 20): hanging lanterns, chains and hanging plants swing (0: still)
@@ -316,7 +378,8 @@ public final class VisualsOptionLayout {
                             //2026-11-11 (session 12): the stars
                             colour(Colour.STARS, null))),
                     //Session 8 follow-up: what a palette sets besides the colours (also on the image and atmosphere pages)
-                    new Block(COLOURS_LOOK, List.of(BLOOM, SATURATION, FOG, MOONLIGHT, EXPOSURE, TONE, CONTRAST, GRADE, LIGHT_REACH, CAUSTICS, SUN_GLOW, WATER_DEPTH)),
+                    //2026-12-06: folded (the same settings are on their own pages)
+                    foldedBlock(COLOURS_LOOK, List.of(BLOOM, SATURATION, FOG, MOONLIGHT, EXPOSURE, TONE, CONTRAST, GRADE, LIGHT_REACH, CAUSTICS, SUN_GLOW, WATER_DEPTH)),
                     new Block("colours_air", List.of(
                             colour(Colour.FOG, null),
                             colour(Colour.OVERCAST, null),
@@ -338,7 +401,7 @@ public final class VisualsOptionLayout {
                             colour(Colour.WATER, null),
                             colour(Colour.UNDERWATER, null))),
                     //Session 13: the particle groups' colours
-                    new Block("colours_particles", List.of(
+                    foldedBlock("colours_particles", List.of(
                             colour(Colour.PARTICLE_SMOKE, null),
                             colour(Colour.PARTICLE_FLAMES, null),
                             colour(Colour.PARTICLE_EMBERS, null),
@@ -355,7 +418,8 @@ public final class VisualsOptionLayout {
 
     private static List<Block> particleBlocks() {
         java.util.ArrayList<Block> blocks = new java.util.ArrayList<>();
-        for (VanillaParticles.Group g : VanillaParticles.Group.values()) blocks.add(new Block("particles_" + g.key(), g.effect().items(Impact.LOW)));
+        //2026-12-06: each group folded under its title (seven blocks of four settings)
+        for (VanillaParticles.Group g : VanillaParticles.Group.values()) blocks.add(foldedBlock("particles_" + g.key(), g.effect().items(Impact.LOW)));
         return List.copyOf(blocks);
     }
 

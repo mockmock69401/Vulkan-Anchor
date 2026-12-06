@@ -5,8 +5,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.resources.ResourceLocation;
 import net.vulkanmod.config.gui.render.GuiRenderer;
-import net.vulkanmod.config.gui.util.VGuiConstants;
-import net.vulkanmod.vulkan.util.ColorUtil;
 
 public class ModIconWidget extends VAbstractWidget {
     final FormattedText name;
@@ -22,10 +20,8 @@ public class ModIconWidget extends VAbstractWidget {
     }
 
     public void render(double mX, double mY) {
-        int backgroundColor = ColorUtil.ARGB.multiplyAlpha(VGuiConstants.COLOR_BLACK, 0.6f);
         int width = this.width;
         int height = this.height;
-        GuiRenderer.fill(this.x, this.y, this.x + width, this.y + height, backgroundColor);
 
 
         int size = this.height - 4;

@@ -5,7 +5,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.network.chat.Component;
 import net.vulkanmod.config.gui.render.GuiRenderer;
 import net.vulkanmod.config.option.CyclingOption;
-import net.vulkanmod.vulkan.util.ColorUtil;
+import net.vulkanmod.config.gui.util.VTheme;
 import org.jetbrains.annotations.NotNull;
 
 public class CyclingOptionWidget extends OptionWidget<CyclingOption<?>> {
@@ -34,7 +34,7 @@ public class CyclingOptionWidget extends OptionWidget<CyclingOption<?>> {
         this.leftButton.setStatus(option.index() > 0);
         this.rightButton.setStatus(option.index() < option.getValues().length - 1);
 
-        int color = this.active ? 0xFFFFFFFF : 0xFFA0A0A0;
+        int color = this.active ? VTheme.FG : VTheme.FG_DISABLED;
         Font textRenderer = Minecraft.getInstance().font;
         int x = this.controlX + this.controlWidth / 2;
         int y = this.y + (this.height - 9) / 2;
@@ -52,8 +52,9 @@ public class CyclingOptionWidget extends OptionWidget<CyclingOption<?>> {
         int padding = 4;
 
         int barWidth = (this.controlWidth - (2 * margin) - (padding * count)) / count;
-        int color = ColorUtil.ARGB.pack(1.0f, 1.0f, 1.0f, 0.4f);
-        int activeColor = ColorUtil.ARGB.pack(1.0f, 1.0f, 1.0f, 1.0f);
+        //2026-12-06: the dashboard's design: the choice's place in the accent on a dim track
+        int color = VTheme.TRACK;
+        int activeColor = this.active ? VTheme.ACCENT : VTheme.FG_DISABLED;
 
         if (barWidth <= 0)
             return;
@@ -63,7 +64,7 @@ public class CyclingOptionWidget extends OptionWidget<CyclingOption<?>> {
             int y0 = this.y + this.height - 5;
 
             int c = i == current ? activeColor : color;
-            GuiRenderer.fill(x0, y0, x0 + barWidth, (int) (y0 + 1.5f), c);
+            GuiRenderer.fill(x0, y0, x0 + barWidth, y0 + 2, c);
         }
     }
 
@@ -105,9 +106,9 @@ public class CyclingOptionWidget extends OptionWidget<CyclingOption<?>> {
     }
 
     class Button {
-        final int ACTIVE_COLOR = ColorUtil.ARGB.pack(1.0f, 1.0f, 1.0f, 0.8f);
-        final int HOVERED_COLOR = ColorUtil.ARGB.pack(1.0f, 1.0f, 1.0f, 1.0f);
-        final int INACTIVE_COLOR = ColorUtil.ARGB.pack(0.3f, 0.3f, 0.3f, 0.8f);
+        final int ACTIVE_COLOR = VTheme.FG_MUTED;
+        final int HOVERED_COLOR = VTheme.FG;
+        final int INACTIVE_COLOR = VTheme.alpha(VTheme.FG_DISABLED, 0.6f);
 
         int x;
         int width;

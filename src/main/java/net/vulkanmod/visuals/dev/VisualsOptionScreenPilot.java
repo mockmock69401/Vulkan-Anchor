@@ -24,7 +24,14 @@ import static net.vulkanmod.visuals.render.PostProcessSettings.KEY_PREFIX;
  * VisualsPilot's "vm" lines: drive VulkanMod-Reforged's option screen as a player would, without input, to check the Shaders
  * entry (VisualsSettingsPage). Reaches the screen's private page list, page switch and apply by reflection.
  * <pre>
- * vm open PAGE         open VulkanMod's video settings on the Shaders page PAGE (image, atmosphere, lighting, water)
+ * vm open PAGE         open VulkanMod's video settings on the Shaders page PAGE (image, atmosphere, lighting, water), in the shader window
+ *                      (2026-12-06: the Graphics page's button opens it); a PAGE of =NAME opens the sidebar page named NAME (그래픽)
+ * vm modal close       close the shader window
+ * vm fold KEY open|close  open or close an accordion of the list in front (KEY: its group key, meteors, or its whole key)
+ * vm mouse X Y|off     draw the screen as if the mouse were at X Y (GUI pixels); vm click X Y: a left click there, as the mouse's
+ * vm preview TAB       the colours page's preview on TAB (day, dusk, night, weather, particles)
+ * vm previewhover C|off  the mouse over the preview's part that is colour C (ShaderColours key, colour_sunset); vm previewclick C: a
+ *                      click on it (its picker opens)
  * vm opt KEY VALUE     change a shader option on the screen as a click would (KEY as in VisualsOptionLayout; true/false or a number)
  * vm state KEY         log a shader option's value, whether it can be changed (greyed out when not) and its tooltip
  * vm scroll PIXELS     scroll the open page's list (to shoot blocks below the first screen)
@@ -48,14 +55,15 @@ final class VisualsOptionScreenPilot {
         String[] a = arg.split("\\s+");
         switch (a[0]) {
             case "open" -> {
-                VOptionScreen screen = new VOptionScreen(Component.literal("Video Setting"), null);
-                mc.setScreen(screen);
-                String name = Component.translatable(KEY_PREFIX + "page." + a[1]).getString();
+                VOptionScreen screen = mc.screen instanceof VOptionScreen open ? open : new VOptionScreen(Component.literal("Video Setting"), null);
+                if (mc.screen != screen) mc.setScreen(screen);
+                //=NAME: a sidebar page by its name or its translation key (=vulkanmod.options.pages.graphics)
+                String name = a[1].startsWith("=") ? Component.translatable(a[1].substring(1)).getString() : Component.translatable(KEY_PREFIX + "page." + a[1]).getString();
                 List<OptionPage> pages = pages(screen);
                 //from the end: the Shaders pages follow VulkanMod's own, and in Korean "image" and VulkanMod's video page are both 화면
-                for (int i = pages.size() - 1; i >= 0; i--) {
+                for (int i = a[1].startsWith("=") ? 0 : pages.size() - 1; a[1].startsWith("=") ? i < pages.size() : i >= 0; i += a[1].startsWith("=") ? 1 : -1) {
                     if (pages.get(i).name.equals(name)) {
-                        call(screen, "setOptionList", new Class<?>[]{int.class}, i);
+                        screen.showPage(pages.get(i));
                         VisualsLog.info("Visuals pilot: VulkanMod page " + name + " (" + i + " of " + pages.size() + ")");
                         return;
                     }
@@ -77,9 +85,8 @@ final class VisualsOptionScreenPilot {
             }
             case "scroll" -> {
                 //the open page's list scrolled to PIXELS (clamped), to shoot blocks below the first screen
-                Field f = VOptionScreen.class.getDeclaredField("currentListIdx");
-                f.setAccessible(true);
-                pages(screen(mc)).get(f.getInt(screen(mc))).getOptionList().setScrollAmount(Double.parseDouble(a[1]));
+                screen(mc).currentList().setScrollAmount(Double.parseDouble(a[1]));
+                VisualsLog.info("Visuals pilot: VulkanMod scroll " + screen(mc).currentList().getScrollAmount());
             }
             case "press" -> {
                 //2026-11-29: or a button inside a row (the reset in the preset's row)
@@ -97,7 +104,62 @@ final class VisualsOptionScreenPilot {
                 VisualsLog.info("Visuals pilot: VulkanMod hover " + a[1] + (widget == null ? "" : " at " + widget.x + "," + widget.y + " "
                         + widget.getWidth() + "x" + widget.getHeight() + ", screen " + screen.width + "x" + screen.height));
             }
-            case "apply" -> call(screen(mc), "applyOptions", new Class<?>[0]);
+            case "apply" -> {
+                call(screen(mc), "applyOptions", new Class<?>[0]);
+                VisualsLog.info("Visuals pilot: VulkanMod applied, scroll " + screen(mc).currentList().getScrollAmount()
+                        + (screen(mc).modal() != null ? ", window on page " + screen(mc).modal().page().name : ""));
+            }
+            case "mouse" -> {
+                screen(mc).setPilotMouse(a[1].equals("off") ? null : new int[]{Integer.parseInt(a[1]), Integer.parseInt(a[2])});
+                VisualsLog.info("Visuals pilot: VulkanMod mouse " + a[1]);
+            }
+            case "click" -> {
+                VOptionScreen screen = screen(mc);
+                double x = Double.parseDouble(a[1]), y = Double.parseDouble(a[2]);
+                screen.mouseClicked(x, y, 0);
+                screen.mouseReleased(x, y, 0);
+                VisualsLog.info("Visuals pilot: VulkanMod click " + a[1] + " " + a[2] + (screen.modal() != null ? ", window on " + screen.modal().page().name : "")
+                        + (screen.popup() != null ? ", picker " + screen.popup().option().getName().getString() : ""));
+            }
+            case "preview" -> {
+                net.vulkanmod.visuals.config.ColourPreview.showTab(a[1]);
+                VisualsLog.info("Visuals pilot: VulkanMod colour preview tab " + a[1]);
+            }
+            case "previewhover", "previewclick" -> {
+                VOptionScreen screen = screen(mc);
+                if (a[0].equals("previewhover") && a[1].equals("off")) {
+                    screen.setPilotMouse(null);
+                    return;
+                }
+                if (screen.modal() == null || !(screen.modal().page().getHeader() instanceof net.vulkanmod.visuals.config.ColourPreview preview))
+                    throw new IllegalStateException("the colours page is not open");
+                var colour = java.util.Arrays.stream(net.vulkanmod.visuals.render.ShaderColours.Colour.values())
+                        .filter(c -> c.key().equals(a[1])).findFirst().orElseThrow(() -> new IllegalArgumentException("no colour " + a[1]));
+                int[] at = preview.pointOf(colour);
+                if (at == null) throw new IllegalStateException(a[1] + " is not drawn on this tab (" + preview.shownColours() + ")");
+                if (a[0].equals("previewhover")) {
+                    screen.setPilotMouse(at);
+                } else {
+                    screen.mouseClicked(at[0], at[1], 0);
+                    screen.mouseReleased(at[0], at[1], 0);
+                }
+                VisualsLog.info("Visuals pilot: VulkanMod colour preview " + a[0] + " " + a[1] + " at " + at[0] + "," + at[1]
+                        + (screen.popup() != null ? ", picker " + screen.popup().option().getName().getString() : ""));
+            }
+            case "changed" -> VisualsLog.info("Visuals pilot: VulkanMod changed options " + screen(mc).changedOptions());
+            case "modal" -> {
+                //vm modal close: as the close button (the window plays its close); vm modal shut: at once
+                if (a.length > 1 && a[1].equals("shut")) screen(mc).closeModalNow();
+                else screen(mc).closeModal();
+                VisualsLog.info("Visuals pilot: VulkanMod shader window closed");
+            }
+            case "fold" -> {
+                String key = a[1];
+                boolean open = a.length < 3 || a[2].equals("open");
+                boolean found = screen(mc).currentList().setFoldOpen(key, open);
+                if (!found) throw new IllegalArgumentException("no accordion " + key + " on this page");
+                VisualsLog.info("Visuals pilot: VulkanMod accordion " + key + (open ? " opened" : " closed"));
+            }
             case "close" -> mc.setScreen(null);
             case "picker" -> {
                 if (!(find(screen(mc), a[1]) instanceof ColourOption o)) throw new IllegalArgumentException("not a colour: " + a[1]);

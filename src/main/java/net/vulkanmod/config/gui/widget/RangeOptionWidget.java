@@ -7,7 +7,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.vulkanmod.config.gui.render.GuiRenderer;
 import net.vulkanmod.config.option.RangeOption;
-import net.vulkanmod.vulkan.util.ColorUtil;
+import net.vulkanmod.config.gui.util.VTheme;
 import org.lwjgl.glfw.GLFW;
 
 public class RangeOptionWidget extends OptionWidget<RangeOption> {
@@ -18,39 +18,29 @@ public class RangeOptionWidget extends OptionWidget<RangeOption> {
         this.setValue(option.getScaledValue());
     }
 
+    /**
+     * 2026-12-06 (the dashboard's design): the value right-aligned over a rail along the control's bottom, filled in the accent up to the
+     * value, with a square handle there while the mouse is over it.
+     */
     @Override
     protected void renderControls(double mouseX, double mouseY) {
         float scaledValue = this.option.getScaledNewValue();
-        int valueX = this.controlX + (int) (scaledValue * (this.controlWidth));
+        int x0 = this.controlX + 4, x1 = this.controlX + this.controlWidth - 4;
+        int valueX = x0 + Math.round(scaledValue * (x1 - x0));
+        int railY = this.y + this.height - 6;
+        boolean hot = this.controlHovered && this.active || this.isFocused();
 
-        if (this.controlHovered && this.active) {
-            int halfWidth = 2;
-            int halfHeight = 4;
-
-            int y0 = (int) (this.y + this.height * 0.5f - 1.0f);
-            int y1 = (int) (y0 + 2.0f);
-            GuiRenderer.fill(this.controlX, y0, this.controlX + this.controlWidth, y1, ColorUtil.ARGB.pack(1.0f, 1.0f, 1.0f, 0.1f));
-            GuiRenderer.fill(this.controlX, y0, valueX - halfWidth, y1, ColorUtil.ARGB.pack(1.0f, 1.0f, 1.0f, 0.3f));
-
-            int color = ColorUtil.ARGB.pack(1.0f, 1.0f, 1.0f, 0.3f);
-            GuiRenderer.renderBorder(valueX - halfWidth, y0 - halfHeight, valueX + halfWidth, y1 + halfHeight, 1, color);
-
-        } else {
-            int y0 = (int) (this.y + this.height - 5.0f);
-            int y1 = (int) (y0 + 1.5f);
-            GuiRenderer.fill(this.controlX, y0, this.controlX + this.controlWidth, y1, ColorUtil.ARGB.pack(1.0f, 1.0f, 1.0f, 0.3f));
-
-            float alpha = this.active ? 0.8f : 0.3f;
-            GuiRenderer.fill(this.controlX, y0, valueX, y1, ColorUtil.ARGB.pack(1.0f, 1.0f, 1.0f, alpha));
+        GuiRenderer.fill(x0, railY, x1, railY + 2, VTheme.TRACK);
+        GuiRenderer.fill(x0, railY, valueX, railY + 2, this.active ? (hot ? VTheme.ACCENT_HOVER : VTheme.ACCENT) : VTheme.FG_DISABLED);
+        if (hot) {
+            GuiRenderer.fill(valueX - 2, railY - 3, valueX + 2, railY + 5, VTheme.KNOB);
+            GuiRenderer.fill(valueX - 2, railY + 4, valueX + 2, railY + 5, 0x40000000);
         }
 
-        int color = this.active ? 0xFFFFFFFF : 0xFFA0A0A0;
+        int color = this.active ? VTheme.FG : VTheme.FG_DISABLED;
         Font font = Minecraft.getInstance().font;
         var text = this.getDisplayedValue();
-        int width = font.width(text);
-        int x = this.controlX + this.controlWidth / 2 - width / 2;
-        int y = this.y + (this.height - 9) / 2;
-        GuiRenderer.drawString(font, text.getVisualOrderText(), x, y, color);
+        GuiRenderer.drawString(font, text.getVisualOrderText(), x1 - font.width(text), this.y + 3, color);
     }
 
     @Override

@@ -7,10 +7,8 @@ import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.narration.NarratedElementType;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.Mth;
-import net.vulkanmod.config.gui.util.VGuiConstants;
 import net.vulkanmod.config.gui.render.GuiRenderer;
-import net.vulkanmod.vulkan.util.ColorUtil;
+import net.vulkanmod.config.gui.util.VTheme;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
@@ -29,46 +27,64 @@ public class VButtonWidget extends VAbstractWidget {
         this.onPress = onPress;
     }
 
+    /**
+     * 2026-12-06 (the dashboard's design): NAV, a sidebar item (the selected one a lighter band with the accent at its left, as Claude's
+     * settings); SECONDARY, a button with an edge; PRIMARY, the accent button (Apply).
+     */
+    public enum Style {NAV, SECONDARY, PRIMARY}
+
+    private Style style = Style.SECONDARY;
+
+    public VButtonWidget setStyle(Style style) {
+        this.style = style;
+        return this;
+    }
+
     public void renderWidget(double mouseX, double mouseY) {
         if (!this.isVisible()) return;
 
-        int backgroundColor = this.isActive()
-                ? ColorUtil.ARGB.multiplyAlpha(VGuiConstants.COLOR_BLACK, 0.45f)
-                : ColorUtil.ARGB.multiplyAlpha(VGuiConstants.COLOR_BLACK, 0.3f);
-        int textColor = this.isActive()
-                ? VGuiConstants.COLOR_WHITE
-                : VGuiConstants.COLOR_GRAY;
-
-        int selectionOutlineColor = ColorUtil.ARGB.multiplyAlpha(VGuiConstants.COLOR_RED, 0.8f);
-        int selectionFillColor = ColorUtil.ARGB.multiplyAlpha(VGuiConstants.COLOR_RED, 0.2f);
-
-        GuiRenderer.fill(this.x, this.y, this.x + this.width, this.y + this.height, backgroundColor);
-
-        if (this.selected) {
-            GuiRenderer.fill(this.x, this.y, this.x + 2, this.y + this.height, selectionOutlineColor);
-            GuiRenderer.fill(this.x, this.y, this.x + this.width, this.y + this.height, selectionFillColor);
+        int x1 = this.x + this.width, y1 = this.y + this.height;
+        float hover = this.isActive() ? this.getHoverMultiplier(150) : 0;
+        int textColor = this.isActive() ? VTheme.FG : VTheme.FG_DISABLED;
+        switch (this.style) {
+            case NAV -> {
+                if (this.selected) {
+                    GuiRenderer.fill(this.x, this.y, x1, y1, VTheme.SELECTED);
+                    GuiRenderer.fill(this.x, this.y + 2, this.x + 2, y1 - 2, VTheme.ACCENT);
+                } else if (hover > 0) {
+                    GuiRenderer.fill(this.x, this.y, x1, y1, VTheme.alpha(VTheme.HOVER, hover));
+                }
+                if (!this.selected && this.isActive()) textColor = VTheme.mix(VTheme.FG_MUTED, VTheme.FG, hover);
+            }
+            case SECONDARY -> {
+                GuiRenderer.fill(this.x, this.y, x1, y1, VTheme.mix(VTheme.GROUND_DEEP, VTheme.SELECTED, hover));
+                GuiRenderer.renderBorder(this.x, this.y, x1, y1, 1, VTheme.mix(VTheme.BORDER_LINE, VTheme.FG_MUTED, hover));
+                GuiRenderer.fill(this.x + 1, this.y + 1, x1 - 1, this.y + 2, VTheme.FRAME_HIGHLIGHT);
+            }
+            case PRIMARY -> {
+                int fill = this.isActive() ? VTheme.mix(VTheme.ACCENT, VTheme.ACCENT_HOVER, hover) : VTheme.alpha(VTheme.ACCENT, 0.3f);
+                GuiRenderer.fill(this.x, this.y, x1, y1, fill);
+                GuiRenderer.renderBorder(this.x, this.y, x1, y1, 1, 0x80000000);
+                GuiRenderer.fill(this.x + 1, this.y + 1, x1 - 1, this.y + 2, 0x30FFFFFF);
+                if (!this.isActive()) textColor = VTheme.alpha(VTheme.FG, 0.45f);
+            }
         }
 
-        if (this.focused) {
-            GuiRenderer.renderBorder(this.x, this.y, this.x + this.width, this.y + this.height,
-                    1, selectionOutlineColor);
-        }
-
-        this.renderHovering(0, 0);
-
+        //keyboard focus: an accent edge
+        if (this.focused) GuiRenderer.renderBorder(this.x, this.y, x1, y1, 1, VTheme.ACCENT);
 
         if (this.centeredText) {
             GuiRenderer.drawCenteredString(
                     Minecraft.getInstance().font,
                     this.message,
                     this.x + this.width / 2, (this.y + this.height / 2) - 4,
-                    textColor | (Mth.ceil(this.alpha * 255.0f) << 24));
+                    textColor);
         }
         else {
             GuiRenderer.drawString(Minecraft.getInstance().font,
                                    this.message,
                                    this.x + this.margin, (this.y + this.height / 2) - 4,
-                                   textColor | (Mth.ceil(this.alpha * 255.0f) << 24));
+                                   textColor);
         }
 
     }
