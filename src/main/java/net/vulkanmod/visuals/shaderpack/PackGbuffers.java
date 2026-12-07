@@ -36,7 +36,7 @@ final class PackGbuffers {
     private final DeferredFree deferred;
     private final PackGlslTranslator.Program program;
     private final boolean translucent;
-    private final int waterId;
+    private final int[] blockIds;
     private final int[] outputs;
     private final int[] samplerBindings;
     private final String[] samplerNames, samplerTypes;
@@ -48,11 +48,11 @@ final class PackGbuffers {
     private final Map<String, Long> framebuffers = new HashMap<>();
     private int lastDraws;
 
-    private PackGbuffers(DeferredFree deferred, PackGlslTranslator.Program program, boolean translucent, int waterId) {
+    private PackGbuffers(DeferredFree deferred, PackGlslTranslator.Program program, boolean translucent, int[] blockIds) {
         this.deferred = deferred;
         this.program = program;
         this.translucent = translucent;
-        this.waterId = waterId;
+        this.blockIds = blockIds;
         int[] targets = program.renderTargets().length == 0 ? new int[]{0} : program.renderTargets();
         this.outputs = java.util.Arrays.stream(targets).filter(t -> t >= 0 && t < PackPost.BUFFERS).toArray();
         List<PackGlslTranslator.Opaque> opaques = program.opaques();
@@ -69,10 +69,11 @@ final class PackGbuffers {
 
     /**
      * The terrain pass (translucent: the translucent layer's) of a translated gbuffers program writing the buffers of these formats
-     * (PackPost's), or null with a note when it cannot run. waterId is the ID the pack's block.properties gives water, or -1.
+     * (PackPost's), or null with a note when it cannot run. blockIds are the pack's block IDs by vertex index
+     * (PackBlockIds.idTable).
      */
     static PackGbuffers create(PackPrograms.Translated translated, int[] bufferFormats, PackProperties properties, boolean translucent,
-                               int waterId, DeferredFree deferred, List<String> notes) {
+                               int[] blockIds, DeferredFree deferred, List<String> notes) {
         PackGlslTranslator.Program p = translated.program();
         String why = PackTerrainDraw.unsupported();
         if (why == null && p.glsl().containsKey(PackGlslTranslator.Stage.GEOMETRY)) why = "geometry stages are not run yet";
@@ -91,7 +92,7 @@ final class PackGbuffers {
             notes.add(p.name() + " left out: " + why);
             return null;
         }
-        PackGbuffers g = new PackGbuffers(deferred, p, translucent, waterId);
+        PackGbuffers g = new PackGbuffers(deferred, p, translucent, blockIds);
         try {
             g.build(bufferFormats, properties);
             return g;
@@ -124,7 +125,7 @@ final class PackGbuffers {
         this.set1Layout = PackVk.setLayout(this.samplerBindings, types);
         this.layout = PackVk.pipelineLayout(PackTerrainGlsl.PUSH_BYTES, this.set0Layout, this.set1Layout);
         this.vert = module(this.program.name() + ".vsh", PackTerrainGlsl.vertex(this.program.glsl().get(PackGlslTranslator.Stage.VERTEX),
-                this.waterId), PackGlslTranslator.Stage.VERTEX);
+                this.blockIds), PackGlslTranslator.Stage.VERTEX);
         this.frag = module(this.program.name() + ".fsh", PackTerrainGlsl.fragment(this.program.glsl().get(PackGlslTranslator.Stage.FRAGMENT)),
                 PackGlslTranslator.Stage.FRAGMENT);
         this.pipeline = PackVk.terrainPipeline(this.renderPass, this.layout, this.vert, this.frag, this.outputs.length, blends, true);

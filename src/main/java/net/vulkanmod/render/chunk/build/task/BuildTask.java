@@ -129,7 +129,7 @@ public class BuildTask extends ChunkTask {
                         renderType = TerrainRenderType.get(ItemBlockRenderTypes.getRenderLayer(fluidState));
 
                         bufferBuilder = getBufferBuilder(bufferBuilders, renderType);
-                        bufferBuilder.setBlockAttributes(blockState);
+                        bufferBuilder.setFluidAttributes(fluidState);
                         bufferBuilder.setOpaque(false);
 
                         liquidRenderer.renderLiquid(blockState, fluidState, blockPos, bufferBuilder);

@@ -1,5 +1,7 @@
 package net.vulkanmod.visuals.shaderpack;
 
+import net.vulkanmod.render.vertex.PackTerrainBits;
+
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -13,9 +15,10 @@ import java.util.regex.Pattern;
  * <p>
  * Every vertex input of the translated stage becomes a plain global, filled from the decoded vertex before the pack's main runs:
  * positions are camera-relative (chunkOffset is zero), so gl_ModelViewMatrix is the shadow view alone. Inputs VulkanMod has no
- * data for get OptiFine's defaults: mc_Entity is -1 (not in block.properties), but water's quads (TerrainBufferBuilder's water
- * flag) get the ID the pack's block.properties gives water. The normal is the quad's, which TerrainBufferBuilder
- * keeps in the flags' upper bytes (up where it has none: liquids).
+ * data for get OptiFine's defaults. What a pack reads besides vanilla's data rides in the flags' upper bits and the colour's alpha
+ * (PackTerrainBits, written while a pack draws the terrain): mc_Entity.x is the ID the pack's block.properties gives the block (its
+ * index into the pack's table, which this stage holds; -1 for none), the normal is the quad's (up where it has none: liquids), and
+ * mc_midTexCoord is the quad's UV mid point.
  * <p>
  * The fragment stage discards what the layer's alpha cutout would (OptiFine's fixed alpha test in the shadow pass): the push
  * constant's w, 0 for the solid layer.
@@ -34,13 +37,11 @@ final class PackTerrainGlsl {
     private PackTerrainGlsl() {
     }
 
-    /** As {@link #vertex(String, int)} for a pack that gives water no ID. */
-    static String vertex(String glsl) throws PackPreprocessor.PackException {
-        return vertex(glsl, -1);
-    }
-
-    /** The translated vertex stage reading VulkanMod's compressed terrain at locations 0 to 3; waterId is water's mc_Entity. */
-    static String vertex(String glsl, int waterId) throws PackPreprocessor.PackException {
+    /**
+     * The translated vertex stage reading VulkanMod's compressed terrain at locations 0 to 3; ids are the pack's block IDs by vertex
+     * index (PackBlockIds.idTable, -1 at 0).
+     */
+    static String vertex(String glsl, int[] ids) throws PackPreprocessor.PackException {
         int wrapper = glsl.lastIndexOf(WRAPPER);
         if (wrapper < 0) throw new PackPreprocessor.PackException("the vertex stage has no translated main");
         Map<String, String> inputs = new LinkedHashMap<>();
@@ -61,23 +62,38 @@ final class PackTerrainGlsl {
                 layout(location = 2) in uvec2 hz_raw_UV0;
                 layout(location = 3) in ivec2 hz_raw_Flags;
                 """).append(PUSH);
+        out.append("const float hz_blockIds[").append(ids.length).append("] = float[](");
+        for (int i = 0; i < ids.length; i++) out.append(i == 0 ? "" : ", ").append(ids[i]).append(".0");
+        out.append(");\n");
         out.append("void hz_terrainDecode() {\n");
         out.append("    ivec3 hz_section = bitfieldExtract(ivec3(gl_InstanceIndex) >> ivec3(0, 16, 8), 0, 8);\n");
         out.append("    vec3 hz_pos = fma(vec3(hz_raw_Position.xyz), vec3(1.0 / 2048.0), hz_terrainArea.xyz + vec3(hz_section));\n");
         out.append("    uint hz_light = uint(hz_raw_Position.w) & 0xFFFFu;\n");
         out.append("    vec2 hz_lm = vec2(float(hz_light & 0xFFu), float(hz_light >> 8u));\n");
         out.append("    vec2 hz_uv = vec2(hz_raw_UV0) * (1.0 / 32768.0);\n");
-        out.append("    vec3 hz_n = vec3(bitfieldExtract(hz_raw_Flags.x, 8, 8), bitfieldExtract(hz_raw_Flags.y, 0, 8), bitfieldExtract(hz_raw_Flags.y, 8, 8));\n");
-        out.append("    hz_n = dot(hz_n, hz_n) > 0.0 ? normalize(hz_n) : vec3(0.0, 1.0, 0.0);\n");
+        // PackTerrainBits: the octahedral normal (0: none, up), the mid offsets and the block's ID index
+        out.append("    int hz_ox = (hz_raw_Flags.x >> 1) & 127, hz_oy = hz_raw_Flags.y & 127;\n");
+        out.append("    vec3 hz_n = vec3(0.0, 1.0, 0.0);\n");
+        out.append("    if (hz_ox != 0) {\n");
+        out.append("        vec2 hz_o = vec2(hz_ox - 64, hz_oy - 64) * (1.0 / 63.0);\n");
+        out.append("        hz_n = vec3(hz_o, 1.0 - abs(hz_o.x) - abs(hz_o.y));\n");
+        out.append("        float hz_fold = max(-hz_n.z, 0.0);\n");
+        out.append("        hz_n.xy += mix(vec2(hz_fold), vec2(-hz_fold), greaterThanEqual(hz_n.xy, vec2(0.0)));\n");
+        out.append("        hz_n = normalize(hz_n);\n");
+        out.append("    }\n");
+        out.append("    vec2 hz_mid = hz_uv + vec2(bitfieldExtract(hz_raw_Flags.x, 8, 8), bitfieldExtract(int(hz_raw_Color.a * 255.0 + 0.5), 0, 8))\n");
+        out.append("            * (").append(PackTerrainBits.MID_UNIT).append(".0 / 32768.0);\n");
+        out.append("    float hz_id = hz_blockIds[min((hz_raw_Flags.y >> 7) & 511,").append(ids.length - 1).append(")];\n");
         for (Map.Entry<String, String> e : inputs.entrySet()) {
             String value = switch (e.getKey()) {
                 case "hz_in_Position", "vaPosition" -> "vec4(hz_pos, 1.0)";
                 case "hz_in_Color", "vaColor" -> "vec4(hz_raw_Color.rgb, 1.0)";
-                case "hz_in_UV0", "vaUV0", "mc_midTexCoord" -> "vec4(hz_uv, 0.0, 1.0)";
+                case "hz_in_UV0", "vaUV0" -> "vec4(hz_uv, 0.0, 1.0)";
+                case "mc_midTexCoord" -> "vec4(hz_mid, 0.0, 1.0)";
                 case "hz_in_UV1", "vaUV1" -> "vec4(0.0, 10.0, 0.0, 1.0)";
                 case "hz_in_UV2", "vaUV2" -> "vec4(hz_lm, 0.0, 1.0)";
                 case "hz_in_Normal", "vaNormal" -> "vec4(hz_n, 0.0)";
-                case "mc_Entity" -> "((hz_raw_Flags.x & 2) != 0 ? vec4(" + waterId + ".0, 0.0, 0.0, 0.0) : vec4(-1.0, 0.0, 0.0, 0.0))";
+                case "mc_Entity" -> "vec4(hz_id, 0.0, 0.0, 0.0)";
                 case "at_tangent" -> "vec4(1.0, 0.0, 0.0, 1.0)";
                 default -> "vec4(0.0)";
             };

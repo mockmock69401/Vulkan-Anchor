@@ -219,22 +219,22 @@ public final class PackPost {
      * types other than sampler2D and sampler2DShadow) are left out, each with a note.
      */
     public static PackPost create(ShaderPack pack, List<PackPrograms.Translated> programs, PackPrograms.Translated shadow,
-                                  PackPrograms.Translated terrain, PackPrograms.Translated water, int waterId, Map<String, String> settings,
+                                  PackPrograms.Translated terrain, PackPrograms.Translated water, int[] blockIds, Map<String, String> settings,
                                   PackProperties properties, DeferredFree deferred, List<String> notes) throws PackPreprocessor.PackException {
         PackPost post = new PackPost(deferred, notes);
         try {
             post.build(pack, programs, settings, properties);
-            if (shadow != null) post.shadow = PackShadow.create(shadow, settings, deferred, notes);
+            if (shadow != null) post.shadow = PackShadow.create(shadow, settings, blockIds, deferred, notes);
             if (terrain != null) {
-                post.gbuffers = PackGbuffers.create(terrain, post.formats, properties, false, waterId, deferred, notes);
+                post.gbuffers = PackGbuffers.create(terrain, post.formats, properties, false, blockIds, deferred, notes);
                 if (post.gbuffers != null) for (int b : post.gbuffers.outputs()) post.used[b] = true;
             }
             // The pack's water needs its terrain's depth under it
             if (post.gbuffers != null) {
-                if (water != null) post.water = PackGbuffers.create(water, post.formats, properties, true, waterId, deferred, notes);
+                if (water != null) post.water = PackGbuffers.create(water, post.formats, properties, true, blockIds, deferred, notes);
                 // Without a gbuffers_water that runs, its terrain's program draws the water, as OptiFine's fallback (spec 2.3)
                 if (post.water == null) {
-                    post.water = PackGbuffers.create(terrain, post.formats, properties, true, waterId, deferred, notes);
+                    post.water = PackGbuffers.create(terrain, post.formats, properties, true, blockIds, deferred, notes);
                     if (post.water != null && water != null) notes.add("gbuffers_water drawn with " + terrain.program().name());
                 }
                 if (post.water != null) for (int b : post.water.outputs()) post.used[b] = true;

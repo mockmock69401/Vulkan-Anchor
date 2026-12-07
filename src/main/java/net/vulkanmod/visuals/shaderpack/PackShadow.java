@@ -42,6 +42,8 @@ final class PackShadow {
     private final int resolution;
     private final float shadowDistance;
     private final int[] outputs;
+    /** The pack's block IDs by vertex index (PackBlockIds.idTable). */
+    private final int[] blockIds;
     private final float[][] clearColours;
     private final VkImage2D depth;
     private final VkImage2D[] colours = new VkImage2D[MAX_COLOURS];
@@ -53,7 +55,8 @@ final class PackShadow {
     private int uboSize;
     private int lastDraws;
 
-    private PackShadow(DeferredFree deferred, PackGlslTranslator.Program program, Map<String, String> settings) {
+    private PackShadow(DeferredFree deferred, PackGlslTranslator.Program program, Map<String, String> settings, int[] blockIds) {
+        this.blockIds = blockIds;
         this.deferred = deferred;
         this.program = program;
         int res = (int) PackUniforms.parseFloat(settings.get("shadowMapResolution"), 2048);
@@ -81,7 +84,8 @@ final class PackShadow {
     }
 
     /** The shadow pass of a translated {@code shadow} program, or null (with a note) when it cannot run. */
-    static PackShadow create(PackPrograms.Translated translated, Map<String, String> settings, DeferredFree deferred, List<String> notes) {
+    static PackShadow create(PackPrograms.Translated translated, Map<String, String> settings, int[] blockIds, DeferredFree deferred,
+                             List<String> notes) {
         PackGlslTranslator.Program p = translated.program();
         String why = unsupported(p);
         if (why != null) {
@@ -90,7 +94,7 @@ final class PackShadow {
         }
         PackShadow shadow = null;
         try {
-            shadow = new PackShadow(deferred, p, settings);
+            shadow = new PackShadow(deferred, p, settings, blockIds);
             shadow.build(settings);
             return shadow;
         } catch (RuntimeException | PackPreprocessor.PackException e) {
@@ -141,7 +145,7 @@ final class PackShadow {
         this.set0Layout = PackVk.setLayout(new int[]{0}, new int[]{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER});
         this.set1Layout = PackVk.setLayout(this.samplerBindings, types);
         this.layout = PackVk.pipelineLayout(PackTerrainGlsl.PUSH_BYTES, this.set0Layout, this.set1Layout);
-        String vs = PackTerrainGlsl.vertex(this.program.glsl().get(PackGlslTranslator.Stage.VERTEX));
+        String vs = PackTerrainGlsl.vertex(this.program.glsl().get(PackGlslTranslator.Stage.VERTEX), this.blockIds);
         String fs = PackTerrainGlsl.fragment(this.program.glsl().get(PackGlslTranslator.Stage.FRAGMENT));
         this.vert = module("shadow.vsh", vs, PackGlslTranslator.Stage.VERTEX);
         this.frag = module("shadow.fsh", fs, PackGlslTranslator.Stage.FRAGMENT);

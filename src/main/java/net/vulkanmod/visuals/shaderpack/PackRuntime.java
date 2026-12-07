@@ -249,7 +249,7 @@ public final class PackRuntime {
                 water = PackPrograms.translateWithSettings(pack, waterFiles, standard);
                 water.settings().forEach(settings::putIfAbsent);
             }
-            int waterId = blockId(pack, macros, "water");
+            PackBlockIds blockIds = PackBlockIds.load(pack, macros, notes);
             for (PackPrograms.Files files : enabled) {
                 if (files.name().equals("shadow")) {
                     shadow = PackPrograms.translateWithSettings(pack, files, standard);
@@ -263,11 +263,13 @@ public final class PackRuntime {
                 translated.add(t);
             }
             PackExpressions custom = PackExpressions.parse(properties.entries(), notes);
-            post = PackPost.create(pack, translated, shadow, terrain, water, waterId, settings, properties, DEFERRED, notes);
+            post = PackPost.create(pack, translated, shadow, terrain, water, blockIds.idTable(), settings, properties, DEFERRED, notes);
             uniforms = new PackUniforms(custom, settings);
             cloudsOff = "off".equalsIgnoreCase(String.valueOf(properties.get("clouds")).strip())
                     || PackPrograms.cloudsDiscarded(pack, enabled, standard);
             loadedKey = key;
+            // The sections carry the pack's block IDs while its programs draw them (rebuilt now), wind marks otherwise
+            PackBlockIds.use(post.drawsTerrain() ? blockIds : null);
             VisualsLog.info("Shader pack " + name + " loaded for " + dimension + " (folder '" + folder + "') in "
                     + (System.nanoTime() - start) / 1_000_000 + " ms");
             for (String n : notes) VisualsLog.info("Shader pack note: " + n);
@@ -289,31 +291,6 @@ public final class PackRuntime {
         m = m.strip();
         int line = m.indexOf('\n');
         return line < 0 ? m : m.substring(0, line).strip();
-    }
-
-    /**
-     * The ID the pack's block.properties (spec 7.1: {@code block.<id>=<blocks>}, preprocessed like shaders.properties) gives a
-     * vanilla block, matched by its name alone (any namespace "minecraft:" and block states aside), or -1.
-     */
-    static int blockId(ShaderPack pack, Map<String, String> macros, String block) throws PackPreprocessor.PackException {
-        String text = pack.read("block.properties").orElse(null);
-        if (text == null) return -1;
-        PackProperties blocks = PackProperties.parse(text, macros);
-        for (Map.Entry<String, String> e : blocks.entries().entrySet()) {
-            if (!e.getKey().startsWith("block.")) continue;
-            for (String entry : e.getValue().trim().split("\\s+")) {
-                String name = entry.startsWith("minecraft:") ? entry.substring("minecraft:".length()) : entry;
-                int state = name.indexOf(':');
-                if (state >= 0) name = name.substring(0, state);
-                if (!name.equals(block)) continue;
-                try {
-                    return Integer.parseInt(e.getKey().substring("block.".length()));
-                } catch (NumberFormatException notAnId) {
-                    break;
-                }
-            }
-        }
-        return -1;
     }
 
     /**
@@ -355,6 +332,7 @@ public final class PackRuntime {
     private static void unload() {
         if (post != null) post.free();
         post = null;
+        PackBlockIds.use(null);
         uniforms = null;
         loadedKey = null;
         cloudsOff = false;

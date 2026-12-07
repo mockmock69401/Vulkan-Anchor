@@ -51,13 +51,7 @@ public class LiquidRenderer {
     }
 
     public void renderLiquid(BlockState blockState, FluidState fluidState, BlockPos blockPos, TerrainBufferBuilder vertexConsumer) {
-        //2026-12-06 (shader packs): water's quads are marked for the packs' gbuffers_water, which give water its own look
-        vertexConsumer.setWater(fluidState.is(FluidTags.WATER));
-        try {
-            tessellate(blockState, fluidState, blockPos, vertexConsumer);
-        } finally {
-            vertexConsumer.setWater(false);
-        }
+        tessellate(blockState, fluidState, blockPos, vertexConsumer);
     }
 
     private boolean isFaceOccludedByState(BlockGetter blockGetter, float h, Direction direction, BlockPos blockPos, BlockState blockState) {

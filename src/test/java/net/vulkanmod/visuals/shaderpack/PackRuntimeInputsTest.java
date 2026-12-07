@@ -293,16 +293,21 @@ class PackRuntimeInputsTest {
         PackProperties properties = PackProperties.parse(pack.read("shaders.properties").orElseThrow(), macros);
         List<PackPrograms.Files> enabled = PackPrograms.enabled(pack, "world0", properties, macros);
         Files.createDirectories(Path.of("build/shaderpack-probe"));
-        assertEquals(32000, PackRuntime.blockId(pack, macros, "water"));
-        assertEquals(-1, PackRuntime.blockId(pack, macros, "no_such_block"));
+        List<PackBlockIds.Rule> rules = PackBlockIds.parse(pack.read("block.properties").orElseThrow(), macros);
+        assertTrue(rules.stream().anyMatch(r -> r.id() == 32000 && r.name().equals("water")));
+        assertTrue(rules.stream().anyMatch(r -> r.id() == 10005 && r.name().equals("grass")));
+        List<String> notes = new ArrayList<>();
+        int[] ids = PackBlockIds.table(PackBlockIds.numbering(rules, notes));
+        assertTrue(notes.isEmpty(), notes.toString());
+        assertTrue(ids.length > 300 && ids.length <= PackBlockIds.MAX_IDS + 1, "ids " + ids.length);
         for (String name : List.of("shadow", "gbuffers_terrain", "gbuffers_water")) {
             PackPrograms.Files files = enabled.stream().filter(f -> f.name().equals(name)).findFirst().orElseThrow();
             PackPrograms.Translated t = PackPrograms.translateWithSettings(pack, files, standard);
             PackGlslTranslator.Program p = t.program();
             System.out.println(name + " attributes " + p.attributeTypes() + " targets " + java.util.Arrays.toString(p.renderTargets())
                     + " samplers " + p.opaques().stream().map(o -> o.name() + ":" + o.type()).toList() + " stages " + p.glsl().keySet());
-            String vertex = PackTerrainGlsl.vertex(p.glsl().get(PackGlslTranslator.Stage.VERTEX), 32000);
-            assertTrue(vertex.contains("vec4(32000.0"));
+            String vertex = PackTerrainGlsl.vertex(p.glsl().get(PackGlslTranslator.Stage.VERTEX), ids);
+            assertTrue(vertex.contains(", 32000.0") && vertex.contains("vec4(hz_id,") && vertex.contains("vec4(hz_mid,"));
             String fragment = PackTerrainGlsl.fragment(p.glsl().get(PackGlslTranslator.Stage.FRAGMENT));
             assertTrue(vertex.contains("hz_terrainDecode();") && !vertex.matches("(?s).*\bin\s+vec4\s+mc_Entity\b.*"));
             assertTrue(fragment.contains("discard;"));

@@ -2,9 +2,11 @@ package net.vulkanmod.render.vertex;
 
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FluidState;
 import net.vulkanmod.Initializer;
 import net.vulkanmod.render.PipelineManager;
 import net.vulkanmod.render.util.SortUtil;
+import net.vulkanmod.visuals.shaderpack.PackBlockIds;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
@@ -37,6 +39,9 @@ public class TerrainBufferBuilder {
     /** The compressed vertex's last 4 bytes (CustomVertexFormat's UV2, unused before) carry the terrain flags (see setOpaque). */
     private final boolean flagged;
     private int flags;
+    /** The running shader pack's block IDs (PackTerrainBits), read when the build begins; null while no pack draws the terrain. */
+    private PackBlockIds packIds;
+    private int blockIndex;
 
     public TerrainBufferBuilder(int size) {
         this.bufferPtr = ALLOCATOR.malloc(size);
@@ -50,8 +55,6 @@ public class TerrainBufferBuilder {
 
     /** The flag bit in UV2.x (terrain.vsh, shadow/vanilla.vert). */
     public static final int TERRAIN_OPAQUE_FLAG = 1;
-    /** 2026-12-06 (shader packs): a water quad's flag bit in UV2.x, for the packs' gbuffers_water (PackTerrainGlsl). */
-    public static final int TERRAIN_WATER_FLAG = 2;
 
     /**
      * 2026-11-15 (session 23, Conquest's coal ore): the vertices that follow are a solid-layer block's. Vanilla draws the solid layer
@@ -66,11 +69,6 @@ public class TerrainBufferBuilder {
 
     public boolean isOpaque() {
         return (this.flags & TERRAIN_OPAQUE_FLAG) != 0;
-    }
-
-    /** The vertices that follow are water's (LiquidRenderer). */
-    public void setWater(boolean water) {
-        this.flags = water ? this.flags | TERRAIN_WATER_FLAG : this.flags & ~TERRAIN_WATER_FLAG;
     }
 
     public void ensureCapacity() {
@@ -122,6 +120,8 @@ public class TerrainBufferBuilder {
             throw new IllegalStateException("Already building!");
         } else {
             this.building = true;
+            this.packIds = this.flagged ? PackBlockIds.current() : null;
+            this.blockIndex = 0;
         }
     }
 
@@ -234,13 +234,26 @@ public class TerrainBufferBuilder {
     public void vertex(float x, float y, float z, int color, float u, float v, int light, int packedNormal) {
         final long ptr = this.bufferPtr + this.nextElementByte;
         this.vertexBuilder.vertex(ptr, x, y, z, color, u, v, light, packedNormal);
-        //2026-12-06 (shader packs): the quad's normal rides in the flags' upper bytes (UV2.x bits 8..15 its x, UV2.y its y and z, each a
-        // signed byte, any scale; all zero when the caller gave none), for the packs' gbuffers; bit 0 stays the opaque flag
-        if (this.flagged) MemoryUtil.memPutInt(ptr + 16, this.flags | (packedNormal & 0xFFFFFF) << 8);
+        //2026-12-06 (shader packs): the flags' upper bits carry what a pack's terrain programs read (PackTerrainBits), only while one
+        // draws the terrain; bit 0 stays the opaque flag
+        if (this.packIds != null) {
+            //2026-12-07: a pack draws the terrain: the quad normal, the block's ID and, at the quad's last vertex, the four mid offsets
+            MemoryUtil.memPutInt(ptr + 16, PackTerrainBits.flags(this.flags, packedNormal, this.blockIndex));
+            if ((this.vertexCount & 3) == 3) PackTerrainBits.midOffsets(ptr, this.vertexBuilder.getStride());
+        } else if (this.flagged) {
+            MemoryUtil.memPutInt(ptr + 16, this.flags);
+        }
         this.endVertex();
     }
 
+    /** The block whose quads follow (BuildTask): its shader pack block ID, while a pack draws the terrain. */
     public void setBlockAttributes(BlockState blockState) {
+        if (this.packIds != null) this.blockIndex = this.packIds.index(blockState);
+    }
+
+    /** The fluid whose quads follow (BuildTask): its block's ID, as OptiFine gives a fluid (water's, not a waterlogged block's). */
+    public void setFluidAttributes(FluidState fluidState) {
+        if (this.packIds != null) this.blockIndex = this.packIds.index(fluidState.createLegacyBlock());
     }
 
     public long getPtr() {
