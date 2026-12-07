@@ -386,7 +386,10 @@ public class WorldRenderer {
 
         int currentFrame = Renderer.getCurrentFrame();
         Set<TerrainRenderType> allowedRenderTypes = Initializer.CONFIG.uniqueOpaqueLayer ? TerrainRenderType.COMPACT_RENDER_TYPES : TerrainRenderType.SEMI_COMPACT_RENDER_TYPES;
-        if (allowedRenderTypes.contains(terrainRenderType)) {
+        //2026-12-06: a shader pack that draws the translucent terrain itself (gbuffers_water) gets a picture without it; the sort above
+        // still runs, the pack draws with the same sorted indices
+        if (allowedRenderTypes.contains(terrainRenderType)
+                && !(isTranslucent && net.vulkanmod.visuals.shaderpack.PackRuntime.drawsTranslucentTerrain())) {
             terrainRenderType.setCutoutUniform();
             boolean ubosBound = false;
 

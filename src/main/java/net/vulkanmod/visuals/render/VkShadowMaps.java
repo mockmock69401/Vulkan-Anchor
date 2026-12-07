@@ -340,8 +340,11 @@ public final class VkShadowMaps {
             // took it all, the render thread's slowest frame every 8 frames
             if (vanillaOn && this.vanilla != null) {
                 VkGpuTimer.mark(cmd, c.vanillaLabel);
-                this.vanilla.draw(cmd, this.renderPass, c.pending, ShadowMath.vanillaRadius(c.which, renderDistanceChunks,
-                        ShadowMath.nearReach(VisualsConfig.get().shadowDistance, renderDistanceChunks)), slice, slices);
+                float casterRadius = ShadowMath.vanillaRadius(c.which, renderDistanceChunks,
+                        ShadowMath.nearReach(VisualsConfig.get().shadowDistance, renderDistanceChunks));
+                this.vanilla.draw(cmd, this.renderPass, c.pending, casterRadius, slice, slices);
+                //2026-12-07: the box's sections the camera has not seen are built too (SectionGraph.queueShadowCasters)
+                ShadowSectionBuilds.drawn(c.which, c.pending, casterRadius);
                 c.vanillaStats = this.vanilla.stats();
             }
             vkCmdEndRenderPass(cmd);

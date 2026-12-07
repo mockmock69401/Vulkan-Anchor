@@ -17,6 +17,8 @@ import net.vulkanmod.render.chunk.frustum.VFrustum;
 import net.vulkanmod.render.optimization.AdaptiveChunkUploadBudget;
 import net.vulkanmod.render.chunk.util.AreaSetQueue;
 import net.vulkanmod.render.chunk.util.ResettableQueue;
+import net.vulkanmod.visuals.render.ShadowSectionBuilds;
+import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import org.joml.FrustumIntersection;
 
 public class SectionGraph {
@@ -83,10 +85,45 @@ public class SectionGraph {
             this.updateRenderChunksSpectator();
         }
 
+        this.queueShadowCasters(camera.getPosition());
         this.scheduleRebuilds();
 
         this.minecraft.getProfiler().pop();
     }
+
+    /**
+     * 2026-12-07 (the user: "Fix the shadow map behind the player next", then the same for Vulkan Anchor's sun shadows): a shadow
+     * map draws the compiled sections in its light's box, and the walk above builds only those the camera sees, so the map had
+     * nothing behind the player or beside the view until they had looked there. The unbuilt sections ShadowSectionBuilds asks for
+     * (a shader pack's map, Vulkan Anchor's close and near cascades) whose chunks are ready queue after the walk's own, so the
+     * frame's rebuild budget serves what is on screen first. The sections are looked for at most every SHADOW_SCAN_NANOS
+     * (ShadowSectionBuilds.collect) and kept in shadowPending between looks; every update queues those still unbuilt.
+     */
+    private void queueShadowCasters(Vec3 camera) {
+        if (!ShadowSectionBuilds.any() || this.sectionGrid.sections == null) {
+            this.shadowPending.clear();
+            return;
+        }
+        long now = System.nanoTime();
+        if (now - this.shadowScanNanos >= SHADOW_SCAN_NANOS) {
+            this.shadowScanNanos = now;
+            this.shadowPending.clear();
+            ShadowSectionBuilds.collect(this.sectionGrid, camera.x, camera.z, this.shadowPending);
+        }
+        this.shadowPending.removeIf(s -> !s.isDirty());
+        if (this.shadowPending.isEmpty()) return;
+        ReferenceOpenHashSet<RenderSection> queued = new ReferenceOpenHashSet<>(this.rebuildQueue.size());
+        for (int i = 0; i < this.rebuildQueue.size(); i++) queued.add(this.rebuildQueue.get(i));
+        for (RenderSection s : this.shadowPending) {
+            if (!queued.add(s)) continue;
+            this.rebuildQueue.ensureCapacity(1);
+            this.rebuildQueue.add(s);
+        }
+    }
+
+    private static final long SHADOW_SCAN_NANOS = 250_000_000L;
+    private final java.util.ArrayList<RenderSection> shadowPending = new java.util.ArrayList<>();
+    private long shadowScanNanos;
 
     private void retryWithoutDirectionalCulling(Camera camera) {
         this.initUpdate();

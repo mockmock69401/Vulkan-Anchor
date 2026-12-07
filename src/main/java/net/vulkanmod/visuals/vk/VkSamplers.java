@@ -34,6 +34,11 @@ public final class VkSamplers {
         return create(VK_FILTER_LINEAR, VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_REPEAT, VK_LOD_CLAMP_NONE);
     }
 
+    /** Nearest texels, repeating (a shader pack's image without blur in its .mcmeta). */
+    public static long nearestRepeat() {
+        return create(VK_FILTER_NEAREST, VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_REPEAT, VK_LOD_CLAMP_NONE);
+    }
+
     /** ModelStore's block sampler: GL_NEAREST_MIPMAP_LINEAR / GL_NEAREST, GL's default repeat, LOD 0 to maxLod. */
     public static long modelAtlas(float maxLod) {
         return create(VK_FILTER_NEAREST, VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT, maxLod);

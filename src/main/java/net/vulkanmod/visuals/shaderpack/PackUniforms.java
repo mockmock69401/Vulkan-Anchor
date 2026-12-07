@@ -1,0 +1,394 @@
+package net.vulkanmod.visuals.shaderpack;
+
+import com.mojang.blaze3d.systems.RenderSystem;
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.material.FogType;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
+import org.joml.Vector4f;
+
+import java.nio.ByteBuffer;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * The values of a pack's uniforms (spec 5.2), worked out once a frame from the game, then written into each program's
+ * uniform block at the offsets the translator gave ({@link PackGlslTranslator.Uniform}). Values are doubles by name: a
+ * scalar, a vector, or a matrix as 16 (or 9) column-major numbers. Custom uniforms of {@code shaders.properties} are
+ * evaluated over them ({@link PackExpressions}). A uniform no source knows keeps its declared value, else zero.
+ */
+public final class PackUniforms {
+    private final Map<String, double[]> values = new HashMap<>();
+    private final PackExpressions custom;
+    private final float sunPathRotation;
+    private final float shadowDistance;
+    private final float shadowIntervalSize;
+    private long lastNanos;
+    private double counterSeconds;
+    private int frameCounter;
+    private double wetness;
+    private double[] eyeBrightnessSmooth;
+    private Matrix4f previousModelView, previousProjection;
+    private Vec3 previousCamera;
+    /** The names custom uniforms may compare {@code biome} and {@code biome_precipitation} with, for the level's biome registry. */
+    private final Map<String, double[]> biomeNames = new HashMap<>();
+    private Registry<Biome> biomeNamesFor;
+
+    public PackUniforms(PackExpressions custom, Map<String, String> settings) {
+        this.custom = custom;
+        this.sunPathRotation = parseFloat(settings.get("sunPathRotation"), 0);
+        this.shadowDistance = parseFloat(settings.get("shadowDistance"), 160);
+        this.shadowIntervalSize = parseFloat(settings.get("shadowIntervalSize"), 2);
+    }
+
+    static float parseFloat(String s, float fallback) {
+        if (s == null) return fallback;
+        try {
+            return Float.parseFloat(s.trim().replaceAll("[fF]$", ""));
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
+    public Map<String, double[]> values() {
+        return this.values;
+    }
+
+    /**
+     * This frame's values. {@code projection} and {@code modelView} are the level's GL projection and view rotation, as the
+     * world renderer drew with them.
+     */
+    public void update(Minecraft mc, Matrix4fc projection, Matrix4fc modelView, int width, int height) {
+        ClientLevel level = mc.level;
+        LocalPlayer player = mc.player;
+        Camera camera = mc.gameRenderer.getMainCamera();
+        float partial = mc.getFrameTime();
+        long now = System.nanoTime();
+        double frameSeconds = this.lastNanos == 0 ? 1.0 / 60 : Math.min(1.0, (now - this.lastNanos) / 1e9);
+        this.lastNanos = now;
+        this.counterSeconds = (this.counterSeconds + frameSeconds) % 3600.0;
+        this.frameCounter = (this.frameCounter + 1) % 720720;
+        Map<String, double[]> v = this.values;
+        v.clear();
+
+        put("viewWidth", width);
+        put("viewHeight", height);
+        put("aspectRatio", (double) width / height);
+        put("near", 0.05);
+        put("far", mc.options.getEffectiveRenderDistance() * 16.0);
+        put("frameTimeCounter", this.counterSeconds);
+        put("frameTime", frameSeconds);
+        put("frameCounter", this.frameCounter);
+        put("screenBrightness", mc.options.gamma().get());
+        put("hideGUI", mc.options.hideGui ? 1 : 0);
+        put("renderStage", 0);
+        put("atlasSize", 1024, 1024);
+
+        Vec3 cam = camera.getPosition();
+        if (this.previousCamera == null) this.previousCamera = cam;
+        put("cameraPosition", cam.x, cam.y, cam.z);
+        put("previousCameraPosition", this.previousCamera.x, this.previousCamera.y, this.previousCamera.z);
+        put("cameraPositionInt", Math.floor(cam.x), Math.floor(cam.y), Math.floor(cam.z));
+        put("cameraPositionFract", cam.x - Math.floor(cam.x), cam.y - Math.floor(cam.y), cam.z - Math.floor(cam.z));
+        put("previousCameraPositionInt", Math.floor(this.previousCamera.x), Math.floor(this.previousCamera.y), Math.floor(this.previousCamera.z));
+        put("previousCameraPositionFract", this.previousCamera.x - Math.floor(this.previousCamera.x),
+                this.previousCamera.y - Math.floor(this.previousCamera.y), this.previousCamera.z - Math.floor(this.previousCamera.z));
+        put("eyeAltitude", cam.y);
+        this.previousCamera = cam;
+
+        Matrix4f mv = new Matrix4f(modelView), proj = new Matrix4f(projection);
+        if (this.previousModelView == null) {
+            this.previousModelView = new Matrix4f(mv);
+            this.previousProjection = new Matrix4f(proj);
+        }
+        putMatrix("gbufferModelView", mv);
+        putMatrix("gbufferModelViewInverse", new Matrix4f(mv).invert());
+        putMatrix("gbufferProjection", proj);
+        putMatrix("gbufferProjectionInverse", new Matrix4f(proj).invert());
+        putMatrix("gbufferPreviousModelView", this.previousModelView);
+        putMatrix("gbufferPreviousProjection", this.previousProjection);
+        this.previousModelView = mv;
+        this.previousProjection = proj;
+
+        if (level != null) {
+            long dayTime = level.getDayTime();
+            put("worldTime", Math.floorMod(dayTime, 24000L));
+            put("worldDay", Math.floorDiv(dayTime, 24000L));
+            put("moonPhase", level.getMoonPhase());
+            float skyAngle = level.getTimeOfDay(partial);
+            double sunAngle = skyAngle < 0.75f ? skyAngle + 0.25f : skyAngle - 0.75f;
+            put("sunAngle", sunAngle);
+            put("shadowAngle", sunAngle <= 0.5 ? sunAngle : sunAngle - 0.5);
+            Vector4f sun = celestial(mv, skyAngle, 100), moon = celestial(mv, skyAngle, -100);
+            put("sunPosition", sun.x, sun.y, sun.z);
+            put("moonPosition", moon.x, moon.y, moon.z);
+            Vector4f light = sunAngle <= 0.5 ? sun : moon;
+            put("shadowLightPosition", light.x, light.y, light.z);
+            Vector4f up = new Matrix4f(mv).rotateY((float) Math.toRadians(-90)).transform(new Vector4f(0, 100, 0, 0));
+            put("upPosition", up.x, up.y, up.z);
+            shadowMatrices(skyAngle, sunAngle, cam);
+
+            float rain = level.getRainLevel(partial);
+            put("rainStrength", rain);
+            put("thunderStrength", level.getThunderLevel(partial));
+            this.wetness += (rain - this.wetness) * (1 - Math.exp(-frameSeconds / 30.0));
+            put("wetness", this.wetness);
+            Vec3 sky = level.getSkyColor(cam, partial);
+            put("skyColor", sky.x, sky.y, sky.z);
+
+            BlockPos eye = BlockPos.containing(cam);
+            biomes(level, eye);
+            double block = level.getBrightness(LightLayer.BLOCK, eye) * 16.0, skyLight = level.getBrightness(LightLayer.SKY, eye) * 16.0;
+            put("eyeBrightness", block, skyLight);
+            if (this.eyeBrightnessSmooth == null) this.eyeBrightnessSmooth = new double[]{block, skyLight};
+            double k = 1 - Math.exp(-frameSeconds / 0.5);
+            this.eyeBrightnessSmooth[0] += (block - this.eyeBrightnessSmooth[0]) * k;
+            this.eyeBrightnessSmooth[1] += (skyLight - this.eyeBrightnessSmooth[1]) * k;
+            put("eyeBrightnessSmooth", Math.round(this.eyeBrightnessSmooth[0]), Math.round(this.eyeBrightnessSmooth[1]));
+        }
+        float[] fog = RenderSystem.getShaderFogColor();
+        put("fogColor", fog[0], fog[1], fog[2]);
+        put("fogStart", RenderSystem.getShaderFogStart());
+        put("fogEnd", RenderSystem.getShaderFogEnd());
+        put("fogDensity", 1.0 / Math.max(1.0, RenderSystem.getShaderFogEnd()));
+        FogType fluid = camera.getFluidInCamera();
+        put("isEyeInWater", switch (fluid) {
+            case WATER -> 1;
+            case LAVA -> 2;
+            case POWDER_SNOW -> 3;
+            default -> 0;
+        });
+        if (player != null) {
+            MobEffectInstance blindness = player.getEffect(MobEffects.BLINDNESS);
+            put("blindness", blindness == null ? 0 : Math.min(1.0, blindness.getDuration() / 20.0));
+            MobEffectInstance darkness = player.getEffect(MobEffects.DARKNESS);
+            put("darknessFactor", darkness == null ? 0 : darkness.getFactorData().map(d -> (double) d.getFactor(player, partial)).orElse(0.0));
+            put("nightVision", player.hasEffect(MobEffects.NIGHT_VISION) ? GameRenderer.getNightVisionScale(player, partial) : 0);
+            put("playerMood", player.getCurrentMood());
+            put("isSneaking", player.isCrouching() ? 1 : 0);
+            put("isSprinting", player.isSprinting() ? 1 : 0);
+            put("is_on_ground", player.onGround() ? 1 : 0);
+        }
+
+        // The composite quad (spec OQ-6): identity view, orthographic projection of (0,0)..(1,1).
+        Matrix4f ortho = new Matrix4f().setOrtho(0, 1, 0, 1, -1, 1);
+        putMatrix("hz_ModelViewMatrix", new Matrix4f());
+        putMatrix("hz_ModelViewMatrixInverse", new Matrix4f());
+        putMatrix("hz_ProjectionMatrix", ortho);
+        putMatrix("hz_ProjectionMatrixInverse", new Matrix4f(ortho).invert());
+        putMatrix("hz_ModelViewProjectionMatrix", ortho);
+        double[] identity3 = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+        v.put("hz_NormalMatrix", identity3);
+        double[] tex = new double[48];
+        for (int m = 0; m < 3; m++) for (int c = 0; c < 4; c++) tex[m * 16 + c * 4 + c] = 1;
+        v.put("hz_TextureMatrix", tex);
+        putMatrix("modelViewMatrix", new Matrix4f());
+        putMatrix("projectionMatrix", ortho);
+        put("colorModulator", 1, 1, 1, 1);
+
+        if (this.custom != null) v.putAll(this.custom.evaluate(name -> {
+            double[] value = v.get(name);
+            return value != null ? value : this.biomeNames.get(name);
+        }, frameSeconds));
+    }
+
+    /**
+     * Iris's biome uniforms: {@code biome} is the camera's biome's ID in the level's biome registry, {@code biome_precipitation}
+     * what falls there (0 none, 1 rain, 2 snow), {@code temperature} its base temperature. Custom uniforms compare them with
+     * {@code BIOME_<NAME>} (every registered biome by its path, a vanilla one before a modded one of the same path) and
+     * {@code PPT_NONE}, {@code PPT_RAIN}, {@code PPT_SNOW}.
+     */
+    private void biomes(ClientLevel level, BlockPos eye) {
+        Registry<Biome> registry = level.registryAccess().registryOrThrow(Registries.BIOME);
+        if (registry != this.biomeNamesFor) {
+            this.biomeNames.clear();
+            this.biomeNames.put("PPT_NONE", new double[]{0});
+            this.biomeNames.put("PPT_RAIN", new double[]{1});
+            this.biomeNames.put("PPT_SNOW", new double[]{2});
+            for (Biome b : registry) {
+                ResourceLocation key = registry.getKey(b);
+                if (key == null) continue;
+                String name = "BIOME_" + key.getPath().toUpperCase(Locale.ROOT).replace('/', '_');
+                double[] id = {registry.getId(b)};
+                if (key.getNamespace().equals("minecraft")) this.biomeNames.put(name, id);
+                else this.biomeNames.putIfAbsent(name, id);
+            }
+            this.biomeNamesFor = registry;
+        }
+        Holder<Biome> here = level.getBiome(eye);
+        Biome biome = here.value();
+        put("biome", registry.getId(biome));
+        put("biome_precipitation", switch (biome.getPrecipitationAt(eye)) {
+            case NONE -> 0;
+            case RAIN -> 1;
+            case SNOW -> 2;
+        });
+        put("temperature", biome.getBaseTemperature());
+    }
+
+    /** A point a hundred blocks away on the sun's (y > 0) or moon's (y < 0) path, in view space (OptiFine's celestial angle). */
+    private Vector4f celestial(Matrix4fc modelView, float skyAngle, float y) {
+        Matrix4f m = new Matrix4f(modelView).rotateY((float) Math.toRadians(-90)).rotateZ((float) Math.toRadians(this.sunPathRotation))
+                .rotateX((float) Math.toRadians(skyAngle * 360.0f));
+        return m.transform(new Vector4f(0, y, 0, 0));
+    }
+
+    /**
+     * OptiFine's shadow camera: 100 blocks towards the sun (the moon at night) from the camera, looking back along the light, its
+     * view snapped to a world grid of shadowIntervalSize blocks so that the map does not crawl as the camera moves; an orthographic
+     * projection of shadowDistance blocks each way, 0.05 to 256 deep. It maps camera-relative positions (player space).
+     */
+    private void shadowMatrices(float skyAngle, double sunAngle, Vec3 cam) {
+        Matrix4f view = shadowView(skyAngle, sunAngle, this.sunPathRotation, this.shadowIntervalSize, cam.x, cam.y, cam.z);
+        Matrix4f shadowProj = new Matrix4f().setOrtho(-this.shadowDistance, this.shadowDistance, -this.shadowDistance, this.shadowDistance, 0.05f, 256f);
+        putMatrix("shadowModelView", view);
+        putMatrix("shadowModelViewInverse", new Matrix4f(view).invert());
+        putMatrix("shadowProjection", shadowProj);
+        putMatrix("shadowProjectionInverse", new Matrix4f(shadowProj).invert());
+    }
+
+    static Matrix4f shadowView(float skyAngle, double sunAngle, float sunPathRotation, float interval, double camX, double camY, double camZ) {
+        float angle = skyAngle * -360.0f + (sunAngle <= 0.5 ? 0 : 180.0f);
+        Matrix4f view = new Matrix4f().translate(0, 0, -100).rotateX((float) Math.toRadians(90)).rotateZ((float) Math.toRadians(angle))
+                .rotateX((float) Math.toRadians(sunPathRotation));
+        if (interval > 0) {
+            float half = interval / 2;
+            view.translate((float) (floorMod(camX, interval) - half), (float) (floorMod(camY, interval) - half), (float) (floorMod(camZ, interval) - half));
+        }
+        return view;
+    }
+
+    private static double floorMod(double x, double m) {
+        return x - Math.floor(x / m) * m;
+    }
+
+    /** A matrix as the values hold it: 16 column-major numbers. */
+    static double[] matrix(Matrix4fc m) {
+        float[] f = new float[16];
+        m.get(f);
+        double[] d = new double[16];
+        for (int i = 0; i < 16; i++) d[i] = f[i];
+        return d;
+    }
+
+    /** A matrix the values hold, or identity. */
+    static Matrix4f matrix(double[] d) {
+        Matrix4f m = new Matrix4f();
+        if (d == null || d.length < 16) return m;
+        float[] f = new float[16];
+        for (int i = 0; i < 16; i++) f[i] = (float) d[i];
+        return m.set(f);
+    }
+
+    private void put(String name, double... v) {
+        this.values.put(name, v);
+    }
+
+    private void putMatrix(String name, Matrix4fc m) {
+        this.values.put(name, matrix(m));
+    }
+
+    /** Writes a program's uniform block at {@code base}; the block's size is the last member's end. */
+    /**
+     * A uniform buffer for the pack's programs, every byte 0. A uniform the game does not give and the pack does not initialise
+     * is never written ({@link #write}), so it reads 0 as in GL; without this it read what the memory last held, which after
+     * another pack had run was that pack's numbers (Complementary's terrain turned black once BSL or Reimagined 5.10 had run first).
+     */
+    static net.vulkanmod.visuals.vk.VkGpuBuffer ubo(long size) {
+        net.vulkanmod.visuals.vk.VkGpuBuffer buffer = net.vulkanmod.visuals.vk.VkGpuBuffer.host(size, org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+        ByteBuffer mapped = buffer.mapped();
+        org.lwjgl.system.MemoryUtil.memSet(org.lwjgl.system.MemoryUtil.memAddress(mapped), 0, mapped.capacity());
+        return buffer;
+    }
+
+    public static void write(ByteBuffer buf, int base, List<PackGlslTranslator.Uniform> uniforms, Map<String, double[]> values) {
+        for (PackGlslTranslator.Uniform u : uniforms) {
+            double[] v = values.get(u.name());
+            if (v == null) v = initial(u.initialiser());
+            if (v == null) continue;
+            writeMember(buf, base + u.offset(), u.type(), u.declarator(), v);
+        }
+    }
+
+    /** The block size a program's uniforms need, rounded up to 16. */
+    public static int size(List<PackGlslTranslator.Uniform> uniforms) {
+        int end = 16;
+        for (PackGlslTranslator.Uniform u : uniforms) {
+            int[] as = PackGlslTranslator.std140(u.type(), u.declarator());
+            end = Math.max(end, u.offset() + (as == null ? 16 : as[1]));
+        }
+        return (end + 15) / 16 * 16;
+    }
+
+    private static double[] initial(String init) {
+        if (init == null) return null;
+        String t = init.trim();
+        if (t.equals("true")) return new double[]{1};
+        if (t.equals("false")) return new double[]{0};
+        try {
+            return new double[]{Double.parseDouble(t.replaceAll("[fF]$", ""))};
+        } catch (NumberFormatException e) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("^\\w+\\((.*)\\)$").matcher(t);
+            if (!m.matches()) return null;
+            String[] parts = m.group(1).split(",");
+            double[] r = new double[parts.length];
+            try {
+                for (int i = 0; i < parts.length; i++) r[i] = Double.parseDouble(parts[i].trim().replaceAll("[fF]$", ""));
+            } catch (NumberFormatException e2) {
+                return null;
+            }
+            return r;
+        }
+    }
+
+    private static void writeMember(ByteBuffer buf, int at, String type, String declarator, double[] v) {
+        boolean array = declarator.contains("[");
+        switch (type) {
+            case "float" -> {
+                if (array) for (int i = 0; i < v.length; i++) buf.putFloat(at + i * 16, (float) v[i]);
+                else buf.putFloat(at, (float) v[0]);
+            }
+            case "int", "bool", "uint" -> {
+                if (array) for (int i = 0; i < v.length; i++) buf.putInt(at + i * 16, (int) v[i]);
+                else buf.putInt(at, (int) Math.floor(v[0]));
+            }
+            case "vec2", "vec3", "vec4" -> {
+                int n = type.charAt(3) - '0';
+                for (int i = 0; i < n; i++) buf.putFloat(at + i * 4, (float) (v.length == 1 ? v[0] : i < v.length ? v[i] : 0));
+            }
+            case "ivec2", "ivec3", "ivec4", "uvec2", "uvec3", "uvec4", "bvec2", "bvec3", "bvec4" -> {
+                int n = type.charAt(4) - '0';
+                for (int i = 0; i < n; i++) buf.putInt(at + i * 4, (int) Math.floor(v.length == 1 ? v[0] : i < v.length ? v[i] : 0));
+            }
+            case "mat4" -> {
+                int count = Math.max(1, v.length / 16);
+                for (int i = 0; i < count * 16 && i < v.length; i++) buf.putFloat(at + i * 4, (float) v[i]);
+            }
+            case "mat3" -> {
+                if (v.length == 9) {
+                    for (int c = 0; c < 3; c++) for (int r = 0; r < 3; r++) buf.putFloat(at + c * 16 + r * 4, (float) v[c * 3 + r]);
+                } else if (v.length == 16) {
+                    for (int c = 0; c < 3; c++) for (int r = 0; r < 3; r++) buf.putFloat(at + c * 16 + r * 4, (float) v[c * 4 + r]);
+                }
+            }
+            default -> {
+            }
+        }
+    }
+}

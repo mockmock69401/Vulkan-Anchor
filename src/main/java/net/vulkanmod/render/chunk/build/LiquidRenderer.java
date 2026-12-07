@@ -51,7 +51,13 @@ public class LiquidRenderer {
     }
 
     public void renderLiquid(BlockState blockState, FluidState fluidState, BlockPos blockPos, TerrainBufferBuilder vertexConsumer) {
-        tessellate(blockState, fluidState, blockPos, vertexConsumer);
+        //2026-12-06 (shader packs): water's quads are marked for the packs' gbuffers_water, which give water its own look
+        vertexConsumer.setWater(fluidState.is(FluidTags.WATER));
+        try {
+            tessellate(blockState, fluidState, blockPos, vertexConsumer);
+        } finally {
+            vertexConsumer.setWater(false);
+        }
     }
 
     private boolean isFaceOccludedByState(BlockGetter blockGetter, float h, Direction direction, BlockPos blockPos, BlockState blockState) {
@@ -435,6 +441,21 @@ public class LiquidRenderer {
         }
     }
 
+    /**
+     * 2026-12-06 (shader packs): the quad's normal as its vertices are written (from k, backwards when flip), from the cross of its
+     * diagonals as Iris computes terrain normals; the packs' gbuffers read it (TerrainBufferBuilder keeps it in the flags).
+     */
+    private static int faceNormal(ModelQuad quad, int k, boolean flip) {
+        int step = flip ? -1 : 1;
+        int i0 = k & 3, i1 = (k + step) & 3, i2 = (k + 2 * step) & 3, i3 = (k + 3 * step) & 3;
+        float ax = quad.getX(i2) - quad.getX(i0), ay = quad.getY(i2) - quad.getY(i0), az = quad.getZ(i2) - quad.getZ(i0);
+        float bx = quad.getX(i3) - quad.getX(i1), by = quad.getY(i3) - quad.getY(i1), bz = quad.getZ(i3) - quad.getZ(i1);
+        float nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+        float length = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
+        if (length < 1e-6f) return 0;
+        return VertexUtil.packNormal(nx / length, ny / length, nz / length);
+    }
+
     private int calculateNormal(ModelQuad quad) {
 
         Vector3f normal = new Vector3f(quad.getX(1), quad.getY(1), quad.getZ(1))
@@ -450,6 +471,7 @@ public class LiquidRenderer {
         int k = QuadUtils.getIterationStartIdx(quadLightData.br);
 
         bufferBuilder.ensureCapacity();
+        int packedNormal = faceNormal(quad, k, flip);
 
         int i;
         for (int j = 0; j < 4; j++) {
@@ -459,7 +481,7 @@ public class LiquidRenderer {
             final float y = yOffset + quad.getY(i);
             final float z = zOffset + quad.getZ(i);
 
-            bufferBuilder.vertex(x, y, z, this.quadColors[i], quad.getU(i), quad.getV(i), quadLightData.lm[i], 0);
+            bufferBuilder.vertex(x, y, z, this.quadColors[i], quad.getU(i), quad.getV(i), quadLightData.lm[i], packedNormal);
 
             k += (flip ? -1 : +1);
             k &= 0b11;

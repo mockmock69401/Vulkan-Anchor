@@ -85,6 +85,7 @@ public final class Visuals {
 
     /** WorldRenderer.renderSectionLayer, after the cutout terrain. */
     public static void frame(Matrix4fc projection, Matrix4fc modelView, double cameraX, double cameraY, double cameraZ) {
+        net.vulkanmod.visuals.shaderpack.PackRuntime.capture(projection, modelView);
         VisualsRenderer r = current;
         if (r != null && r.runsFrames()) {
             r.frame(projection, modelView, cameraX, cameraY, cameraZ);
@@ -102,6 +103,8 @@ public final class Visuals {
 
     /** GameRendererPostMixin: the full-screen post-process, after the level and before the hand. */
     public static void postProcess() {
+        //2026-12-06: a shader pack picked in config/vulkananchor_shaderpack.txt runs in place of the built-in post-process
+        if (net.vulkanmod.visuals.shaderpack.PackRuntime.postProcess()) return;
         if (current != null) current.postProcess();
     }
 

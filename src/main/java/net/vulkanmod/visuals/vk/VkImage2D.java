@@ -16,7 +16,7 @@ import static org.lwjgl.vulkan.VK10.*;
 /**
  * A device-local 2D image with all mip levels in one view; its layout is tracked on the CPU (whole image). Depth
  * images keep a second, depth-only view for sampling: a view of a depth/stencil format with both aspects can be an
- * attachment but cannot be sampled.
+ * attachment but cannot be sampled. {@link #create3D} makes a 3D one instead (shader packs' raw 3D textures), depth slices deep.
  */
 public final class VkImage2D {
     private final long image;
@@ -25,37 +25,44 @@ public final class VkImage2D {
     private final long view;
     private final long sampledView;
     private final int aspect;
-    public final int width, height, levels;
+    public final int format, width, height, depth, levels;
     private final LayoutTracker layout = new LayoutTracker(VK_IMAGE_LAYOUT_UNDEFINED);
 
-    private VkImage2D(long image, long allocation, long view, long sampledView, int aspect, int width, int height, int levels) {
+    private VkImage2D(long image, long allocation, long view, long sampledView, int aspect, int format, int width, int height, int depth, int levels) {
         this.image = image;
         this.allocation = allocation;
         this.view = view;
         this.sampledView = sampledView;
         this.aspect = aspect;
+        this.format = format;
         this.width = width;
         this.height = height;
+        this.depth = depth;
         this.levels = levels;
     }
 
     public static VkImage2D create(int format, int width, int height, int levels, int usage) {
-        return allocate(format, width, height, levels, usage, VK_IMAGE_ASPECT_COLOR_BIT);
+        return allocate(format, width, height, 1, levels, usage, VK_IMAGE_ASPECT_COLOR_BIT);
+    }
+
+    /** A 3D colour image of one mip level, seen through a 3D view. */
+    public static VkImage2D create3D(int format, int width, int height, int depth, int usage) {
+        return allocate(format, width, height, depth, 1, usage, VK_IMAGE_ASPECT_COLOR_BIT);
     }
 
     /** A depth (or depth/stencil) attachment that can also be sampled through sampledView(). */
     public static VkImage2D createDepth(int format, int width, int height, int usage) {
         int aspect = aspectsOf(format);
         if ((aspect & VK_IMAGE_ASPECT_DEPTH_BIT) == 0) throw new IllegalArgumentException("not a depth format: " + format);
-        return allocate(format, width, height, 1, usage, aspect);
+        return allocate(format, width, height, 1, 1, usage, aspect);
     }
 
-    private static VkImage2D allocate(int format, int width, int height, int levels, int usage, int aspect) {
+    private static VkImage2D allocate(int format, int width, int height, int depth, int levels, int usage, int aspect) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            VkImageCreateInfo info = VkImageCreateInfo.calloc(stack).sType$Default().imageType(VK_IMAGE_TYPE_2D).format(format)
+            VkImageCreateInfo info = VkImageCreateInfo.calloc(stack).sType$Default().imageType(depth > 1 ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D).format(format)
                     .mipLevels(levels).arrayLayers(1).samples(VK_SAMPLE_COUNT_1_BIT).tiling(VK_IMAGE_TILING_OPTIMAL)
                     .usage(usage).sharingMode(VK_SHARING_MODE_EXCLUSIVE).initialLayout(VK_IMAGE_LAYOUT_UNDEFINED);
-            info.extent().set(width, height, 1);
+            info.extent().set(width, height, depth);
             VmaAllocationCreateInfo alloc = VmaAllocationCreateInfo.calloc(stack).requiredFlags(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
             LongBuffer pImage = stack.mallocLong(1);
             PointerBuffer pAlloc = stack.mallocPointer(1);
@@ -64,9 +71,9 @@ public final class VkImage2D {
             //2026-10-30 (audit): the image and its first view no longer leak when a view cannot be made
             long view = 0;
             try {
-                view = createView(image, format, aspect, levels);
+                view = depth > 1 ? createView(image, VK_IMAGE_VIEW_TYPE_3D, format, aspect, 0, levels) : createView(image, format, aspect, levels);
                 long sampledView = (aspect & VK_IMAGE_ASPECT_STENCIL_BIT) != 0 ? createView(image, format, VK_IMAGE_ASPECT_DEPTH_BIT, levels) : view;
-                return new VkImage2D(image, pAlloc.get(0), view, sampledView, aspect, width, height, levels);
+                return new VkImage2D(image, pAlloc.get(0), view, sampledView, aspect, format, width, height, depth, levels);
             } catch (RuntimeException e) {
                 if (view != 0) vkDestroyImageView(VkContext.device(), view, null);
                 Vma.vmaDestroyImage(VkContext.allocator(), image, pAlloc.get(0));
@@ -82,9 +89,13 @@ public final class VkImage2D {
 
     /** A 2D view of levels mip levels starting at baseLevel (VkHiZ renders and samples one level at a time). */
     public static long createView(long image, int format, int aspect, int baseLevel, int levels) {
+        return createView(image, VK_IMAGE_VIEW_TYPE_2D, format, aspect, baseLevel, levels);
+    }
+
+    private static long createView(long image, int viewType, int format, int aspect, int baseLevel, int levels) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkImageViewCreateInfo viewInfo = VkImageViewCreateInfo.calloc(stack).sType$Default().image(image)
-                    .viewType(VK_IMAGE_VIEW_TYPE_2D).format(format);
+                    .viewType(viewType).format(format);
             viewInfo.subresourceRange().set(aspect, baseLevel, levels, 0, 1);
             LongBuffer pView = stack.mallocLong(1);
             check(vkCreateImageView(VkContext.device(), viewInfo, null, pView), "vkCreateImageView");

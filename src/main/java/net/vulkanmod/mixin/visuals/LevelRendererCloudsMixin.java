@@ -17,6 +17,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * vanilla's 768-block cloud mesh is not drawn; otherwise vanilla's clouds stay.
  * <p>2026-11-15 (session 25): in a desert vanilla's clouds fade by the desert's clearing too (BiomeSky.cloudClear: the shader colour's
  * alpha while they draw, put back after), and are not drawn once it is all but complete.
+ * <p>2026-12-06: a running shader pack whose shaders.properties says clouds=off, or whose gbuffers_clouds discards every fragment
+ * (BSL), draws its own clouds; vanilla's are not drawn.
  */
 @Mixin(LevelRenderer.class)
 public abstract class LevelRendererCloudsMixin {
@@ -26,7 +28,7 @@ public abstract class LevelRendererCloudsMixin {
     @Inject(method = "renderClouds", at = @At("HEAD"), cancellable = true)
     private void visuals$farClouds(PoseStack poseStack, Matrix4f projection, float partialTick, double camX, double camY, double camZ, CallbackInfo ci) {
         this.visuals$faded = false;
-        if (FarClouds.replacesVanilla()) {
+        if (FarClouds.replacesVanilla() || net.vulkanmod.visuals.shaderpack.PackRuntime.hidesVanillaClouds()) {
             ci.cancel();
             return;
         }

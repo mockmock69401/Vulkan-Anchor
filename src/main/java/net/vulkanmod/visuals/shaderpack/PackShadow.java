@@ -1,0 +1,323 @@
+package net.vulkanmod.visuals.shaderpack;
+
+import net.minecraft.client.Minecraft;
+import net.vulkanmod.visuals.vk.DeferredFree;
+import net.vulkanmod.visuals.vk.VkContext;
+import net.vulkanmod.visuals.vk.VkDescriptorRing;
+import net.vulkanmod.visuals.vk.VkFrames;
+import net.vulkanmod.visuals.vk.VkGpuBuffer;
+import net.vulkanmod.visuals.vk.VkImage2D;
+import net.vulkanmod.visuals.vk.VkSamplers;
+import org.joml.Matrix4f;
+import org.joml.Vector4f;
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.vulkan.VkCommandBuffer;
+
+import java.nio.ByteBuffer;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import static org.lwjgl.vulkan.VK10.*;
+
+/**
+ * The pack's {@code shadow} program over VulkanMod's compiled terrain (spec 2.1 row 1): every layer but the translucent one,
+ * of the sections the shadow camera can see, into shadowtex0 (a D32 map of shadowMapResolution) and the shadowcolor buffers
+ * the program writes. shadowtex1 is the same map, since no translucent terrain is drawn. Entities, block entities and the
+ * hand cast no shadow yet. The program reads the uniforms of the frame with the shadow camera as its model-view and projection.
+ */
+final class PackShadow {
+    /** Reads a sampler of the shadow program that is not the block atlas: {view, sampler}, the image moved to a readable layout. */
+    interface Samplers {
+        long[] bind(VkCommandBuffer cmd, String name, String type);
+    }
+
+    private static final int MAX_COLOURS = 8;
+
+    private final DeferredFree deferred;
+    private final PackGlslTranslator.Program program;
+    private final int resolution;
+    private final float shadowDistance;
+    private final int[] outputs;
+    private final float[][] clearColours;
+    private final VkImage2D depth;
+    private final VkImage2D[] colours = new VkImage2D[MAX_COLOURS];
+    private final int[] samplerBindings;
+    private final String[] samplerNames, samplerTypes;
+    private long renderPass, framebuffer, set0Layout, set1Layout, layout, pipeline, vert, frag;
+    private final long atlasSampler;
+    private VkGpuBuffer[] ubos;
+    private int uboSize;
+    private int lastDraws;
+
+    private PackShadow(DeferredFree deferred, PackGlslTranslator.Program program, Map<String, String> settings) {
+        this.deferred = deferred;
+        this.program = program;
+        int res = (int) PackUniforms.parseFloat(settings.get("shadowMapResolution"), 2048);
+        this.resolution = Math.max(256, Math.min(8192, res));
+        this.shadowDistance = PackUniforms.parseFloat(settings.get("shadowDistance"), 160);
+        int[] targets = program.renderTargets();
+        int n = 0;
+        for (int t : targets) if (t >= 0 && t < MAX_COLOURS) n++;
+        this.outputs = new int[n];
+        n = 0;
+        for (int t : targets) if (t >= 0 && t < MAX_COLOURS) this.outputs[n++] = t;
+        this.clearColours = new float[this.outputs.length][];
+        List<PackGlslTranslator.Opaque> opaques = program.opaques();
+        this.samplerBindings = new int[opaques.size()];
+        this.samplerNames = new String[opaques.size()];
+        this.samplerTypes = new String[opaques.size()];
+        for (int i = 0; i < opaques.size(); i++) {
+            this.samplerBindings[i] = opaques.get(i).binding();
+            this.samplerNames[i] = opaques.get(i).name();
+            this.samplerTypes[i] = opaques.get(i).type();
+        }
+        this.depth = VkImage2D.createDepth(VK_FORMAT_D32_SFLOAT, this.resolution, this.resolution,
+                VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
+        this.atlasSampler = VkSamplers.nearestClamp();
+    }
+
+    /** The shadow pass of a translated {@code shadow} program, or null (with a note) when it cannot run. */
+    static PackShadow create(PackPrograms.Translated translated, Map<String, String> settings, DeferredFree deferred, List<String> notes) {
+        PackGlslTranslator.Program p = translated.program();
+        String why = unsupported(p);
+        if (why != null) {
+            notes.add("shadow left out: " + why);
+            return null;
+        }
+        PackShadow shadow = null;
+        try {
+            shadow = new PackShadow(deferred, p, settings);
+            shadow.build(settings);
+            return shadow;
+        } catch (RuntimeException | PackPreprocessor.PackException e) {
+            notes.add("shadow left out: " + e.getMessage());
+            if (shadow != null) shadow.free();
+            return null;
+        }
+    }
+
+    private static String unsupported(PackGlslTranslator.Program p) {
+        String terrain = PackTerrainDraw.unsupported();
+        if (terrain != null) return terrain;
+        if (p.glsl().containsKey(PackGlslTranslator.Stage.GEOMETRY)) return "geometry stages are not run yet";
+        if (!p.glsl().containsKey(PackGlslTranslator.Stage.VERTEX) || !p.glsl().containsKey(PackGlslTranslator.Stage.FRAGMENT)) {
+            return "it needs a vertex and a fragment stage";
+        }
+        for (PackGlslTranslator.Opaque o : p.opaques()) {
+            if (!PackPost.sampledType(o.type())) return o.name() + " is a " + o.type();
+        }
+        return null;
+    }
+
+    private void build(Map<String, String> settings) throws PackPreprocessor.PackException {
+        int[] formats = new int[this.outputs.length];
+        int usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+        for (int i = 0; i < this.outputs.length; i++) {
+            int b = this.outputs[i];
+            formats[i] = PackVk.format(settings.get("shadowcolor" + b + "Format"));
+            if (this.colours[b] == null) this.colours[b] = VkImage2D.create(formats[i], this.resolution, this.resolution, 1, usage);
+            float[] colour = {1, 1, 1, 1};
+            String clear = settings.get("shadowcolor" + b + "ClearColor");
+            if (clear != null) {
+                Matcher m = Pattern.compile("vec4\\s*\\(([^)]*)\\)").matcher(clear);
+                if (m.find()) {
+                    String[] parts = m.group(1).split(",");
+                    for (int c = 0; c < 4; c++) colour[c] = PackUniforms.parseFloat(parts.length == 1 ? parts[0] : c < parts.length ? parts[c] : "1", 1);
+                }
+            }
+            this.clearColours[i] = colour;
+        }
+        this.renderPass = PackVk.clearingRenderPass(formats, VK_FORMAT_D32_SFLOAT, true);
+        long[] views = new long[this.outputs.length + 1];
+        for (int i = 0; i < this.outputs.length; i++) views[i] = this.colours[this.outputs[i]].view();
+        views[this.outputs.length] = this.depth.view();
+        this.framebuffer = PackVk.framebuffer(this.renderPass, views, this.resolution, this.resolution);
+        int[] types = new int[this.samplerBindings.length];
+        java.util.Arrays.fill(types, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
+        this.set0Layout = PackVk.setLayout(new int[]{0}, new int[]{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER});
+        this.set1Layout = PackVk.setLayout(this.samplerBindings, types);
+        this.layout = PackVk.pipelineLayout(PackTerrainGlsl.PUSH_BYTES, this.set0Layout, this.set1Layout);
+        String vs = PackTerrainGlsl.vertex(this.program.glsl().get(PackGlslTranslator.Stage.VERTEX));
+        String fs = PackTerrainGlsl.fragment(this.program.glsl().get(PackGlslTranslator.Stage.FRAGMENT));
+        this.vert = module("shadow.vsh", vs, PackGlslTranslator.Stage.VERTEX);
+        this.frag = module("shadow.fsh", fs, PackGlslTranslator.Stage.FRAGMENT);
+        this.pipeline = PackVk.terrainPipeline(this.renderPass, this.layout, this.vert, this.frag, this.outputs.length);
+        this.uboSize = PackUniforms.size(this.program.uniforms());
+        this.ubos = new VkGpuBuffer[Math.max(VkContext.framesInFlight(), 1) + 1];
+        for (int i = 0; i < this.ubos.length; i++) this.ubos[i] = PackUniforms.ubo(this.uboSize);
+    }
+
+    private static long module(String name, String source, PackGlslTranslator.Stage stage) throws PackPreprocessor.PackException {
+        ByteBuffer spirv = PackPrograms.compile(name, source, stage);
+        try {
+            return PackVk.shaderModule(spirv);
+        } finally {
+            MemoryUtil.memFree(spirv);
+        }
+    }
+
+    int resolution() {
+        return this.resolution;
+    }
+
+    /** shadowtex0 and shadowtex1. */
+    VkImage2D depth() {
+        return this.depth;
+    }
+
+    /** shadowcolorN, or null when the program does not write it. */
+    VkImage2D colour(int n) {
+        return n >= 0 && n < MAX_COLOURS ? this.colours[n] : null;
+    }
+
+    /** Terrain draws recorded into the last map. */
+    int lastDraws() {
+        return this.lastDraws;
+    }
+
+    void tick() {
+        this.depth.tick();
+        for (VkImage2D c : this.colours) if (c != null) c.tick();
+    }
+
+    /**
+     * Outside any render pass: clears the map and draws the terrain into it, then leaves the map and the colours readable by
+     * the post passes' shaders. {@code values} are the frame's uniforms.
+     */
+    private volatile Matrix4f casterBox;
+    private volatile double[] casterCamera;
+
+    void draw(VkCommandBuffer cmd, Map<String, double[]> values, Samplers samplers) {
+        Map<String, double[]> v = new HashMap<>(values);
+        Matrix4f view = PackUniforms.matrix(values.get("shadowModelView")), projection = PackUniforms.matrix(values.get("shadowProjection"));
+        PackTerrainDraw.cameraMatrices(v, view, projection);
+        VkGpuBuffer ubo = this.ubos[Math.floorMod(VkFrames.recordingSlot(), this.ubos.length)];
+        PackUniforms.write(ubo.mapped(), 0, this.program.uniforms(), v);
+
+        long atlas = PackTerrainDraw.atlasView();
+        long[] views = new long[this.samplerNames.length], sampler = new long[this.samplerNames.length];
+        for (int i = 0; i < this.samplerNames.length; i++) {
+            String name = this.samplerNames[i];
+            if (atlas != 0 && PackTerrainDraw.isAtlas(name)) {
+                views[i] = atlas;
+                sampler[i] = this.atlasSampler;
+            } else {
+                long[] bound = samplers.bind(cmd, name, this.samplerTypes[i]);
+                views[i] = bound[0];
+                sampler[i] = bound[1];
+            }
+        }
+        long set0 = VkDescriptorRing.INSTANCE.allocate(this.set0Layout);
+        PackVk.writeUniform(set0, 0, ubo.handle(), 0, this.uboSize);
+        long set1 = VkDescriptorRing.INSTANCE.allocate(this.set1Layout);
+        PackVk.writeSamplers(set1, this.samplerBindings, views, sampler);
+
+        // Last frame's post passes may still read the map: wait for them before clearing it
+        this.depth.transition(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0,
+                VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+                VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+        for (int b : this.outputs) {
+            this.colours[b].transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0,
+                    VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+        }
+        PackVk.beginClearingPass(cmd, this.renderPass, this.framebuffer, this.resolution, this.resolution, this.clearColours);
+        PackVk.viewport(cmd, this.resolution, this.resolution);
+        this.lastDraws = 0;
+        if (atlas != 0) {
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.pipeline);
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.layout, 0, stack.longs(set0, set1), null);
+            }
+            double[] cam = values.get("cameraPosition");
+            if (cam != null) {
+                // Sections whose centre is inside the shadow camera's square, with a 14-block margin (half a section's diagonal);
+                // before a pack's distortion, which only pushes points outward
+                Matrix4f lightViewProjection = new Matrix4f(projection).mul(view);
+                double reach = reach();
+                // The first box: the graph may be idle (every visible section built), so it walks again and queues the box's sections
+                if (this.casterBox == null && net.vulkanmod.render.chunk.WorldRenderer.getInstance() != null) {
+                    net.vulkanmod.render.chunk.WorldRenderer.getInstance().scheduleGraphUpdate();
+                }
+                this.casterBox = lightViewProjection;
+                this.casterCamera = new double[]{cam[0], cam[1], cam[2]};
+                this.lastDraws = PackTerrainDraw.draw(cmd, this.layout, (x, y, z) -> inBox(lightViewProjection, x, y, z), cam[0], cam[1], cam[2], reach);
+            }
+        }
+        vkCmdEndRenderPass(cmd);
+        this.depth.assumeLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+        this.depth.transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+                VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                VK_ACCESS_SHADER_READ_BIT);
+        for (int b : this.outputs) {
+            this.colours[b].assumeLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            this.colours[b].transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                    VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                    VK_ACCESS_SHADER_READ_BIT);
+        }
+    }
+
+    /** How far from the camera (horizontally) the map's sections are looked for. */
+    private double reach() {
+        return Math.min(Minecraft.getInstance().options.getEffectiveRenderDistance() * 16.0 + 16, this.shadowDistance * 1.5 + 16);
+    }
+
+    /**
+     * Whether a section whose corner is (x, y, z), camera-relative, has its centre inside the shadow camera's square, with a
+     * 14-block margin (half a section's diagonal); before a pack's distortion, which only pushes points outward.
+     */
+    private boolean inBox(Matrix4f lightViewProjection, float x, float y, float z) {
+        float limit = 1 + 14f / Math.max(1, this.shadowDistance);
+        Vector4f centre = lightViewProjection.transform(new Vector4f(x + 8, y + 8, z + 8, 1));
+        return Math.abs(centre.x) <= limit && Math.abs(centre.y) <= limit;
+    }
+
+    /**
+     * SectionGraph, through PackRuntime.castsShadow: whether the section at block (x, y, z) is one the map draws, by last frame's
+     * shadow camera. VulkanMod builds only the sections its walk from the camera reaches, so without this the map had no terrain
+     * behind the player or beside the view until the player had looked there.
+     */
+    boolean casts(int x, int y, int z) {
+        Matrix4f box = this.casterBox;
+        double[] cam = this.casterCamera;
+        if (box == null || cam == null) return false;
+        float rx = (float) (x - cam[0]), rz = (float) (z - cam[2]);
+        double reach = reach();
+        if (Math.abs(rx + 8) > reach || Math.abs(rz + 8) > reach) return false;
+        return inBox(box, rx, (float) (y - cam[1]), rz);
+    }
+
+    /** How far from (camX, camZ), horizontally, a section casts can be: 0 before the first map. */
+    double casterReach(double camX, double camZ) {
+        double[] cam = this.casterCamera;
+        if (cam == null) return 0;
+        return reach() + Math.max(Math.abs(cam[0] - camX), Math.abs(cam[2] - camZ));
+    }
+
+    /** Frees everything once no submitted frame can still use it. */
+    void free() {
+        VkImage2D depth = this.depth;
+        VkImage2D[] colours = this.colours.clone();
+        VkGpuBuffer[] ubos = this.ubos;
+        long renderPass = this.renderPass, framebuffer = this.framebuffer, set0 = this.set0Layout, set1 = this.set1Layout, layout = this.layout,
+                pipeline = this.pipeline, vert = this.vert, frag = this.frag, sampler = this.atlasSampler;
+        this.deferred.retire(() -> {
+            var device = VkContext.device();
+            if (pipeline != 0) vkDestroyPipeline(device, pipeline, null);
+            if (layout != 0) vkDestroyPipelineLayout(device, layout, null);
+            if (set0 != 0) vkDestroyDescriptorSetLayout(device, set0, null);
+            if (set1 != 0) vkDestroyDescriptorSetLayout(device, set1, null);
+            if (framebuffer != 0) vkDestroyFramebuffer(device, framebuffer, null);
+            if (renderPass != 0) vkDestroyRenderPass(device, renderPass, null);
+            if (vert != 0) vkDestroyShaderModule(device, vert, null);
+            if (frag != 0) vkDestroyShaderModule(device, frag, null);
+            depth.free();
+            for (VkImage2D c : colours) if (c != null) c.free();
+            if (ubos != null) for (VkGpuBuffer b : ubos) if (b != null) b.free();
+            VkSamplers.free(sampler);
+        }, VkFrames.serial());
+    }
+}

@@ -50,6 +50,8 @@ public class TerrainBufferBuilder {
 
     /** The flag bit in UV2.x (terrain.vsh, shadow/vanilla.vert). */
     public static final int TERRAIN_OPAQUE_FLAG = 1;
+    /** 2026-12-06 (shader packs): a water quad's flag bit in UV2.x, for the packs' gbuffers_water (PackTerrainGlsl). */
+    public static final int TERRAIN_WATER_FLAG = 2;
 
     /**
      * 2026-11-15 (session 23, Conquest's coal ore): the vertices that follow are a solid-layer block's. Vanilla draws the solid layer
@@ -59,11 +61,16 @@ public class TerrainBufferBuilder {
      * flag on and the terrain fragment shaders take such texels as opaque.
      */
     public void setOpaque(boolean opaque) {
-        this.flags = opaque ? TERRAIN_OPAQUE_FLAG : 0;
+        this.flags = opaque ? this.flags | TERRAIN_OPAQUE_FLAG : this.flags & ~TERRAIN_OPAQUE_FLAG;
     }
 
     public boolean isOpaque() {
-        return this.flags != 0;
+        return (this.flags & TERRAIN_OPAQUE_FLAG) != 0;
+    }
+
+    /** The vertices that follow are water's (LiquidRenderer). */
+    public void setWater(boolean water) {
+        this.flags = water ? this.flags | TERRAIN_WATER_FLAG : this.flags & ~TERRAIN_WATER_FLAG;
     }
 
     public void ensureCapacity() {
@@ -227,7 +234,9 @@ public class TerrainBufferBuilder {
     public void vertex(float x, float y, float z, int color, float u, float v, int light, int packedNormal) {
         final long ptr = this.bufferPtr + this.nextElementByte;
         this.vertexBuilder.vertex(ptr, x, y, z, color, u, v, light, packedNormal);
-        if (this.flagged) MemoryUtil.memPutInt(ptr + 16, this.flags);
+        //2026-12-06 (shader packs): the quad's normal rides in the flags' upper bytes (UV2.x bits 8..15 its x, UV2.y its y and z, each a
+        // signed byte, any scale; all zero when the caller gave none), for the packs' gbuffers; bit 0 stays the opaque flag
+        if (this.flagged) MemoryUtil.memPutInt(ptr + 16, this.flags | (packedNormal & 0xFFFFFF) << 8);
         this.endVertex();
     }
 
