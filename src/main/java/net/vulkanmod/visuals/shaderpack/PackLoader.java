@@ -2,6 +2,8 @@ package net.vulkanmod.visuals.shaderpack;
 
 import net.vulkanmod.visuals.VisualsLog;
 
+import net.vulkanmod.visuals.vk.DeferredFree;
+
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -19,8 +21,11 @@ import java.util.concurrent.atomic.AtomicInteger;
  * 2026-12-08 (the user: "처음 적용하면 게임이 멈추는 경우, 백그라운드로 컴파일을 옮기고 나서, 기존 화면은 자체로딩 폴백을 보여줘야 해"): a
  * pack's load off the render thread. Everything that needs no Vulkan runs here: reading the pack with the player's option values,
  * shaders.properties, block IDs, translating every program and compiling every stage the render thread will make a module of,
- * on several threads at once (Photon took 105 s on the render thread). The render thread then makes the pack's Vulkan objects
- * from the compiled words (PackRuntime.finish), while Vulkan Anchor's own post-process runs until then.
+ * on several threads at once (Photon took 105 s on the render thread). 2026-12-08 (the user: "끊김현상 조사"): the pack's Vulkan
+ * objects are made here too (PackPost.create): the driver turns each pipeline into GPU code in vkCreateGraphicsPipelines, ~1 s for
+ * Complementary with option values it had not compiled before, which stalled the render thread at the swap. Vulkan's create calls
+ * and VMA are safe from any thread; nothing made here is used by the GPU until the render thread swaps it in (PackRuntime.finish),
+ * while Vulkan Anchor's own post-process (or the pack loaded before) runs until then.
  */
 final class PackLoader {
     private static final String[] TERRAIN_FALLBACKS = {"gbuffers_terrain", "gbuffers_textured_lit", "gbuffers_textured", "gbuffers_basic"};
@@ -33,7 +38,7 @@ final class PackLoader {
     record Prepared(String key, String name, String dimension, String folder, ShaderPack pack, List<PackPrograms.Translated> translated,
                     PackPrograms.Translated shadow, PackPrograms.Translated terrain, PackPrograms.Translated water, PackBlockIds blockIds,
                     Map<String, String> settings, PackProperties properties, PackExpressions custom, boolean cloudsOff, List<String> notes,
-                    Map<String, Object> spirv, long millis) {
+                    long millis, long buildMillis, int misses) {
     }
 
     final String key;
@@ -42,16 +47,30 @@ final class PackLoader {
     private final AtomicInteger done = new AtomicInteger();
     private volatile int total = 1;
     private volatile boolean cancelled;
+    private final DeferredFree deferred;
+    /** The pack's Vulkan objects once made, until the render thread takes them (take) or the load is cancelled; guarded by this. */
+    private PackPost made;
 
-    private PackLoader(String key, int stamp, Path packFolder) {
+    private PackLoader(String key, int stamp, Path packFolder, DeferredFree deferred) {
         this.key = key;
         this.stamp = stamp;
+        this.deferred = deferred;
         this.future = LOADS.submit(() -> this.prepare(packFolder));
     }
 
-    /** Starts loading the pack of key ("name|dimension") from packFolder with its option values as of stamp. */
-    static PackLoader start(String key, int stamp, Path packFolder) {
-        return new PackLoader(key, stamp, packFolder);
+    /**
+     * Starts loading the pack of key ("name|dimension") from packFolder with its option values as of stamp; what it makes retires
+     * its Vulkan objects to deferred.
+     */
+    static PackLoader start(String key, int stamp, Path packFolder, DeferredFree deferred) {
+        return new PackLoader(key, stamp, packFolder, deferred);
+    }
+
+    /** The finished load's Vulkan objects, now the caller's; null when taken already or cancelled. */
+    synchronized PackPost take() {
+        PackPost p = this.made;
+        this.made = null;
+        return p;
     }
 
     boolean done() {
@@ -69,7 +88,11 @@ final class PackLoader {
 
     /** Stops the load at its next step; its result is never used. */
     void cancel() {
-        this.cancelled = true;
+        synchronized (this) {
+            this.cancelled = true;
+            if (this.made != null) this.made.free();
+            this.made = null;
+        }
         this.future.cancel(false);
     }
 
@@ -189,14 +212,30 @@ final class PackLoader {
         for (Future<Void> f : WORKERS.invokeAll(compiles)) unwrap(f);
         if (this.cancelled) throw new java.util.concurrent.CancellationException();
 
+        // The Vulkan objects, from the compiled stages; the driver's pipeline compiles happen here, not on the render thread
+        long buildStart = System.nanoTime();
+        int[] misses = new int[1];
+        PackPrograms.Translated shadowT = shadow, terrainT = terrain, waterT = water;
+        PackPost post = PackPrograms.withCache(spirv, () -> PackPost.create(pack, translated, shadowT, terrainT, waterT, blockIds.idTable(),
+                settings, properties, this.deferred, notes), misses);
+        long buildMillis = (System.nanoTime() - buildStart) / 1_000_000;
+        synchronized (this) {
+            if (this.cancelled) {
+                post.free();
+                throw new java.util.concurrent.CancellationException();
+            }
+            this.made = post;
+        }
+
         PackExpressions custom = PackExpressions.parse(properties.entries(), notes);
         boolean cloudsOff = "off".equalsIgnoreCase(String.valueOf(properties.get("clouds")).strip())
                 || PackPrograms.cloudsDiscarded(pack, enabled, standard);
         long millis = (System.nanoTime() - start) / 1_000_000;
         VisualsLog.info("Shader pack " + name + " prepared off the render thread in " + millis + " ms (" + all.size() + " programs, "
-                + sources.size() + " stages on " + Math.max(1, Runtime.getRuntime().availableProcessors() - 2) + " threads)");
+                + sources.size() + " stages on " + Math.max(1, Runtime.getRuntime().availableProcessors() - 2) + " threads; its Vulkan objects in "
+                + buildMillis + " ms, " + misses[0] + " stages compiled then)");
         return new Prepared(this.key, name, dimension, folder, pack, translated, shadow, terrain, water, blockIds, settings, properties, custom,
-                cloudsOff, notes, spirv, millis);
+                cloudsOff, notes, millis, buildMillis, misses[0]);
     }
 
     private static <T> T unwrap(Future<T> f) throws Exception {

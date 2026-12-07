@@ -131,7 +131,7 @@ public final class PackPrograms {
      * take and SPIR-V does not) is compiled again with the offset calls as plain reads at the offset texel.
      */
     public static ByteBuffer compile(String name, String source, PackGlslTranslator.Stage stage) throws PackPreprocessor.PackException {
-        Map<String, Object> cached = cache;
+        Map<String, Object> cached = CACHE.get();
         if (cached != null) {
             Object hit = cached.get(cacheKey(source, stage));
             if (hit instanceof byte[] words) {
@@ -140,18 +140,18 @@ public final class PackPrograms {
                 return copy;
             }
             if (hit instanceof String error) throw new PackPreprocessor.PackException(error);
-            cacheMisses++;
+            MISSES.get()[0]++;
         }
         return compileFresh(name, source, stage);
     }
 
     /**
      * 2026-12-08 (the user: "처음 적용하면 게임이 멈추는 경우, 백그라운드로 컴파일을 옮기고"): what a pack's load compiled ahead on the
-     * loader's threads (precompile), read by compile while its Vulkan objects are made on the render thread (withCache): a stage's
+     * loader's threads (precompile), read by compile while its Vulkan objects are made on the loader's thread (withCache, per thread): a stage's
      * SPIR-V words by its source, or the error compiling it gave.
      */
-    private static volatile Map<String, Object> cache;
-    private static int cacheMisses;
+    private static final ThreadLocal<Map<String, Object>> CACHE = new ThreadLocal<>();
+    private static final ThreadLocal<int[]> MISSES = ThreadLocal.withInitial(() -> new int[1]);
 
     private static String cacheKey(String source, PackGlslTranslator.Stage stage) {
         return stage.name() + '|' + source;
@@ -174,13 +174,13 @@ public final class PackPrograms {
 
     /** Runs make with compile reading from precompiled; returns what it made and how many stages it compiled itself. */
     static <T> T withCache(Map<String, Object> precompiled, java.util.concurrent.Callable<T> make, int[] misses) throws Exception {
-        cache = precompiled;
-        cacheMisses = 0;
+        CACHE.set(precompiled);
+        MISSES.get()[0] = 0;
         try {
             return make.call();
         } finally {
-            cache = null;
-            if (misses != null && misses.length > 0) misses[0] = cacheMisses;
+            CACHE.remove();
+            if (misses != null && misses.length > 0) misses[0] = MISSES.get()[0];
         }
     }
 

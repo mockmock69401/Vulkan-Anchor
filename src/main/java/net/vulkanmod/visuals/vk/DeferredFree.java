@@ -13,12 +13,13 @@ public final class DeferredFree {
 
     private final List<Entry> pending = new ArrayList<>();
 
-    public void retire(Runnable free, long serial) {
+    /** 2026-12-08: any thread (a shader pack's loader retires what it made for a load that was cancelled); the others too. */
+    public synchronized void retire(Runnable free, long serial) {
         this.pending.add(new Entry(free, serial));
     }
 
     /** Call when a frame starts recording (VkFrames listener). */
-    public void tick(long completedSerial) {
+    public synchronized void tick(long completedSerial) {
         for (Iterator<Entry> it = this.pending.iterator(); it.hasNext(); ) {
             Entry e = it.next();
             if (e.serial() <= completedSerial) {
@@ -29,7 +30,7 @@ public final class DeferredFree {
     }
 
     /** Only once no submitted frame can still use anything (after the device is idle). */
-    public void freeAll() {
+    public synchronized void freeAll() {
         List<Entry> all = new ArrayList<>(this.pending);
         this.pending.clear();
         for (Entry e : all) run(e);

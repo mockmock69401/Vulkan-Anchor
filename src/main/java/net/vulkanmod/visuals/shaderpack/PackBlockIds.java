@@ -63,6 +63,11 @@ public final class PackBlockIds {
     }
 
     /** The IDs by vertex index: -1 at 0, then the pack's. */
+    /** Whether other gives every block state the same index and every index the same ID (sections built for one fit the other). */
+    boolean sameAs(PackBlockIds other) {
+        return java.util.Arrays.equals(this.table, other.table) && this.indices.equals(other.indices);
+    }
+
     int[] idTable() {
         return this.table;
     }
@@ -73,6 +78,12 @@ public final class PackBlockIds {
      */
     static void use(PackBlockIds ids) {
         if (ids == current) return;
+        //2026-12-08: a pack loaded again with other option values mostly keeps its IDs; its sections stay as built (a rebuild of
+        //every section cost the swap's frame 24-37 ms)
+        if (ids != null && current != null && ids.sameAs(current)) {
+            current = ids;
+            return;
+        }
         current = ids;
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || rebuildPending) return;

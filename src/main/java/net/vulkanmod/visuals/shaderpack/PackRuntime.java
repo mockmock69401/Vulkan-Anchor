@@ -217,7 +217,7 @@ public final class PackRuntime {
         if (!key.equals(loadedKey) || loadedStamp != optionsStamp) {
             if (loading == null || !loading.key.equals(key) || loading.stamp != optionsStamp) {
                 stopLoading();
-                loading = PackLoader.start(key, optionsStamp, packFolder());
+                loading = PackLoader.start(key, optionsStamp, packFolder(), DEFERRED);
                 toastAt = 0;
             } else if (loading.done()) {
                 PackLoader l = loading;
@@ -256,10 +256,10 @@ public final class PackRuntime {
             PackLoader.Prepared p = l.result();
             notes.addAll(p.notes());
             long start = System.nanoTime();
-            int[] misses = new int[1];
-            PackPost made = PackPrograms.withCache(p.spirv(), () -> PackPost.create(p.pack(), p.translated(), p.shadow(), p.terrain(), p.water(),
-                    p.blockIds().idTable(), p.settings(), p.properties(), DEFERRED, notes), misses);
-            unload();
+            // Made on the loader's thread (PackLoader): only the swap happens here
+            PackPost made = l.take();
+            if (made == null) throw new java.util.concurrent.CancellationException();
+            unload(false);
             post = made;
             uniforms = new PackUniforms(p.custom(), p.settings());
             cloudsOff = p.cloudsOff();
@@ -268,7 +268,8 @@ public final class PackRuntime {
             // The sections carry the pack's block IDs while its programs draw them (rebuilt now), wind marks otherwise
             PackBlockIds.use(post.drawsTerrain() ? p.blockIds() : null);
             VisualsLog.info("Shader pack " + name + " loaded for " + p.dimension() + " (folder '" + p.folder() + "'): prepared in " + p.millis()
-                    + " ms, made on the render thread in " + (System.nanoTime() - start) / 1_000_000 + " ms (" + misses[0] + " stages compiled there)");
+                    + " ms (its Vulkan objects " + p.buildMillis() + " ms, " + p.misses() + " stages compiled then), swapped in on the render thread in "
+                    + (System.nanoTime() - start) / 1_000_000 + " ms");
             for (String n : notes) VisualsLog.info("Shader pack note: " + n);
             lastNotes = List.copyOf(notes);
             lastError = null;
@@ -367,9 +368,14 @@ public final class PackRuntime {
     }
 
     private static void unload() {
+        unload(true);
+    }
+
+    /** Drops the running pack; dropIds: its block IDs too (not when another pack's go in at once, PackBlockIds.use). */
+    private static void unload(boolean dropIds) {
         if (post != null) post.free();
         post = null;
-        PackBlockIds.use(null);
+        if (dropIds) PackBlockIds.use(null);
         uniforms = null;
         loadedKey = null;
         cloudsOff = false;
