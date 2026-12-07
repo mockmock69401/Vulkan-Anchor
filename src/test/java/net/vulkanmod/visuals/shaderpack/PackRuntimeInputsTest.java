@@ -244,6 +244,17 @@ class PackRuntimeInputsTest {
     }
 
     @Test
+    void thePackListHasZipsAndFolders(@org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
+        Files.createDirectories(folder.resolve("MyPack/shaders"));
+        Files.writeString(folder.resolve("b_pack.ZIP"), "");
+        Files.writeString(folder.resolve("A_pack.zip"), "");
+        Files.writeString(folder.resolve("A_pack.zip.txt"), "");
+        Files.writeString(folder.resolve(".hidden.zip"), "");
+        assertEquals(List.of("A_pack.zip", "b_pack.ZIP", "MyPack"), PackRuntime.listPacks(folder));
+        assertEquals(List.of(), PackRuntime.listPacks(folder.resolve("missing")));
+    }
+
+    @Test
     void bufferSettingsInABlockCommentAreRead() throws Exception {
         // Photon keeps every buffer setting in a block comment of include/buffers.glsl, which OptiFine still reads: without
         // colortex12Clear = false its clouds' history was cleared each frame and the sky went black

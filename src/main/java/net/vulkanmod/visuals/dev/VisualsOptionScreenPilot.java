@@ -29,6 +29,9 @@ import static net.vulkanmod.visuals.render.PostProcessSettings.KEY_PREFIX;
  *                      (2026-12-06: the Graphics page's button opens it); a PAGE of =NAME opens the sidebar page named NAME (그래픽)
  * vm modal close       close the shader window
  * vm switch            flip the shader window's sidebar switch (post-processing), as a click on it
+ * vm packs             show the shader window's "use another shader" view (2026-12-07), as a click on the sidebar's last item
+ * vm pack NAME|none    pick a shader pack in that view by its file or shown name, as a click on its row (vm apply applies it)
+ * vm packstate         log the packs listed, the pick shown and applied, and the running pack's state
  * vm fold KEY open|close  open or close an accordion of the list in front (KEY: its group key, meteors, or its whole key)
  * vm mouse X Y|off     draw the screen as if the mouse were at X Y (GUI pixels); vm click X Y: a left click there, as the mouse's
  * vm preview TAB       the colours page's preview on TAB (day, dusk, night, weather, particles)
@@ -168,6 +171,27 @@ final class VisualsOptionScreenPilot {
                 boolean found = screen(mc).currentList().setFoldOpen(key, open);
                 if (!found) throw new IllegalArgumentException("no accordion " + key + " on this page");
                 VisualsLog.info("Visuals pilot: VulkanMod accordion " + key + (open ? " opened" : " closed"));
+            }
+            case "packs" -> {
+                var modal = screen(mc).modal();
+                if (modal == null) throw new IllegalStateException("no shader window open");
+                modal.showPacks();
+                VisualsLog.info("Visuals pilot: VulkanMod shader packs view, packs " + modal.packs().packs());
+            }
+            case "pack" -> {
+                var modal = screen(mc).modal();
+                if (modal == null || modal.packs() == null) throw new IllegalStateException("the shader packs view is not open");
+                modal.packs().select(arg.substring(arg.indexOf(' ') + 1).strip());
+                VisualsLog.info("Visuals pilot: VulkanMod shader pack picked " + modal.packs().choice().selected() + ", changed " + screen(mc).changedOptions());
+            }
+            case "packstate" -> {
+                var modal = screen(mc).modal();
+                var choice = modal != null && modal.packs() != null ? modal.packs().choice() : null;
+                var status = net.vulkanmod.visuals.shaderpack.PackRuntime.status();
+                VisualsLog.info("Visuals pilot: VulkanMod shader packs " + net.vulkanmod.visuals.shaderpack.PackRuntime.availablePacks()
+                        + (choice == null ? "" : ", shown " + choice.selected() + ", applied " + choice.applied())
+                        + ", picked " + net.vulkanmod.visuals.shaderpack.PackRuntime.pickedPack() + ", state " + status.state()
+                        + ", notes " + status.notes().size() + (status.error() == null ? "" : ", error " + status.error()));
             }
             case "close" -> mc.setScreen(null);
             case "picker" -> {

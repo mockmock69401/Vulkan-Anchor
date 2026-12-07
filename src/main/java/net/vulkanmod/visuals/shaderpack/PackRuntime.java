@@ -41,8 +41,88 @@ public final class PackRuntime {
     private static Matrix4f projection, modelView;
     private static long capturedSerial = -1;
     private static boolean cloudsOff;
+    /** The last load's notes (what the pack has that does not run yet) and, after a failure, why; for the settings screen. */
+    private static List<String> lastNotes = List.of();
+    private static String lastError;
 
     private PackRuntime() {
+    }
+
+    /** How the picked pack is doing, for the settings screen (ShaderPackPanel). */
+    public enum State {
+        /** No pack is picked: Vulkan Anchor's own post-process runs. */
+        NONE,
+        /** Picked, not loaded yet (no world, or the next frame loads it). */
+        WAITING,
+        RUNNING,
+        /** It failed to load or to draw; it is not tried again until it is picked again. */
+        FAILED
+    }
+
+    /** The picked pack's state, the notes of its last load and, when it failed, why. */
+    public record Status(State state, List<String> notes, String error) {
+    }
+
+    /** The game's shaderpacks folder. */
+    public static Path packFolder() {
+        return Minecraft.getInstance().gameDirectory.toPath().resolve("shaderpacks");
+    }
+
+    /** The packs in the shaderpacks folder, zips and folders, by name in alphabetical order. */
+    public static List<String> availablePacks() {
+        return listPacks(packFolder());
+    }
+
+    static List<String> listPacks(Path folder) {
+        List<String> names = new ArrayList<>();
+        if (!Files.isDirectory(folder)) return names;
+        try (java.util.stream.Stream<Path> entries = Files.list(folder)) {
+            entries.forEach(p -> {
+                String name = p.getFileName().toString();
+                if (name.startsWith(".")) return;
+                if (Files.isDirectory(p) || name.toLowerCase(java.util.Locale.ROOT).endsWith(".zip")) names.add(name);
+            });
+        } catch (java.io.IOException e) {
+            VisualsLog.error("Could not list the shader packs in " + folder, e);
+        }
+        names.sort(String.CASE_INSENSITIVE_ORDER);
+        return names;
+    }
+
+    /** The picked pack's name as the pick file says now, or null for none. */
+    public static String pickedPack() {
+        pickCheckedAt = 0;
+        return pick();
+    }
+
+    /**
+     * Picks the pack named name (null: none, Vulkan Anchor's own post-process), keeping the pick file's debug lines. It loads on
+     * the next frame; a pack that failed is tried again.
+     */
+    public static void choose(String name) {
+        Path file = FMLPaths.CONFIGDIR.get().resolve(PICK_FILE);
+        StringBuilder text = new StringBuilder(name == null ? "" : name).append('\n');
+        try {
+            if (Files.exists(file)) {
+                String[] lines = Files.readString(file).split("\\R");
+                for (int i = 1; i < lines.length; i++) if (lines[i].strip().startsWith("debug=")) text.append(lines[i].strip()).append('\n');
+            }
+            Files.writeString(file, text.toString());
+        } catch (java.io.IOException e) {
+            VisualsLog.error("Could not write " + file, e);
+        }
+        pickCheckedAt = 0;
+        failedKey = null;
+        lastError = null;
+    }
+
+    /** The picked pack's status. */
+    public static Status status() {
+        if (pick() == null) return new Status(State.NONE, List.of(), null);
+        String key = key();
+        if (key != null && key.equals(failedKey)) return new Status(State.FAILED, lastNotes, lastError);
+        if (active()) return new Status(State.RUNNING, lastNotes, null);
+        return new Status(State.WAITING, List.of(), null);
     }
 
     /** Visuals.frame: the level's GL projection and view rotation of this frame. */
@@ -128,6 +208,7 @@ public final class PackRuntime {
         } catch (RuntimeException e) {
             VisualsLog.error("Shader pack failed while drawing; it stays off until it is picked again", e);
             failedKey = key;
+            lastError = reason(e);
             unload();
             VkContext.mainColourToAttachment(VkContext.frameCommands(), target);
             VkContext.resumeMainPass();
@@ -190,11 +271,24 @@ public final class PackRuntime {
             VisualsLog.info("Shader pack " + name + " loaded for " + dimension + " (folder '" + folder + "') in "
                     + (System.nanoTime() - start) / 1_000_000 + " ms");
             for (String n : notes) VisualsLog.info("Shader pack note: " + n);
+            lastNotes = List.copyOf(notes);
+            lastError = null;
             return true;
         } catch (Exception e) {
             VisualsLog.error("Shader pack " + name + " could not load for " + dimension, e);
+            lastNotes = List.copyOf(notes);
+            lastError = reason(e);
             return false;
         }
+    }
+
+    /** A failure's message for the settings screen: its first line, or its type when it has none. */
+    private static String reason(Throwable e) {
+        String m = e.getMessage();
+        if (m == null || m.isBlank()) return e.getClass().getSimpleName();
+        m = m.strip();
+        int line = m.indexOf('\n');
+        return line < 0 ? m : m.substring(0, line).strip();
     }
 
     /**

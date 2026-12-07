@@ -73,6 +73,11 @@ public class VOptionScreen extends Screen {
     private SettingsModal modal;
     private ModSettingsEntry modalEntry;
     private int modalPage;
+    /** 2026-12-07: whether the window shows its shader pack view (SettingsModal.showPacks), remembered across a rebuild as its page. */
+    private boolean modalPacks;
+    /** 2026-12-07: the shader pack picked in the window's pack view, waiting for Apply as the options do. */
+    private final ShaderPackChoice packChoice =
+            new ShaderPackChoice(net.vulkanmod.visuals.shaderpack.PackRuntime.pickedPack(), net.vulkanmod.visuals.shaderpack.PackRuntime::choose);
 
 
     public VOptionScreen(Component title, Screen parent) {
@@ -131,8 +136,12 @@ public class VOptionScreen extends Screen {
 
         this.buildPage();
         //an open window comes back on the page it showed
-        if (this.modal != null) this.modalPage = this.modal.pageIndex();
+        if (this.modal != null) {
+            this.modalPage = this.modal.pageIndex();
+            this.modalPacks = this.modal.packsOpen();
+        }
         this.modal = this.modalEntry != null ? this.newModal(this.modalEntry, this.modalPage, false) : null;
+        if (this.modal != null && this.modalPacks) this.modal.showPacks();
     }
 
     private void initOptionsPages() {
@@ -292,6 +301,11 @@ public class VOptionScreen extends Screen {
             public void close() {
                 VOptionScreen.this.closeModal();
             }
+
+            @Override
+            public ShaderPackChoice packChoice() {
+                return VOptionScreen.this.packChoice;
+            }
         }, fadeIn);
     }
 
@@ -299,6 +313,7 @@ public class VOptionScreen extends Screen {
     public void openModal(ModSettingsEntry entry, int page) {
         this.modalEntry = entry;
         this.modalPage = page;
+        this.modalPacks = false;
         this.modal = this.newModal(entry, page, true);
     }
 
@@ -665,11 +680,12 @@ public class VOptionScreen extends Screen {
                 for (var o : block.options()) if (o.isChanged()) names.add(page.name + ": " + o.getName().getString() + " " + o.getNewValue());
             }
         }
+        if (this.packChoice.changed()) names.add("shader pack: " + this.packChoice.selected());
         return names;
     }
 
     private boolean isModified() {
-        boolean modified = false;
+        boolean modified = this.packChoice.changed();
         for (var page : this.optionPages) {
             modified |= page.optionChanged();
         }
@@ -693,6 +709,7 @@ public class VOptionScreen extends Screen {
     }
 
     private void undo() {
+        this.packChoice.undo();
         for (OptionPage page : this.optionPages) {
             page.resetToOriginalState();
             page.updateOptionStates();
@@ -703,6 +720,7 @@ public class VOptionScreen extends Screen {
     }
 
     private void applyOptions() {
+        this.packChoice.apply();
         List<OptionPage> pages = List.copyOf(this.optionPages);
         for (var page : pages) {
             page.applyOptionChanges();

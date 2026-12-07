@@ -68,6 +68,11 @@ public class SettingsModal {
         void undo();
 
         void close();
+
+        /** 2026-12-07: the shader pack picked on the screen, for the window's "use another shader" view; null: no such view. */
+        default ShaderPackChoice packChoice() {
+            return null;
+        }
     }
 
     private final ModSettingsEntry entry;
@@ -79,6 +84,13 @@ public class SettingsModal {
     /** The entry's on / off switch at the sidebar's top (the shaders' post-processing), or null. */
     private final Option<Boolean> master;
     private final VButtonWidget undoButton, applyButton, doneButton;
+    /**
+     * 2026-12-07 (the user: "셰이더 설정 내에서 다른 셰이더 사용하기 버튼을 추가해 UI를 만들어줘"): the sidebar's last item, under a hairline at its
+     * foot, which shows the shader pack view (ShaderPackPanel) in place of a page; null when the host has no pack choice.
+     */
+    private final VButtonWidget packsButton;
+    private ShaderPackPanel packs;
+    private boolean packsOpen;
     /**
      * 2026-12-06 (the user: "모달 창 열고 닫는 트랜지션도 구현해봐줘"): when the window opened (0: shown at once, a rebuild) and when it began
      * to close (0: open). It fades in and rises OPEN_MS, and fades and sinks CLOSE_MS, with the dashboard's ease-out.
@@ -125,6 +137,18 @@ public class SettingsModal {
         x -= w + VTheme.SM;
         w = font.width(undo) + 20;
         this.undoButton = new VButtonWidget(x - w, by, w, bh, undo, b -> this.host.undo());
+        if (this.host.packChoice() != null) {
+            Component label = Component.translatable("vulkanmod.options.packs.open");
+            int bw = SIDEBAR - 2 * VTheme.SM;
+            this.packsButton = new VButtonWidget(this.box.x0() + VTheme.SM, this.box.y1() - VTheme.SM - NAV_ITEM, bw, NAV_ITEM,
+                    label, b -> this.showPacks());
+            //the pages' margin, less when the label would run past the sidebar
+            int tw = font.width(label);
+            this.packsButton.setTextLayout(false, tw + 10 <= bw - 2 ? 10 : Math.max(2, bw - 2 - tw));
+            this.packsButton.setStyle(VButtonWidget.Style.NAV);
+        } else {
+            this.packsButton = null;
+        }
         this.updateButtons();
     }
 
@@ -146,6 +170,24 @@ public class SettingsModal {
 
     public void setPage(int idx) {
         this.pageIdx = Math.max(0, Math.min(idx, this.pages.size() - 1));
+        this.packsOpen = false;
+    }
+
+    /** Shows the shader pack view in place of the page (a click on the sidebar's last item); nothing when the host has none. */
+    public void showPacks() {
+        if (this.host.packChoice() == null) return;
+        if (this.packs == null) this.packs = new ShaderPackPanel(this.host.packChoice(), this.box);
+        this.packsOpen = true;
+    }
+
+    /** Whether the shader pack view is shown. */
+    public boolean packsOpen() {
+        return this.packsOpen;
+    }
+
+    /** The shader pack view while it is shown, else null. */
+    public ShaderPackPanel packs() {
+        return this.packsOpen ? this.packs : null;
     }
 
     private void updateButtons() {
@@ -226,18 +268,23 @@ public class SettingsModal {
         if (this.master != null) this.renderSwitch(mouseX, mouseY);
         for (int i = 0; i < this.nav.size(); i++) {
             VButtonWidget n = this.nav.get(i);
-            n.setSelected(i == this.pageIdx);
+            n.setSelected(!this.packsOpen && i == this.pageIdx);
             n.updateState(mouseX, mouseY);
             n.render(mouseX, mouseY);
         }
+        if (this.packsButton != null) this.renderPacksButton(mouseX, mouseY);
 
-        //the page: its header, its list (2026-12-06, the user: "최상단 텍스트 (화면, 대기, 조명 등)은 따로 텍스트를 넣지 말고": the sidebar names it)
-        OptionPage page = this.page();
-        PageHeader header = page.getHeader();
-        if (header != null) header.render(b.contentX(), b.contentY(), b.contentWidth(), mouseX, mouseY);
-        VOptionList list = page.getOptionList();
-        list.updateState(mouseX, mouseY);
-        list.renderWidget(mouseX, mouseY);
+        if (this.packsOpen) {
+            this.packs.render(mouseX, mouseY);
+        } else {
+            //the page: its header, its list (2026-12-06, the user: "최상단 텍스트 (화면, 대기, 조명 등)은 따로 텍스트를 넣지 말고": the sidebar names it)
+            OptionPage page = this.page();
+            PageHeader header = page.getHeader();
+            if (header != null) header.render(b.contentX(), b.contentY(), b.contentWidth(), mouseX, mouseY);
+            VOptionList list = page.getOptionList();
+            list.updateState(mouseX, mouseY);
+            list.renderWidget(mouseX, mouseY);
+        }
 
         //the footer: whether anything waits for Apply, and the buttons
         if (this.host.modified()) {
@@ -248,6 +295,19 @@ public class SettingsModal {
         for (VButtonWidget button : this.buttons()) {
             button.updateState(mouseX, mouseY);
             button.render(mouseX, mouseY);
+        }
+    }
+
+    /** The sidebar's last item: a hairline above it, and a small dot in its top right corner while a pack is in use. */
+    private void renderPacksButton(int mouseX, int mouseY) {
+        VButtonWidget p = this.packsButton;
+        GuiRenderer.fill(p.x + 2, p.y - VTheme.SM - 1, p.x + p.getWidth() - 2, p.y - VTheme.SM, VTheme.BORDER_LINE);
+        p.setSelected(this.packsOpen);
+        p.updateState(mouseX, mouseY);
+        p.render(mouseX, mouseY);
+        if (this.host.packChoice().applied() != null) {
+            int dx = p.x + p.getWidth() - 5, dy = p.y + 2;
+            GuiRenderer.fill(dx, dy, dx + 3, dy + 3, VTheme.OK);
         }
     }
 
@@ -298,6 +358,7 @@ public class SettingsModal {
     /** The option or button under the mouse (its tooltip), or null. */
     public VAbstractWidget hoveredWidget(double mouseX, double mouseY) {
         for (VButtonWidget button : this.buttons()) if (button.isVisible() && button.isMouseOver(mouseX, mouseY)) return null;
+        if (this.packsOpen) return null;
         return this.list().getHoveredWidget(mouseX, mouseY);
     }
 
@@ -307,6 +368,11 @@ public class SettingsModal {
             Component tip = this.master.getTooltip();
             return tip == null ? null : List.of(this.master.getName().copy().withStyle(net.minecraft.ChatFormatting.BOLD), tip);
         }
+        if (this.packsButton != null && this.packsButton.isMouseOver(mouseX, mouseY)) {
+            return List.of(Component.translatable("vulkanmod.options.packs.open").withStyle(net.minecraft.ChatFormatting.BOLD),
+                    Component.translatable("vulkanmod.options.packs.open.tooltip"));
+        }
+        if (this.packsOpen) return this.packs.overButton(mouseX, mouseY) ? null : this.packs.tooltip(mouseX, mouseY);
         PageHeader header = this.page().getHeader();
         if (header == null) return null;
         return header.tooltip(this.box.contentX(), this.box.contentY(), this.box.contentWidth(), mouseX, mouseY);
@@ -314,12 +380,14 @@ public class SettingsModal {
 
     /** Whether the tooltip for the mouse is the page header's and shows at once (the colour preview's). */
     public boolean headerTooltipAtOnce(double mouseX, double mouseY) {
+        if (this.packsOpen) return false;
         PageHeader header = this.page().getHeader();
         return header != null && header.tooltipAtOnce() && !this.overSwitch(mouseX, mouseY);
     }
 
     /** The open page's header's box (x0, y0, x1, y1), or null when it has none. */
     public int[] headerBox() {
+        if (this.packsOpen) return null;
         PageHeader header = this.page().getHeader();
         if (header == null) return null;
         int y = this.box.contentY();
@@ -349,7 +417,12 @@ public class SettingsModal {
             return true;
         }
         for (VButtonWidget n : this.nav) if (n.mouseClicked(mx, my, button)) return true;
+        if (this.packsButton != null && this.packsButton.mouseClicked(mx, my, button)) return true;
         for (VButtonWidget b : this.buttons()) if (b.isVisible() && b.mouseClicked(mx, my, button)) return true;
+        if (this.packsOpen) {
+            this.packs.mouseClicked(mx, my, button);
+            return true;
+        }
         PageHeader header = this.page().getHeader();
         if (header != null && header.mouseClicked(this.box.contentX(), this.box.contentY(), this.box.contentWidth(), mx, my, button)) return true;
         this.list().mouseClicked(mx, my, button);
@@ -357,15 +430,19 @@ public class SettingsModal {
     }
 
     public void mouseReleased(double mx, double my, int button) {
-        this.list().mouseReleased(mx, my, button);
+        if (!this.packsOpen) this.list().mouseReleased(mx, my, button);
     }
 
     public void mouseDragged(double mx, double my, int button, double dx, double dy) {
-        this.list().mouseDragged(mx, my, button, dx, dy);
+        if (!this.packsOpen) this.list().mouseDragged(mx, my, button, dx, dy);
     }
 
     public void mouseScrolled(double mx, double my, double amount) {
         if (mx >= this.box.x0() && mx < this.box.sidebarRight()) {
+            return;
+        }
+        if (this.packsOpen) {
+            this.packs.mouseScrolled(amount);
             return;
         }
         this.list().mouseScrolled(mx, my, amount);
