@@ -312,4 +312,28 @@ class PackRuntimeInputsTest {
             org.lwjgl.system.MemoryUtil.memFree(PackPrograms.compile(name + ".fsh", fragment, PackGlslTranslator.Stage.FRAGMENT));
         }
     }
+
+    /**
+     * Vanilla puts the view bobbing in the level's projection (P T Rz Rx); packs read gbufferProjection as a plain perspective
+     * (Complementary's ScreenToView takes its inverse's diagonal), so the bobbing moves into the model-view, as Iris does.
+     */
+    @Test
+    void theBobbingMovesFromTheProjectionToTheModelView() {
+        org.joml.Matrix4f plain = new org.joml.Matrix4f().setPerspective((float) Math.toRadians(70), 16f / 9f, 0.05f, 384f);
+        org.joml.Matrix4f bob = new org.joml.Matrix4f().translate(0.031f, -0.052f, 0).rotateZ(0.021f).rotateX(0.034f);
+        org.joml.Matrix4f level = new org.joml.Matrix4f(plain).mul(bob);
+        org.joml.Matrix4f[] split = PackUniforms.withoutBobbing(level);
+        float[] got = new float[16], want = new float[16];
+        split[0].get(got);
+        plain.get(want);
+        for (int i = 0; i < 16; i++) assertEquals(want[i], got[i], 1e-4f * Math.max(1, Math.abs(want[i])), "projection " + i);
+        split[1].get(got);
+        bob.get(want);
+        for (int i = 0; i < 16; i++) assertEquals(want[i], got[i], 1e-4f, "bobbing " + i);
+        // Standing still there is none
+        org.joml.Matrix4f[] still = PackUniforms.withoutBobbing(plain);
+        still[1].get(got);
+        new org.joml.Matrix4f().get(want);
+        for (int i = 0; i < 16; i++) assertEquals(want[i], got[i], 1e-5f, "still " + i);
+    }
 }

@@ -325,6 +325,14 @@ public final class PackRuntime {
     }
 
     /**
+     * WorldRenderer.renderSectionLayer: a pack whose gbuffers_terrain draws the terrain but the translucent layer is running, so
+     * Vulkan Anchor's picture leaves it out (PackPost's merge takes the picture wherever it is nearer than the pack's terrain).
+     */
+    public static boolean drawsOpaqueTerrain() {
+        return post != null && post.drawsTerrain() && active();
+    }
+
+    /**
      * SectionGraph: whether the running pack's shadow map draws the section at block (x, y, z), so it is built though the camera
      * has not seen it.
      */

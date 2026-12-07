@@ -112,7 +112,8 @@ public final class PackUniforms {
         put("eyeAltitude", cam.y);
         this.previousCamera = cam;
 
-        Matrix4f mv = new Matrix4f(modelView), proj = new Matrix4f(projection);
+        Matrix4f[] split = withoutBobbing(projection);
+        Matrix4f proj = split[0], mv = split[1].mul(modelView);
         if (this.previousModelView == null) {
             this.previousModelView = new Matrix4f(mv);
             this.previousProjection = new Matrix4f(proj);
@@ -243,6 +244,29 @@ public final class PackUniforms {
     }
 
     /** A point a hundred blocks away on the sun's (y > 0) or moon's (y < 0) path, in view space (OptiFine's celestial angle). */
+    /**
+     * 2026-12-07 (the user: Complementary's water reflections slid about while walking): the level's projection split into a plain
+     * perspective and what vanilla put after it (GameRenderer.renderLevel: the hurt tilt, the view bobbing and nausea, P T Rz Rx),
+     * {plain, rest}, plain times rest being the projection. Packs take gbufferProjection for a plain perspective (Complementary's
+     * ScreenToView reads only its inverse's diagonal and last column), so the rest goes into gbufferModelView, as Iris does. The
+     * perspective's a, b, c and d are read off the rows: each of the rest's rows has length 1, its last row is (0, 0, 0, 1).
+     * A projection that is not a perspective stays whole, with nothing after it.
+     */
+    static Matrix4f[] withoutBobbing(Matrix4fc projection) {
+        Matrix4f m = new Matrix4f(projection);
+        //JOML's mCR is column C, row R
+        double r3 = m.m03() * m.m03() + m.m13() * m.m13() + m.m23() * m.m23();
+        double a = Math.sqrt(m.m00() * m.m00() + m.m10() * m.m10() + m.m20() * m.m20());
+        double b = Math.sqrt(m.m01() * m.m01() + m.m11() * m.m11() + m.m21() * m.m21());
+        if (!(r3 > 1e-6) || !(a > 1e-6) || !(b > 1e-6)) return new Matrix4f[]{m, new Matrix4f()};
+        double c = -(m.m02() * m.m03() + m.m12() * m.m13() + m.m22() * m.m23()) / r3;
+        double d = m.m32() + c * m.m33();
+        Matrix4f plain = new Matrix4f().zero().m00((float) a).m11((float) b).m22((float) c).m32((float) d).m23(-1);
+        Matrix4f rest = new Matrix4f(plain).invert().mul(m);
+        if (!rest.isFinite()) return new Matrix4f[]{m, new Matrix4f()};
+        return new Matrix4f[]{plain, rest};
+    }
+
     private Vector4f celestial(Matrix4fc modelView, float skyAngle, float y) {
         Matrix4f m = new Matrix4f(modelView).rotateY((float) Math.toRadians(-90)).rotateZ((float) Math.toRadians(this.sunPathRotation))
                 .rotateX((float) Math.toRadians(skyAngle * 360.0f));

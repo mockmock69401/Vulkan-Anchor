@@ -68,32 +68,26 @@ public final class PackPost {
             """;
     /**
      * With the pack's gbuffers_terrain: Vulkan Anchor's picture over the pack's terrain where it is nearer (entities, particles,
-     * water, clouds; by more than a quarter block and a little with distance, so its own terrain, swaying in its wind, does not
-     * show through) or where the pack drew nothing (the sky). The colour blends by alpha into colortex0; the nearer depth goes to
-     * depthtex1's image and to the scene depth, which gbuffers_water then draws over (depthtex0).
+     * clouds, the block outline) or where the pack drew nothing (the sky). Its picture has no terrain of its own then
+     * (WorldRenderer.renderSectionLayer, PackRuntime.drawsOpaqueTerrain): 2026-12-07 (the user: Complementary's flowers showed
+     * swaying and still at once), its plants, still or in its own wind, came through wherever the pack's wind had moved them away.
+     * The colour blends by alpha into colortex0; the nearer depth goes to depthtex1's image and to the scene depth, which
+     * gbuffers_water then draws over (depthtex0).
      */
     private static final String MERGE_FRAG = """
             #version 450
             layout(set = 0, binding = 0) uniform sampler2D mainColour;
             layout(set = 0, binding = 1) uniform sampler2D mainDepth;
             layout(set = 0, binding = 2) uniform sampler2D terrainDepth;
-            layout(push_constant) uniform Push { vec4 projection; };
             layout(location = 0) out COLOUR_TYPE colour;
             layout(location = 1) out float depth;
-            float distanceOf(float d) {
-                return projection.y / (d * 2.0 - 1.0 + projection.x);
-            }
             void main() {
                 ivec2 size = textureSize(mainColour, 0);
                 ivec2 p = ivec2(gl_FragCoord.xy);
                 ivec2 src = ivec2(p.x, size.y - 1 - p.y);
                 float game = texelFetch(mainDepth, src, 0).r;
                 float terrain = texelFetch(terrainDepth, p, 0).r;
-                bool fromGame = terrain >= 1.0;
-                if (!fromGame && game < 1.0) {
-                    float t = distanceOf(terrain);
-                    fromGame = distanceOf(game) < t - (0.25 + 0.002 * t);
-                }
+                bool fromGame = terrain >= 1.0 || game < terrain;
                 colour = COLOUR(vec4(texelFetch(mainColour, src, 0).rgb, fromGame ? 1.0 : 0.0));
                 depth = fromGame ? game : terrain;
                 gl_FragDepth = depth;
@@ -236,8 +230,13 @@ public final class PackPost {
                 if (post.gbuffers != null) for (int b : post.gbuffers.outputs()) post.used[b] = true;
             }
             // The pack's water needs its terrain's depth under it
-            if (water != null && post.gbuffers != null) {
-                post.water = PackGbuffers.create(water, post.formats, properties, true, waterId, deferred, notes);
+            if (post.gbuffers != null) {
+                if (water != null) post.water = PackGbuffers.create(water, post.formats, properties, true, waterId, deferred, notes);
+                // Without a gbuffers_water that runs, its terrain's program draws the water, as OptiFine's fallback (spec 2.3)
+                if (post.water == null) {
+                    post.water = PackGbuffers.create(terrain, post.formats, properties, true, waterId, deferred, notes);
+                    if (post.water != null && water != null) notes.add("gbuffers_water drawn with " + terrain.program().name());
+                }
                 if (post.water != null) for (int b : post.water.outputs()) post.used[b] = true;
             }
         } catch (RuntimeException | PackPreprocessor.PackException e) {
@@ -287,7 +286,7 @@ public final class PackPost {
         this.mergeFrag = module("pack_merge.frag", colourOutput(MERGE_FRAG, numeric0), PackGlslTranslator.Stage.FRAGMENT);
         this.mergeSetLayout = PackVk.setLayout(new int[]{0, 1, 2}, new int[]{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
                 VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER});
-        this.mergeLayout = PackVk.pipelineLayout(16, this.mergeSetLayout);
+        this.mergeLayout = PackVk.pipelineLayout(this.mergeSetLayout);
         this.mergePass = PackVk.clearingRenderPass(new int[]{this.formats[0], VK_FORMAT_R32_SFLOAT}, VK_FORMAT_D32_SFLOAT, false, true);
         this.mergePipeline = PackVk.pipeline(this.mergePass, this.mergeLayout, this.fullscreenVert, this.mergeFrag, 2, null,
                 numeric0 == PackVk.FLOAT, true, numeric0 != PackVk.FLOAT);
@@ -403,6 +402,14 @@ public final class PackPost {
     /** The old name of colortex b (gcolor, gdepth, ...), or null. */
     static String alias(int b) {
         return b >= 0 && b < ALIASES.length ? ALIASES[b] : null;
+    }
+
+    /**
+     * Whether the pack draws the terrain but the translucent layer itself (Vulkan Anchor's picture then leaves it out); only with
+     * its water, which else Vulkan Anchor draws over a picture with nothing under it.
+     */
+    public boolean drawsTerrain() {
+        return this.gbuffers != null && this.water != null;
     }
 
     /** Whether the pack draws the translucent terrain itself (Vulkan Anchor's picture then leaves it out). */
@@ -746,11 +753,6 @@ public final class PackPost {
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, ingestPipeline);
         try (MemoryStack stack = MemoryStack.stackPush()) {
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, ingestLayout, 0, stack.longs(ingestSet), null);
-            if (this.gbuffers != null) {
-                double[] p = values.get("gbufferProjection");
-                vkCmdPushConstants(cmd, ingestLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
-                        stack.floats((float) p[10], (float) p[14], 0, 0));
-            }
         }
         vkCmdDraw(cmd, 4, 1, 0, 0);
         vkCmdEndRenderPass(cmd);
