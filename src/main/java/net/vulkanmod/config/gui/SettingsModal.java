@@ -73,6 +73,10 @@ public class SettingsModal {
         default ShaderPackChoice packChoice() {
             return null;
         }
+
+        /** 2026-12-08: opens the options page of the shader pack given (a file name in the shaderpacks folder). */
+        default void openPackSettings(String pack) {
+        }
     }
 
     private final ModSettingsEntry entry;
@@ -115,8 +119,13 @@ public class SettingsModal {
         if (this.master != null) y += SWITCH_ITEM + 2 * VTheme.MD + 1;
         for (int i = 0; i < this.pages.size(); i++) {
             final int idx = i;
+            //2026-12-08: a name wider than the sidebar (a shader pack's "Performance Settings") ends in an ellipsis
+            String label = this.pages.get(i).name;
+            Font nf = Minecraft.getInstance().font;
+            int room = SIDEBAR - 2 * VTheme.SM - 10 - VTheme.SM;
+            if (nf.width(label) > room) label = nf.plainSubstrByWidth(label, room - nf.width("…")).stripTrailing() + "…";
             VButtonWidget b = new VButtonWidget(this.box.x0() + VTheme.SM, y, SIDEBAR - 2 * VTheme.SM, NAV_ITEM,
-                    Component.literal(this.pages.get(i).name), w -> this.setPage(idx));
+                    Component.literal(label), w -> this.setPage(idx));
             b.setTextLayout(false, 10);
             b.setStyle(VButtonWidget.Style.NAV);
             this.nav.add(b);
@@ -176,7 +185,7 @@ public class SettingsModal {
     /** Shows the shader pack view in place of the page (a click on the sidebar's last item); nothing when the host has none. */
     public void showPacks() {
         if (this.host.packChoice() == null) return;
-        if (this.packs == null) this.packs = new ShaderPackPanel(this.host.packChoice(), this.box);
+        if (this.packs == null) this.packs = new ShaderPackPanel(this.host.packChoice(), this.box, this.host::openPackSettings);
         this.packsOpen = true;
     }
 

@@ -32,6 +32,9 @@ import static net.vulkanmod.visuals.render.PostProcessSettings.KEY_PREFIX;
  * vm packs             show the shader window's "use another shader" view (2026-12-07), as a click on the sidebar's last item
  * vm pack NAME|none    pick a shader pack in that view by its file or shown name, as a click on its row (vm apply applies it)
  * vm packstate         log the packs listed, the pick shown and applied, and the running pack's state
+ * vm packopts          open the options of the pack picked in that view (2026-12-08), as a click on its settings button
+ * vm packpage N|NAME   show the open window's page N (0 = the first) or the page named NAME
+ * vm packopt NAME VALUE  change a pack option by its name in the pack (profile: the profile choice; custom) as a click would
  * vm fold KEY open|close  open or close an accordion of the list in front (KEY: its group key, meteors, or its whole key)
  * vm mouse X Y|off     draw the screen as if the mouse were at X Y (GUI pixels); vm click X Y: a left click there, as the mouse's
  * vm preview TAB       the colours page's preview on TAB (day, dusk, night, weather, particles)
@@ -185,14 +188,39 @@ final class VisualsOptionScreenPilot {
                 VisualsLog.info("Visuals pilot: VulkanMod shader pack picked " + modal.packs().choice().selected() + ", changed " + screen(mc).changedOptions());
             }
             case "packstate" -> {
-                var modal = screen(mc).modal();
+                //also with the screen closed (a pack loading in the game)
+                var modal = mc.screen instanceof VOptionScreen open ? open.modal() : null;
                 var choice = modal != null && modal.packs() != null ? modal.packs().choice() : null;
                 var status = net.vulkanmod.visuals.shaderpack.PackRuntime.status();
                 VisualsLog.info("Visuals pilot: VulkanMod shader packs " + net.vulkanmod.visuals.shaderpack.PackRuntime.availablePacks()
                         + (choice == null ? "" : ", shown " + choice.selected() + ", applied " + choice.applied())
                         + ", picked " + net.vulkanmod.visuals.shaderpack.PackRuntime.pickedPack() + ", state " + status.state()
+                        + (status.state() == net.vulkanmod.visuals.shaderpack.PackRuntime.State.LOADING ? " " + Math.round(status.progress() * 100) + "%" : "")
                         + ", notes " + status.notes().size() + (status.error() == null ? "" : ", error " + status.error()));
             }
+            case "packopts" -> {
+                var modal = screen(mc).modal();
+                if (modal == null || modal.packs() == null) throw new IllegalStateException("the shader packs view is not open");
+                String pack = modal.packs().choice().selected();
+                if (pack == null) throw new IllegalStateException("no shader pack picked");
+                screen(mc).openPackSettings(pack);
+                var open = screen(mc).modal();
+                VisualsLog.info("Visuals pilot: VulkanMod shader pack options of " + pack + ", pages "
+                        + (open == null ? "none" : open.entry().getPages().stream().map(p -> p.name).toList()));
+            }
+            case "packpage" -> {
+                var modal = screen(mc).modal();
+                if (modal == null) throw new IllegalStateException("no settings window open");
+                String want = arg.substring(arg.indexOf(' ') + 1).strip();
+                var pages = modal.entry().getPages();
+                int at = want.matches("[0-9]+") ? Integer.parseInt(want) : -1;
+                for (int i = 0; at < 0 && i < pages.size(); i++) if (pages.get(i).name.equalsIgnoreCase(want)) at = i;
+                if (at < 0 || at >= pages.size()) throw new IllegalArgumentException("no page " + want + " in " + pages.stream().map(p -> p.name).toList());
+                modal.setPage(at);
+                VisualsLog.info("Visuals pilot: VulkanMod window page " + pages.get(at).name);
+            }
+            case "packopt" -> VisualsLog.info("Visuals pilot: VulkanMod shader pack option " + a[1] + " = "
+                    + net.vulkanmod.config.gui.ShaderPackSettings.pilotSet(a[1], a[2]) + ", changed " + screen(mc).changedOptions());
             case "close" -> mc.setScreen(null);
             case "picker" -> {
                 if (!(find(screen(mc), a[1]) instanceof ColourOption o)) throw new IllegalArgumentException("not a colour: " + a[1]);

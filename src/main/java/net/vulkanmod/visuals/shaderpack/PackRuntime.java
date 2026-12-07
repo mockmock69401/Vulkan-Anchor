@@ -22,20 +22,25 @@ import java.util.Map;
  * {@code config/vulkananchor_shaderpack.txt}: the name of a zip or folder in {@code shaderpacks} on its first line; empty or
  * missing means none. A later line {@code debug=shadowmap} shows the pack's shadow map in the top-left corner, and
  * {@code debug=view:<pass>:<n>} stops after that pass ({@code gbuffers} for before the first) and shows colortex n as it is.
- * The pack loads when it is first needed for a dimension, again when the pick or the dimension changes; a pack that fails to
- * load is not tried again until the pick changes, and the built-in post-process runs instead.
+ * The pack loads when it is first needed for a dimension, again when the pick, the dimension or its option values change; a pack
+ * that fails to load is not tried again until the pick changes, and the built-in post-process runs instead. 2026-12-08: it loads
+ * off the render thread (PackLoader); until it is ready the built-in post-process runs (or, after its options changed, the pack
+ * as it was), and a toast tells how far it has got.
  */
 public final class PackRuntime {
     public static final String PICK_FILE = "vulkananchor_shaderpack.txt";
     private static final long PICK_CHECK_NANOS = 1_000_000_000L;
 
     private static final DeferredFree DEFERRED = new DeferredFree();
-    private static final String[] TERRAIN_FALLBACKS = {"gbuffers_terrain", "gbuffers_textured_lit", "gbuffers_textured", "gbuffers_basic"};
     private static String pick;
     private static boolean debugShadowMap;
     private static String debugView;
     private static long pickCheckedAt;
     private static String loadedKey, failedKey;
+    /** The load in flight, or null; the option values' version (optionsChanged) it loads, and the running pack's. */
+    private static PackLoader loading;
+    private static int optionsStamp, loadedStamp;
+    private static long toastAt;
     private static PackPost post;
     private static PackUniforms uniforms;
     private static Matrix4f projection, modelView;
@@ -54,13 +59,18 @@ public final class PackRuntime {
         NONE,
         /** Picked, not loaded yet (no world, or the next frame loads it). */
         WAITING,
+        /** Loading off the render thread (Status.progress says how far); the built-in post-process, or the pack as it was, meanwhile. */
+        LOADING,
         RUNNING,
         /** It failed to load or to draw; it is not tried again until it is picked again. */
         FAILED
     }
 
-    /** The picked pack's state, the notes of its last load and, when it failed, why. */
-    public record Status(State state, List<String> notes, String error) {
+    /** The picked pack's state, the notes of its last load, when it failed why, and while it loads how far it has got (0 to 1). */
+    public record Status(State state, List<String> notes, String error, float progress) {
+        public Status(State state, List<String> notes, String error) {
+            this(state, notes, error, 0);
+        }
     }
 
     /** The game's shaderpacks folder. */
@@ -116,11 +126,20 @@ public final class PackRuntime {
         lastError = null;
     }
 
+    /** The options page applied new option values (PackOptionFile): the picked pack loads again with them. */
+    public static void optionsChanged() {
+        optionsStamp++;
+        failedKey = null;
+        lastError = null;
+    }
+
     /** The picked pack's status. */
     public static Status status() {
         if (pick() == null) return new Status(State.NONE, List.of(), null);
         String key = key();
         if (key != null && key.equals(failedKey)) return new Status(State.FAILED, lastNotes, lastError);
+        PackLoader l = loading;
+        if (l != null && l.key.equals(key)) return new Status(State.LOADING, lastNotes, null, l.progress());
         if (active()) return new Status(State.RUNNING, lastNotes, null);
         return new Status(State.WAITING, List.of(), null);
     }
@@ -185,17 +204,29 @@ public final class PackRuntime {
         DEFERRED.tick(VkFrames.completedSerial());
         String key = key();
         if (key == null) {
+            stopLoading();
             unload();
             return false;
         }
-        if (key.equals(failedKey)) return false;
-        if (!key.equals(loadedKey)) {
-            unload();
-            if (!load(key)) {
-                failedKey = key;
-                return false;
-            }
+        // Another pack or dimension: the old one goes at once, the built-in post-process runs while the new one loads
+        if (loadedKey != null && !loadedKey.equals(key)) unload();
+        if (key.equals(failedKey)) {
+            stopLoading();
+            return false;
         }
+        if (!key.equals(loadedKey) || loadedStamp != optionsStamp) {
+            if (loading == null || !loading.key.equals(key) || loading.stamp != optionsStamp) {
+                stopLoading();
+                loading = PackLoader.start(key, optionsStamp, packFolder());
+                toastAt = 0;
+            } else if (loading.done()) {
+                PackLoader l = loading;
+                loading = null;
+                finish(l);
+            }
+            if (loading != null) toast(Toast.LOADING, displayName(key), loading.progress());
+        }
+        if (!active()) return false;
         if (!VkContext.recordingFrame() || projection == null || capturedSerial != VkFrames.serial()) return false;
         Minecraft mc = Minecraft.getInstance();
         VkContext.resumeMainPass();
@@ -217,71 +248,77 @@ public final class PackRuntime {
         return true;
     }
 
-    private static boolean load(String key) {
-        String name = key.substring(0, key.indexOf('|'));
-        String dimension = key.substring(key.indexOf('|') + 1);
-        Path path = Minecraft.getInstance().gameDirectory.toPath().resolve("shaderpacks").resolve(name);
-        long start = System.nanoTime();
+    /** Makes the Vulkan objects of a finished load on the render thread (its stages compiled already) and runs it from now. */
+    private static void finish(PackLoader l) {
+        String name = l.key.substring(0, l.key.indexOf('|'));
         List<String> notes = new ArrayList<>();
         try {
-            ShaderPack pack = ShaderPack.open(path);
-            Map<String, String> standard = PackPreprocessor.standardMacros();
-            Map<String, String> macros = new LinkedHashMap<>(standard);
-            macros.putAll(PackOptions.scan(pack).macros(Map.of()));
-            PackProperties properties = PackProperties.parse(pack.read("shaders.properties").orElse(""), macros);
-            String folder = pack.dimensionFolder(dimension);
-            List<PackPrograms.Translated> translated = new ArrayList<>();
-            Map<String, String> settings = new LinkedHashMap<>();
-            PackPrograms.Translated shadow = null;
-            List<PackPrograms.Files> enabled = PackPrograms.enabled(pack, folder, properties, macros);
-            // The terrain's program, or the one OptiFine falls back to (spec 2.3)
-            PackPrograms.Translated terrain = null;
-            for (String fallback : TERRAIN_FALLBACKS) {
-                PackPrograms.Files files = enabled.stream().filter(f -> f.name().equals(fallback)).findFirst().orElse(null);
-                if (files == null) continue;
-                terrain = PackPrograms.translateWithSettings(pack, files, standard);
-                terrain.settings().forEach(settings::putIfAbsent);
-                break;
-            }
-            PackPrograms.Files waterFiles = enabled.stream().filter(f -> f.name().equals("gbuffers_water")).findFirst().orElse(null);
-            PackPrograms.Translated water = null;
-            if (waterFiles != null) {
-                water = PackPrograms.translateWithSettings(pack, waterFiles, standard);
-                water.settings().forEach(settings::putIfAbsent);
-            }
-            PackBlockIds blockIds = PackBlockIds.load(pack, macros, notes);
-            for (PackPrograms.Files files : enabled) {
-                if (files.name().equals("shadow")) {
-                    shadow = PackPrograms.translateWithSettings(pack, files, standard);
-                    shadow.settings().forEach(settings::putIfAbsent);
-                    continue;
-                }
-                if (PackPost.order(files.name()) == Integer.MAX_VALUE) continue;
-                PackPrograms.Translated t = PackPrograms.translateWithSettings(pack, files, standard);
-                t.settings().forEach(settings::putIfAbsent);
-                t.program().notes().forEach(n -> notes.add(files.name() + ": " + n));
-                translated.add(t);
-            }
-            PackExpressions custom = PackExpressions.parse(properties.entries(), notes);
-            post = PackPost.create(pack, translated, shadow, terrain, water, blockIds.idTable(), settings, properties, DEFERRED, notes);
-            uniforms = new PackUniforms(custom, settings);
-            cloudsOff = "off".equalsIgnoreCase(String.valueOf(properties.get("clouds")).strip())
-                    || PackPrograms.cloudsDiscarded(pack, enabled, standard);
-            loadedKey = key;
+            PackLoader.Prepared p = l.result();
+            notes.addAll(p.notes());
+            long start = System.nanoTime();
+            int[] misses = new int[1];
+            PackPost made = PackPrograms.withCache(p.spirv(), () -> PackPost.create(p.pack(), p.translated(), p.shadow(), p.terrain(), p.water(),
+                    p.blockIds().idTable(), p.settings(), p.properties(), DEFERRED, notes), misses);
+            unload();
+            post = made;
+            uniforms = new PackUniforms(p.custom(), p.settings());
+            cloudsOff = p.cloudsOff();
+            loadedKey = p.key();
+            loadedStamp = l.stamp;
             // The sections carry the pack's block IDs while its programs draw them (rebuilt now), wind marks otherwise
-            PackBlockIds.use(post.drawsTerrain() ? blockIds : null);
-            VisualsLog.info("Shader pack " + name + " loaded for " + dimension + " (folder '" + folder + "') in "
-                    + (System.nanoTime() - start) / 1_000_000 + " ms");
+            PackBlockIds.use(post.drawsTerrain() ? p.blockIds() : null);
+            VisualsLog.info("Shader pack " + name + " loaded for " + p.dimension() + " (folder '" + p.folder() + "'): prepared in " + p.millis()
+                    + " ms, made on the render thread in " + (System.nanoTime() - start) / 1_000_000 + " ms (" + misses[0] + " stages compiled there)");
             for (String n : notes) VisualsLog.info("Shader pack note: " + n);
             lastNotes = List.copyOf(notes);
             lastError = null;
-            return true;
+            toast(Toast.LOADED, displayName(l.key), 1);
+        } catch (java.util.concurrent.CancellationException cancelled) {
+            // Picked away from while it loaded
         } catch (Exception e) {
-            VisualsLog.error("Shader pack " + name + " could not load for " + dimension, e);
+            VisualsLog.error("Shader pack " + name + " could not load for " + l.key.substring(l.key.indexOf('|') + 1), e);
+            unload();
+            failedKey = l.key;
             lastNotes = List.copyOf(notes);
             lastError = reason(e);
-            return false;
+            toast(Toast.FAILED, displayName(l.key), 0);
         }
+    }
+
+    private static void stopLoading() {
+        if (loading != null) loading.cancel();
+        loading = null;
+    }
+
+    private enum Toast {LOADING, LOADED, FAILED}
+
+    /**
+     * The corner notice while a pack loads (its percent, at most four times a second), once it runs, or when it failed: the
+     * settings screen may be closed by then, and the picture only changes once the pack is ready.
+     */
+    private static void toast(Toast kind, String pack, float progress) {
+        long now = System.nanoTime();
+        if (kind == Toast.LOADING && toastAt != 0 && now - toastAt < 250_000_000L) return;
+        toastAt = now;
+        Minecraft mc = Minecraft.getInstance();
+        net.minecraft.network.chat.Component title = switch (kind) {
+            case LOADING -> net.minecraft.network.chat.Component.translatable("vulkanmod.shaderpack.toast.loading", pack);
+            case LOADED -> net.minecraft.network.chat.Component.translatable("vulkanmod.shaderpack.toast.loaded", pack);
+            case FAILED -> net.minecraft.network.chat.Component.translatable("vulkanmod.shaderpack.toast.failed", pack);
+        };
+        net.minecraft.network.chat.Component message = switch (kind) {
+            case LOADING -> net.minecraft.network.chat.Component.translatable("vulkanmod.shaderpack.toast.progress", Math.round(progress * 100));
+            case LOADED -> null;
+            case FAILED -> lastError == null ? null : net.minecraft.network.chat.Component.literal(lastError.length() > 60 ? lastError.substring(0, 60) + "…" : lastError);
+        };
+        net.minecraft.client.gui.components.toasts.SystemToast.addOrUpdate(mc.getToasts(),
+                net.minecraft.client.gui.components.toasts.SystemToast.SystemToastIds.PERIODIC_NOTIFICATION, title, message);
+    }
+
+    /** A pack's name from a key ("name|dimension") as a player reads it: no formatting codes, no ".zip". */
+    private static String displayName(String key) {
+        String name = key.substring(0, key.indexOf('|')).replaceAll("\u00a7.", "");
+        return name.toLowerCase(java.util.Locale.ROOT).endsWith(".zip") ? name.substring(0, name.length() - 4) : name;
     }
 
     /** A failure's message for the settings screen: its first line, or its type when it has none. */

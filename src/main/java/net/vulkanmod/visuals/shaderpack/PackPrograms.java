@@ -131,6 +131,60 @@ public final class PackPrograms {
      * take and SPIR-V does not) is compiled again with the offset calls as plain reads at the offset texel.
      */
     public static ByteBuffer compile(String name, String source, PackGlslTranslator.Stage stage) throws PackPreprocessor.PackException {
+        Map<String, Object> cached = cache;
+        if (cached != null) {
+            Object hit = cached.get(cacheKey(source, stage));
+            if (hit instanceof byte[] words) {
+                ByteBuffer copy = org.lwjgl.system.MemoryUtil.memAlloc(words.length);
+                copy.put(words).flip();
+                return copy;
+            }
+            if (hit instanceof String error) throw new PackPreprocessor.PackException(error);
+            cacheMisses++;
+        }
+        return compileFresh(name, source, stage);
+    }
+
+    /**
+     * 2026-12-08 (the user: "처음 적용하면 게임이 멈추는 경우, 백그라운드로 컴파일을 옮기고"): what a pack's load compiled ahead on the
+     * loader's threads (precompile), read by compile while its Vulkan objects are made on the render thread (withCache): a stage's
+     * SPIR-V words by its source, or the error compiling it gave.
+     */
+    private static volatile Map<String, Object> cache;
+    private static int cacheMisses;
+
+    private static String cacheKey(String source, PackGlslTranslator.Stage stage) {
+        return stage.name() + '|' + source;
+    }
+
+    /** Compiles source into the cache map into, unless it is there; a failure is kept as its message. Any thread. */
+    static void precompile(Map<String, Object> into, String name, String source, PackGlslTranslator.Stage stage) {
+        String key = cacheKey(source, stage);
+        if (into.containsKey(key)) return;
+        try {
+            ByteBuffer words = compileFresh(name, source, stage);
+            byte[] copy = new byte[words.remaining()];
+            words.get(copy);
+            memFree(words);
+            into.put(key, copy);
+        } catch (PackPreprocessor.PackException e) {
+            into.put(key, e.getMessage() == null ? name + ": failed" : e.getMessage());
+        }
+    }
+
+    /** Runs make with compile reading from precompiled; returns what it made and how many stages it compiled itself. */
+    static <T> T withCache(Map<String, Object> precompiled, java.util.concurrent.Callable<T> make, int[] misses) throws Exception {
+        cache = precompiled;
+        cacheMisses = 0;
+        try {
+            return make.call();
+        } finally {
+            cache = null;
+            if (misses != null && misses.length > 0) misses[0] = cacheMisses;
+        }
+    }
+
+    private static ByteBuffer compileFresh(String name, String source, PackGlslTranslator.Stage stage) throws PackPreprocessor.PackException {
         try {
             return compileOnce(name, source, stage);
         } catch (PackPreprocessor.PackException e) {

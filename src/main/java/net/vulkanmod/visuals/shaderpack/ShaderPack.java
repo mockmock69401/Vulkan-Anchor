@@ -36,6 +36,28 @@ public final class ShaderPack implements Closeable {
         return Files.isDirectory(path) ? new ShaderPack(name, readFolder(path)) : new ShaderPack(name, readZip(path));
     }
 
+    /**
+     * 2026-12-08: this pack with the chosen option values written into its program files (PackOptions.applyTo), as OptiFine runs
+     * a pack with the player's settings; itself when none differ.
+     */
+    public ShaderPack withOptions(PackOptions options, Map<String, String> chosen) {
+        if (chosen.isEmpty()) return this;
+        Map<String, byte[]> edited = new TreeMap<>(this.files);
+        boolean any = false;
+        for (Map.Entry<String, byte[]> e : this.files.entrySet()) {
+            String path = e.getKey();
+            if (!(path.endsWith(".glsl") || path.endsWith(".vsh") || path.endsWith(".fsh") || path.endsWith(".gsh") || path.endsWith(".csh")
+                    || path.endsWith(".inc"))) continue;
+            String text = new String(e.getValue(), StandardCharsets.UTF_8);
+            String applied = options.applyTo(text, chosen);
+            if (applied != text) {
+                edited.put(path, applied.getBytes(StandardCharsets.UTF_8));
+                any = true;
+            }
+        }
+        return any ? new ShaderPack(this.name, edited) : this;
+    }
+
     /** A pack held in memory (tests). */
     public static ShaderPack of(String name, Map<String, String> files) {
         Map<String, byte[]> bytes = new TreeMap<>();

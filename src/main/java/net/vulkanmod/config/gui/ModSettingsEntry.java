@@ -23,6 +23,7 @@ public class ModSettingsEntry {
      */
     private String hostPageKey;
     private net.minecraft.network.chat.Component openLabel;
+    private boolean ownModal;
 
     public ModSettingsEntry(FormattedText modName, Supplier<ResourceLocation> iconSupplier, Supplier<List<OptionPage>> optionPageSupplier, Runnable onApply) {
         this.modName = modName;
@@ -38,8 +39,14 @@ public class ModSettingsEntry {
         return this;
     }
 
+    /** 2026-12-08: shows this entry's pages only in a modal opened from code (a shader pack's options), with no button on any page. */
+    public ModSettingsEntry ownModal() {
+        this.ownModal = true;
+        return this;
+    }
+
     public boolean isModal() {
-        return this.hostPageKey != null;
+        return this.hostPageKey != null || this.ownModal;
     }
 
     public String hostPageKey() {

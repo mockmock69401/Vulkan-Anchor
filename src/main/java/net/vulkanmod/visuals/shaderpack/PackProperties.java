@@ -87,7 +87,10 @@ public final class PackProperties {
             if (eq < 0) continue;
             String key = line.substring(0, eq).trim();
             String value = line.substring(eq + 1).trim();
-            entries.put(key, substitute(value, macros));
+            //2026-12-08: the settings screen's layout names options; with their values put in, Complementary's
+            //"screen=... SHADER_STYLE <profile> RP_MODE" read "... 1 <profile> 1" and its options page lost them
+            boolean layout = key.equals("screen") || key.startsWith("screen.") || key.equals("sliders") || key.startsWith("profile.");
+            entries.put(key, layout ? value : substitute(value, macros));
         }
         return new PackProperties(entries);
     }

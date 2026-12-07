@@ -361,7 +361,7 @@ public final class PackPost {
     }
 
     /** Why a program cannot run as a post pass yet, or null. */
-    private static String unsupported(PackGlslTranslator.Program p) {
+    static String unsupported(PackGlslTranslator.Program p) {
         if (p.glsl().containsKey(PackGlslTranslator.Stage.COMPUTE)) return "compute passes are not run yet";
         if (p.glsl().containsKey(PackGlslTranslator.Stage.GEOMETRY)) return "geometry stages are not run yet";
         if (!p.glsl().containsKey(PackGlslTranslator.Stage.VERTEX) || !p.glsl().containsKey(PackGlslTranslator.Stage.FRAGMENT)) {

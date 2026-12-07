@@ -75,6 +75,10 @@ public class VOptionScreen extends Screen {
     private int modalPage;
     /** 2026-12-07: whether the window shows its shader pack view (SettingsModal.showPacks), remembered across a rebuild as its page. */
     private boolean modalPacks;
+    /** 2026-12-08: the options of the shader pack packEntryPack (ShaderPackSettings), once opened; the window and page to go back to. */
+    private ModSettingsEntry packEntry, packReturn;
+    private String packEntryPack;
+    private int packReturnPage;
     /** 2026-12-07: the shader pack picked in the window's pack view, waiting for Apply as the options do. */
     private final ShaderPackChoice packChoice =
             new ShaderPackChoice(net.vulkanmod.visuals.shaderpack.PackRuntime.pickedPack(), net.vulkanmod.visuals.shaderpack.PackRuntime::choose);
@@ -154,7 +158,7 @@ public class VOptionScreen extends Screen {
         }
         //2026-12-06: an entry shown in a modal is a button in its host page's first block (the shaders: Graphics)
         for (var modal : this.modSettingsEntries) {
-            if (!modal.isModal()) continue;
+            if (!modal.isModal() || modal.hostPageKey() == null) continue;
             String host = Component.translatable(modal.hostPageKey()).getString();
             for (var entry : this.modSettingsEntries) {
                 if (entry.isModal()) continue;
@@ -172,14 +176,44 @@ public class VOptionScreen extends Screen {
         }
     }
 
+    /**
+     * 2026-12-08 (the user: "옵션 페이지를 구현하되 되도록이면 기존 자체 셰이더 세팅화면과 유사하게 만들어줘"): opens pack's options
+     * (ShaderPackSettings) in a window of their own, from the shader window's pack view; closing it goes back there. The entry stays
+     * on the screen until another pack's options are opened, so its changes wait for Apply as the others do.
+     */
+    public void openPackSettings(String pack) {
+        if (this.packEntry == null || !pack.equals(this.packEntryPack)) {
+            ModSettingsEntry entry = ShaderPackSettings.entry(pack);
+            if (entry == null) return;
+            if (this.packEntry != null) {
+                this.optionPages.removeAll(this.packEntry.getPages());
+                this.modSettingsEntries.remove(this.packEntry);
+            }
+            this.packEntry = entry;
+            this.packEntryPack = pack;
+            this.modSettingsEntries.add(entry);
+            entry.initPages();
+            this.optionPages.addAll(entry.getPages());
+            this.computeColumn();
+            this.buildLists(this.listLeft, LIST_TOP, this.listWidth, this.height - LIST_TOP - LIST_BOTTOM, ITEM_HEIGHT, entry.getPages());
+        }
+        this.packReturn = this.modalEntry;
+        this.packReturnPage = this.modal != null ? this.modal.pageIndex() : 0;
+        this.openModal(this.packEntry, 0);
+    }
+
     private boolean isModalPage(OptionPage page) {
         for (var entry : this.modSettingsEntries) if (entry.isModal() && entry.getPages().contains(page)) return true;
         return false;
     }
 
     private void buildLists(int left, int top, int listWidth, int listHeight, int itemHeight) {
+        this.buildLists(left, top, listWidth, listHeight, itemHeight, this.optionPages);
+    }
+
+    private void buildLists(int left, int top, int listWidth, int listHeight, int itemHeight, List<OptionPage> pages) {
         SettingsModal.Box box = SettingsModal.layout(this.width, this.height);
-        for (OptionPage page : this.optionPages) {
+        for (OptionPage page : pages) {
             if (this.isModalPage(page)) {
                 //2026-12-06: the modal's pages fill its content box, under their header
                 PageHeader header = page.getHeader();
@@ -304,7 +338,12 @@ public class VOptionScreen extends Screen {
 
             @Override
             public ShaderPackChoice packChoice() {
-                return VOptionScreen.this.packChoice;
+                return entry == VOptionScreen.this.packEntry ? null : VOptionScreen.this.packChoice;
+            }
+
+            @Override
+            public void openPackSettings(String pack) {
+                VOptionScreen.this.openPackSettings(pack);
             }
         }, fadeIn);
     }
@@ -319,6 +358,13 @@ public class VOptionScreen extends Screen {
 
     /** Closes the window, playing its close (2026-12-06). */
     public void closeModal() {
+        //2026-12-08: a pack's options go back to the shader window's pack view they were opened from (its X, Done, Esc)
+        if (this.packEntry != null && this.modalEntry == this.packEntry && this.packReturn != null) {
+            this.openModal(this.packReturn, this.packReturnPage);
+            this.modal.showPacks();
+            this.modalPacks = true;
+            return;
+        }
         if (this.modal != null) this.modal.startClose();
         this.modalEntry = null;
         this.updateState();

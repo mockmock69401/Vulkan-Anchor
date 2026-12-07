@@ -32,9 +32,10 @@ public final class ShaderPackPanel {
     private final SettingsModal.Box box;
     private List<String> packs;
     private double scroll;
-    private final VButtonWidget folderButton, refreshButton;
+    private final VButtonWidget folderButton, refreshButton, settingsButton;
 
-    public ShaderPackPanel(ShaderPackChoice choice, SettingsModal.Box box) {
+    /** openSettings: opens the options page of the pack given (VOptionScreen.openPackSettings). */
+    public ShaderPackPanel(ShaderPackChoice choice, SettingsModal.Box box, java.util.function.Consumer<String> openSettings) {
         this.choice = choice;
         this.box = box;
         this.packs = PackRuntime.availablePacks();
@@ -48,6 +49,10 @@ public final class ShaderPackPanel {
         x -= w + VTheme.SM;
         w = font.width(folder) + 20;
         this.folderButton = new VButtonWidget(x - w, y, w, BUTTON, folder, b -> this.openFolder());
+        //2026-12-08 (the user: "옵션 페이지를 구현하되 되도록이면 기존 자체 셰이더 세팅화면과 유사하게 만들어줘"): the picked pack's own options, at the left
+        Component settings = Component.translatable("vulkanmod.options.packs.settings");
+        this.settingsButton = new VButtonWidget(box.contentX(), y, font.width(settings) + 20, BUTTON, settings,
+                b -> { if (this.choice.selected() != null) openSettings.accept(this.choice.selected()); });
     }
 
     /** The packs in the folder, as listed when the view opened or was last refreshed. */
@@ -155,7 +160,8 @@ public final class ShaderPackPanel {
             int colour = status.state() == PackRuntime.State.FAILED ? VTheme.BAD : VTheme.FG_MUTED;
             GuiRenderer.drawString(font, ellipsis(font, line.getString(), this.box.contentWidth()), x0, sy, colour);
         }
-        for (VButtonWidget b : List.of(this.folderButton, this.refreshButton)) {
+        this.settingsButton.setActive(this.choice.selected() != null);
+        for (VButtonWidget b : List.of(this.settingsButton, this.folderButton, this.refreshButton)) {
             b.updateState(mouseX, mouseY);
             b.render(mouseX, mouseY);
         }
@@ -167,6 +173,10 @@ public final class ShaderPackPanel {
         boolean applied = java.util.Objects.equals(pack, this.choice.applied());
         if (hovered) GuiRenderer.fill(x0, y, x1, y + ROW, VTheme.HOVER);
         if (row < this.rows() - 1) GuiRenderer.fill(x0, y + ROW - 1, x1, y + ROW, VTheme.ROW_LINE);
+        //while the applied pack loads, its hairline fills as it goes
+        if (applied && status.state() == PackRuntime.State.LOADING) {
+            GuiRenderer.fill(x0, y + ROW - 1, x0 + Math.round((x1 - x0) * status.progress()), y + ROW, VTheme.CONTROL);
+        }
         //the radio: a square ring, filled when chosen
         int rs = 9, rx = x0 + VTheme.MD, ry = y + (ROW - rs) / 2;
         GuiRenderer.renderBorder(rx, ry, rx + rs, ry + rs, 1, chosen ? VTheme.CONTROL : (hovered ? VTheme.FG_MUTED : VTheme.TRACK));
@@ -189,6 +199,10 @@ public final class ShaderPackPanel {
                     tagColour = VTheme.OK;
                 }
                 case WAITING -> tag = Component.translatable("vulkanmod.options.packs.state.waiting");
+                case LOADING -> {
+                    tag = Component.translatable("vulkanmod.options.packs.state.loading", Math.round(status.progress() * 100));
+                    tagColour = VTheme.WARN;
+                }
             }
         }
         int tagWidth = tag == null ? 0 : font.width(tag);
@@ -208,6 +222,7 @@ public final class ShaderPackPanel {
         return switch (status.state()) {
             case NONE -> Component.translatable("vulkanmod.options.packs.line.none");
             case WAITING -> Component.translatable("vulkanmod.options.packs.line.waiting", name);
+            case LOADING -> Component.translatable("vulkanmod.options.packs.line.loading", name, Math.round(status.progress() * 100));
             case FAILED -> Component.translatable("vulkanmod.options.packs.line.failed", name, status.error() == null ? "" : status.error());
             case RUNNING -> status.notes().isEmpty() ? Component.translatable("vulkanmod.options.packs.line.running", name)
                     : Component.translatable("vulkanmod.options.packs.line.partial", name, status.notes().size());
@@ -235,6 +250,8 @@ public final class ShaderPackPanel {
                 if (status.notes().size() > NOTES_SHOWN) {
                     lines.add(Component.translatable("vulkanmod.options.packs.tip.more", status.notes().size() - NOTES_SHOWN));
                 }
+            } else if (status.state() == PackRuntime.State.LOADING) {
+                lines.add(Component.translatable("vulkanmod.options.packs.tip.loading"));
             } else if (status.state() == PackRuntime.State.NONE || status.state() == PackRuntime.State.WAITING) {
                 lines.add(Component.translatable("vulkanmod.options.packs.tip.load"));
             }
@@ -251,13 +268,14 @@ public final class ShaderPackPanel {
 
     /** Whether a button of the view is under the mouse (no option tooltip then). */
     public boolean overButton(double mx, double my) {
-        return this.folderButton.isMouseOver(mx, my) || this.refreshButton.isMouseOver(mx, my);
+        return this.folderButton.isMouseOver(mx, my) || this.refreshButton.isMouseOver(mx, my) || this.settingsButton.isMouseOver(mx, my);
     }
 
     // ---- input ----
 
     public boolean mouseClicked(double mx, double my, int button) {
         if (this.folderButton.mouseClicked(mx, my, button) || this.refreshButton.mouseClicked(mx, my, button)) return true;
+        if (this.settingsButton.isActive() && this.settingsButton.mouseClicked(mx, my, button)) return true;
         if (button != GLFW.GLFW_MOUSE_BUTTON_LEFT) return false;
         int row = this.rowAt(mx, my);
         if (row < 0) return false;
