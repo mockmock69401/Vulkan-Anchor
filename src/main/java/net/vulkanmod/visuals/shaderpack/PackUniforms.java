@@ -175,6 +175,11 @@ public final class PackUniforms {
         put("fogStart", RenderSystem.getShaderFogStart());
         put("fogEnd", RenderSystem.getShaderFogEnd());
         put("fogDensity", 1.0 / Math.max(1.0, RenderSystem.getShaderFogEnd()));
+        // gl_Fog (hz_Fog: color, density, start, end, scale) as the compatibility profile gives it; all zero, Solas's modded fog
+        // (strength from gl_Fog.end) filled the whole picture with the fog colour
+        double fogStart = RenderSystem.getShaderFogStart(), fogEnd = RenderSystem.getShaderFogEnd();
+        v.put("hz_Fog", new double[]{fog[0], fog[1], fog[2], fog[3], 1.0 / Math.max(1.0, fogEnd), fogStart, fogEnd,
+                1.0 / Math.max(1e-4, fogEnd - fogStart)});
         FogType fluid = camera.getFluidInCamera();
         put("isEyeInWater", switch (fluid) {
             case WATER -> 1;
@@ -489,6 +494,9 @@ public final class PackUniforms {
                 } else if (v.length == 16) {
                     for (int c = 0; c < 3; c++) for (int r = 0; r < 3; r++) buf.putFloat(at + c * 16 + r * 4, (float) v[c * 4 + r]);
                 }
+            }
+            case "HzFog" -> {
+                for (int i = 0; i < 8 && i < v.length; i++) buf.putFloat(at + i * 4, (float) v[i]);
             }
             default -> {
             }
