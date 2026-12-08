@@ -74,6 +74,14 @@ class PackGlslTranslatorTest {
                     """);
 
     @Test
+    void extensionKeywordsAreNotRenamed() {
+        String plain = "#version 120\nvarying float writeonly;\n";
+        assertTrue(PackGlslTranslator.renameReserved(plain, 120).contains("hz_writeonly"));
+        String ext = "#version 120\n#extension GL_ARB_shader_image_load_store : enable\nlayout(r16ui) uniform writeonly uimage3D voxel_img;\n";
+        assertTrue(PackGlslTranslator.renameReserved(ext, 120).contains("uniform writeonly uimage3D"));
+    }
+
+    @Test
     void oldStylePackCompiles() throws Exception {
         ShaderPack pack = ShaderPack.of("test", FILES);
         Map<String, String> macros = PackPreprocessor.standardMacros();

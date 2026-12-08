@@ -54,6 +54,37 @@ public final class PackTerrainBits {
     }
 
     /**
+     * 2026-12-08 (Complementary's colored lighting voxelizes the shadow pass's blocks from at_midBlock): writes into each vertex of
+     * the quad whose last vertex (of four, each stride bytes) starts at last which side of it the quad's centre lies on, along the
+     * two axes besides the normal's main one (packedNormal as TerrainBufferBuilder has it; none: up), in the lowest bits of its
+     * block light (the first axis of x, y, z) and sky light (the second) bytes: 1 for the positive side. Behind the face along the
+     * normal is where its block is. PackTerrainGlsl turns these into at_midBlock; a light of 0..240 changes by at most 1.
+     */
+    public static void midBlockSides(long last, int stride, int packedNormal) {
+        long first = last - 3L * stride;
+        int[] sum = new int[3];
+        for (int i = 0; i < 4; i++) {
+            for (int a = 0; a < 3; a++) sum[a] += MemoryUtil.memGetShort(first + (long) i * stride + 2L * a);
+        }
+        int d = mainAxis(packedNormal);
+        int a = d == 0 ? 1 : 0, b = d == 2 ? 1 : 2;
+        for (int i = 0; i < 4; i++) {
+            long v = first + (long) i * stride;
+            int light = MemoryUtil.memGetShort(v + 6) & 0xFEFE;
+            if (sum[a] > 4 * MemoryUtil.memGetShort(v + 2L * a)) light |= 1;
+            if (sum[b] > 4 * MemoryUtil.memGetShort(v + 2L * b)) light |= 0x100;
+            MemoryUtil.memPutShort(v + 6, (short) light);
+        }
+    }
+
+    /** The normal's main axis (0 x, 1 y, 2 z), as the terrain programs pick it; up for no normal. */
+    static int mainAxis(int packedNormal) {
+        float x = Math.abs((byte) packedNormal), y = Math.abs((byte) (packedNormal >> 8)), z = Math.abs((byte) (packedNormal >> 16));
+        if (x == 0 && y == 0 && z == 0) return 1;
+        return x > y ? (x > z ? 0 : 2) : (y > z ? 1 : 2);
+    }
+
+    /**
      * Writes the mid offsets of the quad whose last vertex (of four, each stride bytes) starts at last: s into the flags' bits 8..15,
      * t into the colour's alpha.
      */

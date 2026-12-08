@@ -50,6 +50,8 @@ final class PackShadow {
     private final VkImage2D[] colours = new VkImage2D[MAX_COLOURS];
     private final int[] samplerBindings;
     private final String[] samplerNames, samplerTypes;
+    /** By sampler index: the custom image a storage image uniform writes, else null. */
+    private PackStorage.Image[] storageImages = new PackStorage.Image[0];
     private long renderPass, framebuffer, set0Layout, set1Layout, layout, pipeline, vert, frag;
     /** The entities' pipeline (their vertex stage reads PackEntityCapture's vertices) and its vertex buffers; 0 when they cast none. */
     private long entityPipeline, entityVert;
@@ -103,7 +105,7 @@ final class PackShadow {
     static PackShadow create(PackPrograms.Translated translated, Map<String, String> settings, PackProperties properties, int[] blockIds,
                              DeferredFree deferred, List<String> notes, PackStorage objects) {
         PackGlslTranslator.Program p = translated.program();
-        String why = unsupported(p);
+        String why = unsupported(p, objects);
         if (why != null) {
             notes.add("shadow left out: " + why);
             return null;
@@ -121,7 +123,7 @@ final class PackShadow {
         }
     }
 
-    private static String unsupported(PackGlslTranslator.Program p) {
+    private static String unsupported(PackGlslTranslator.Program p, PackStorage objects) {
         String terrain = PackTerrainDraw.unsupported();
         if (terrain != null) return terrain;
         if (p.glsl().containsKey(PackGlslTranslator.Stage.GEOMETRY)) return "geometry stages are not run yet";
@@ -129,7 +131,7 @@ final class PackShadow {
             return "it needs a vertex and a fragment stage";
         }
         for (PackGlslTranslator.Opaque o : p.opaques()) {
-            if (!PackPost.sampledType(o.type())) return o.name() + " is a " + o.type();
+            if (!PackPost.sampledType(o.type()) && !PackStorage.customImage(objects, o)) return o.name() + " is a " + o.type();
         }
         return null;
     }
@@ -158,7 +160,12 @@ final class PackShadow {
         views[this.outputs.length] = this.depth.view();
         this.framebuffer = PackVk.framebuffer(this.renderPass, views, this.resolution, this.resolution);
         int[] types = new int[this.samplerBindings.length];
-        java.util.Arrays.fill(types, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
+        // The image.NAME uniforms the program writes (Complementary's voxels in the shadow pass) are storage images
+        this.storageImages = new PackStorage.Image[types.length];
+        for (int i = 0; i < types.length; i++) {
+            this.storageImages[i] = this.objects != null && PackPost.imageType(this.samplerTypes[i]) ? this.objects.image(this.samplerNames[i]) : null;
+            types[i] = this.storageImages[i] != null ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        }
         this.set0Layout = PackVk.setLayout(new int[]{0}, new int[]{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER});
         this.set1Layout = PackVk.setLayout(this.samplerBindings, types);
         // The pack's storage blocks in set 2 (PackStorage)
@@ -251,6 +258,11 @@ final class PackShadow {
         long[] views = new long[this.samplerNames.length], sampler = new long[this.samplerNames.length];
         for (int i = 0; i < this.samplerNames.length; i++) {
             String name = this.samplerNames[i];
+            if (this.storageImages[i] != null) {
+                views[i] = this.storageImages[i].image.view();
+                sampler[i] = PackVk.STORAGE;
+                continue;
+            }
             if (atlas != 0 && PackTerrainDraw.isAtlas(name)) {
                 views[i] = atlas;
                 sampler[i] = this.atlasSampler;
@@ -315,6 +327,13 @@ final class PackShadow {
                     this.set1Layout, this.samplerBindings, entityViews, entitySamplers);
         }
         vkCmdEndRenderPass(cmd);
+        // What the program stored (voxels) before the shadowcomp and later passes read it
+        for (PackStorage.Image image : this.storageImages) {
+            if (image != null) {
+                PackStorage.barrier(cmd);
+                break;
+            }
+        }
         this.depth.assumeLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
         this.depth.transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
                 VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,

@@ -166,7 +166,12 @@ public final class PackGlslTranslator {
     public static String renameReserved(String text, int version) {
         String out = TEXTURE_VARIABLE.matcher(text).replaceAll("hz_texture");
         out = out.replaceAll("\\bsampler\\b", "hz_sampler");
+        // 2026-12-08: an extension makes some of them keywords earlier (Complementary's version 120 shadow program stores its voxels
+        // through a writeonly uimage3D under GL_ARB_shader_image_load_store)
+        boolean imageLoadStore = Pattern.compile("(?m)^\\s*#\\s*extension\\s+GL_ARB_shader_image_load_store\\b").matcher(out).find();
+        boolean storageBuffers = Pattern.compile("(?m)^\\s*#\\s*extension\\s+GL_ARB_shader_storage_buffer_object\\b").matcher(out).find();
         for (String[] k : LATER_KEYWORDS) {
+            if (imageLoadStore && k[1].equals("420") || storageBuffers && k[0].equals("buffer")) continue;
             if (version < Integer.parseInt(k[1])) out = out.replaceAll("\\b" + k[0] + "\\b", "hz_" + k[0]);
         }
         // A function the pack defines under the name of a built-in its version did not have yet.

@@ -46,19 +46,23 @@ final class PackTerrainGlsl {
         if (wrapper < 0) throw new PackPreprocessor.PackException("the vertex stage has no translated main");
         Map<String, String> inputs = new LinkedHashMap<>();
         StringBuilder out = globals(glsl, wrapper, inputs);
+        String pushed = pushAfterUniforms(out.toString());
+        if (pushed != null) out = new StringBuilder(pushed);
         out.append("""
                 layout(location = 0) in ivec4 hz_raw_Position;
                 layout(location = 1) in vec4 hz_raw_Color;
                 layout(location = 2) in uvec2 hz_raw_UV0;
                 layout(location = 3) in ivec2 hz_raw_Flags;
-                """).append(PUSH);
+                """);
+        if (pushed == null) out.append(PUSH);
         out.append("const float hz_blockIds[").append(ids.length).append("] = float[](");
         for (int i = 0; i < ids.length; i++) out.append(i == 0 ? "" : ", ").append(ids[i]).append(".0");
         out.append(");\n");
         out.append("void hz_terrainDecode() {\n");
         out.append("    ivec3 hz_section = bitfieldExtract(ivec3(gl_InstanceIndex) >> ivec3(0, 16, 8), 0, 8);\n");
         out.append("    vec3 hz_pos = fma(vec3(hz_raw_Position.xyz), vec3(1.0 / 2048.0), hz_terrainArea.xyz + vec3(hz_section));\n");
-        out.append("    uint hz_light = uint(hz_raw_Position.w) & 0xFFFFu;\n");
+        // The light bytes' lowest bits are the block centre's sides (PackTerrainBits.midBlockSides), not light
+        out.append("    uint hz_lightRaw = uint(hz_raw_Position.w) & 0xFFFFu, hz_light = hz_lightRaw & 0xFEFEu;\n");
         out.append("    vec2 hz_lm = vec2(float(hz_light & 0xFFu), float(hz_light >> 8u));\n");
         out.append("    vec2 hz_uv = vec2(hz_raw_UV0) * (1.0 / 32768.0);\n");
         // PackTerrainBits: the octahedral normal (0: none, up), the mid offsets and the block's ID index
@@ -74,6 +78,14 @@ final class PackTerrainGlsl {
         out.append("    vec2 hz_mid = hz_uv + vec2(bitfieldExtract(hz_raw_Flags.x, 8, 8), bitfieldExtract(int(hz_raw_Color.a * 255.0 + 0.5), 0, 8))\n");
         out.append("            * (").append(PackTerrainBits.MID_UNIT).append(".0 / 32768.0);\n");
         out.append("    float hz_id = hz_blockIds[min((hz_raw_Flags.y >> 7) & 511,").append(ids.length - 1).append(")];\n");
+        // at_midBlock: towards the block's inside, 0.49 blocks along each axis (enough to land in the block, which is what
+        // voxelization reads): behind the face along its normal's main axis, the light bits' side along the other two
+        out.append("    vec3 hz_na = abs(hz_n);\n");
+        out.append("    int hz_d = hz_na.x > hz_na.y ? (hz_na.x > hz_na.z ? 0 : 2) : (hz_na.y > hz_na.z ? 1 : 2);\n");
+        out.append("    vec3 hz_side;\n");
+        out.append("    hz_side[hz_d] = hz_n[hz_d] > 0.0 ? -0.49 : 0.49;\n");
+        out.append("    hz_side[hz_d == 0 ? 1 : 0] = (hz_lightRaw & 1u) != 0u ? 0.49 : -0.49;\n");
+        out.append("    hz_side[hz_d == 2 ? 1 : 2] = (hz_lightRaw & 0x100u) != 0u ? 0.49 : -0.49;\n");
         for (Map.Entry<String, String> e : inputs.entrySet()) {
             String value = switch (e.getKey()) {
                 case "hz_in_Position", "vaPosition" -> "vec4(hz_pos, 1.0)";
@@ -85,6 +97,8 @@ final class PackTerrainGlsl {
                 case "hz_in_Normal", "vaNormal" -> "vec4(hz_n, 0.0)";
                 case "mc_Entity" -> "vec4(hz_id, 0.0, 0.0, 0.0)";
                 case "at_tangent" -> "vec4(1.0, 0.0, 0.0, 1.0)";
+                // Iris: the offset to the block's centre in 1/64 blocks
+                case "at_midBlock" -> "vec4(hz_side * 64.0, 0.0)";
                 default -> "vec4(0.0)";
             };
             out.append("    ").append(e.getKey()).append(" = ").append(convert(e.getValue(), value)).append(";\n");
@@ -92,7 +106,33 @@ final class PackTerrainGlsl {
         out.append("}\n");
         out.append("void main() {\n    hz_terrainDecode();\n    hz_main();");
         out.append(glsl, wrapper + WRAPPER.length(), glsl.length());
-        return out.toString();
+        return quadVertexIndex(out.toString());
+    }
+
+    /**
+     * 2026-12-08: gl_VertexID counted from the section's first vertex, as Iris's draws give it (Complementary voxelizes once per
+     * quad, on gl_VertexID % 4 == 0): VulkanMod draws each section at a vertex offset, which gl_VertexIndex includes.
+     */
+    static String quadVertexIndex(String text) {
+        if (!Pattern.compile("\\bgl_VertexIndex\\b").matcher(text).find()) return text;
+        text = text.replaceAll("\\bgl_VertexIndex\\b", "(gl_VertexIndex - gl_BaseVertexARB)");
+        int line = text.startsWith("#version") ? text.indexOf('\n') + 1 : 0;
+        return text.substring(0, line) + "#extension GL_ARB_shader_draw_parameters : require\n" + text.substring(line);
+    }
+
+    /** {@code renderStage} in a terrain program: the push constant's whole part (PackTerrainDraw.stageAndCutout). */
+    private static final String STAGE = "#define renderStage int(hz_terrainArea.w)\n";
+    private static final Pattern UNIFORM_BLOCK = Pattern.compile("uniform HzUniforms \\{[^}]*\\};\\n");
+
+    /**
+     * The text with the push constant declared right after its uniform block, and renderStage, where the block has it, read from
+     * the push constant (each terrain layer is its own render stage, as Iris's); null without a uniform block.
+     */
+    static String pushAfterUniforms(String text) {
+        Matcher m = UNIFORM_BLOCK.matcher(text);
+        if (!m.find()) return null;
+        String stage = Pattern.compile("\\brenderStage\\s*;").matcher(m.group()).find() ? STAGE : "";
+        return text.substring(0, m.end()) + PUSH + stage + text.substring(m.end());
     }
 
     /** The stage before its translated main, every vertex input turned into a plain global (non-array ones listed in inputs). */
@@ -215,11 +255,15 @@ final class PackTerrainGlsl {
 
     /** The translated fragment stage, discarding below the layer's alpha cutout what it writes to location 0. */
     static String fragment(String glsl) {
+        // The push constant's fraction is the cutout, its whole part the render stage
+        String pushed = pushAfterUniforms(glsl);
+        String push = pushed == null ? PUSH : "";
+        if (pushed != null) glsl = pushed;
         Matcher output = OUTPUT_0.matcher(glsl);
-        if (!output.find()) return glsl + "\n" + PUSH;
+        if (!output.find()) return glsl + "\n" + push;
         Matcher main = MAIN.matcher(glsl);
         if (!main.find()) return glsl;
-        return main.replaceFirst("void hz_fragmentMain()") + "\n" + PUSH
-                + "void main() {\n    hz_fragmentMain();\n    if (" + output.group(1) + ".a < hz_terrainArea.w) discard;\n}\n";
+        return main.replaceFirst("void hz_fragmentMain()") + "\n" + push
+                + "void main() {\n    hz_fragmentMain();\n    if (" + output.group(1) + ".a < fract(hz_terrainArea.w)) discard;\n}\n";
     }
 }

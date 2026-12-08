@@ -135,6 +135,11 @@ final class PackStorage {
         return this.images.get(name);
     }
 
+    /** Whether a program's image uniform is one of the pack's custom images, bound as a storage image. */
+    static boolean customImage(PackStorage objects, PackGlslTranslator.Opaque o) {
+        return objects != null && PackPost.imageType(o.type()) && objects.image(o.name()) != null;
+    }
+
     /** The image sampled under this sampler name, or null. */
     Image sampled(String samplerName) {
         return this.samplers.get(samplerName);

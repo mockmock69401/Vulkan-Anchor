@@ -72,6 +72,8 @@ final class PackGbuffers {
     private final int[] outputs;
     private final int[] samplerBindings;
     private final String[] samplerNames, samplerTypes;
+    /** By sampler index: the custom image a storage image uniform writes, else null. */
+    private PackStorage.Image[] storageImages = new PackStorage.Image[0];
     private final long atlasSampler;
     private long renderPass, set0Layout, set1Layout, layout, pipeline, vert, frag;
     /** The entity passes' pipelines by PackEntityCapture blending (OPAQUE, ALPHA, ADDITIVE). */
@@ -121,7 +123,7 @@ final class PackGbuffers {
         }
         if (why == null) {
             for (PackGlslTranslator.Opaque o : p.opaques()) {
-                if (!PackPost.sampledType(o.type())) {
+                if (!PackPost.sampledType(o.type()) && !PackStorage.customImage(objects, o)) {
                     why = o.name() + " is a " + o.type();
                     break;
                 }
@@ -153,7 +155,12 @@ final class PackGbuffers {
         // against a cleared one
         this.renderPass = PackVk.clearingRenderPass(formats, VK_FORMAT_D32_SFLOAT, false, this.geometry == Geometry.TERRAIN || this.geometry.sky());
         int[] types = new int[this.samplerBindings.length];
-        java.util.Arrays.fill(types, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
+        // The image.NAME uniforms the program writes (Complementary's voxels in the shadow pass) are storage images
+        this.storageImages = new PackStorage.Image[types.length];
+        for (int i = 0; i < types.length; i++) {
+            this.storageImages[i] = this.objects != null && PackPost.imageType(this.samplerTypes[i]) ? this.objects.image(this.samplerNames[i]) : null;
+            types[i] = this.storageImages[i] != null ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        }
         this.set0Layout = PackVk.setLayout(new int[]{0}, new int[]{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER});
         this.set1Layout = PackVk.setLayout(this.samplerBindings, types);
         // The pack's storage blocks in set 2 (PackStorage)
@@ -259,7 +266,10 @@ final class PackGbuffers {
         long[] views = new long[this.samplerNames.length], sampler = new long[this.samplerNames.length];
         for (int i = 0; i < this.samplerNames.length; i++) {
             String name = this.samplerNames[i];
-            if (entities != null && PackTerrainDraw.isAtlas(name)) {
+            if (this.storageImages[i] != null) {
+                views[i] = this.storageImages[i].image.view();
+                sampler[i] = PackVk.STORAGE;
+            } else if (entities != null && PackTerrainDraw.isAtlas(name)) {
                 // Each batch's own texture, set below
                 views[i] = 0;
                 sampler[i] = 0;
@@ -319,6 +329,13 @@ final class PackGbuffers {
                     : PackTerrainDraw.draw(cmd, this.layout, inView, cam[0], cam[1], cam[2], reach);
         }
         vkCmdEndRenderPass(cmd);
+        // What the program stored before later passes read it
+        for (PackStorage.Image image : this.storageImages) {
+            if (image != null) {
+                PackStorage.barrier(cmd);
+                break;
+            }
+        }
         depth.assumeLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
         depth.transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
                 VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);

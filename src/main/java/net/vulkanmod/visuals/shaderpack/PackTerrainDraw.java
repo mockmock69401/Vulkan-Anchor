@@ -90,7 +90,7 @@ final class PackTerrainDraw {
                     //Past the shared quad indices VulkanMod has made so far the GPU would read beyond the buffer
                     if ((long) first + count > quadIndices) continue;
                     push.put(0, (float) (origin.x + POS_OFFSET - camX)).put(1, (float) (origin.y + POS_OFFSET - camY))
-                            .put(2, (float) (origin.z + POS_OFFSET - camZ)).put(3, type.alphaCutout);
+                            .put(2, (float) (origin.z + POS_OFFSET - camZ)).put(3, stageAndCutout(type));
                     vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, push);
                     vertexBuffer.put(0, vertices.getId());
                     vkCmdBindVertexBuffers(cmd, 0, vertexBuffer, vertexOffset);
@@ -100,6 +100,21 @@ final class PackTerrainDraw {
             }
         }
         return draws;
+    }
+
+    /**
+     * The push constant's w for a layer: its Iris render stage (MC_RENDER_STAGE_TERRAIN_*, PackPreprocessor.RENDER_STAGES) plus its
+     * alpha cutout, below 1; the terrain programs read renderStage from the whole part and discard below the fraction.
+     */
+    static float stageAndCutout(TerrainRenderType type) {
+        int stage = switch (type) {
+            case SOLID -> 8;
+            case CUTOUT_MIPPED -> 9;
+            case CUTOUT -> 10;
+            case TRANSLUCENT -> 17;
+            case TRIPWIRE -> 18;
+        };
+        return stage + type.alphaCutout;
     }
 
     /**
@@ -140,7 +155,7 @@ final class PackTerrainDraw {
                 DrawBuffers.DrawParameters p = s.getDrawParameters(TerrainRenderType.TRANSLUCENT);
                 Vector3i origin = area.getPosition();
                 push.put(0, (float) (origin.x + POS_OFFSET - camX)).put(1, (float) (origin.y + POS_OFFSET - camY))
-                        .put(2, (float) (origin.z + POS_OFFSET - camZ)).put(3, TerrainRenderType.TRANSLUCENT.alphaCutout);
+                        .put(2, (float) (origin.z + POS_OFFSET - camZ)).put(3, stageAndCutout(TerrainRenderType.TRANSLUCENT));
                 vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, push);
                 buffer.put(0, vertices.getId());
                 vkCmdBindVertexBuffers(cmd, 0, buffer, offset);

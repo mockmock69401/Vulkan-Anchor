@@ -116,4 +116,56 @@ class PackTerrainBitsTest {
             MemoryUtil.nmemFree(quad);
         }
     }
+
+    /**
+     * at_midBlock as PackTerrainGlsl decodes it from the light bits midBlockSides writes and the quad normal: each vertex moved by it
+     * lands inside the block whose face the quad is (Complementary voxelizes that block).
+     */
+    @Test
+    void midBlockSidesPointIntoTheBlock() {
+        int stride = 20;
+        // {normal x, y, z, then the four corners}: the six faces of block (1, 2, 3), a slab's top and a side of it
+        float[][] quads = {
+                {0, 0, -1, 1, 2, 3, 2, 2, 3, 2, 3, 3, 1, 3, 3},
+                {0, 0, 1, 1, 2, 4, 1, 3, 4, 2, 3, 4, 2, 2, 4},
+                {-1, 0, 0, 1, 2, 3, 1, 3, 3, 1, 3, 4, 1, 2, 4},
+                {1, 0, 0, 2, 2, 3, 2, 2, 4, 2, 3, 4, 2, 3, 3},
+                {0, -1, 0, 1, 2, 3, 1, 2, 4, 2, 2, 4, 2, 2, 3},
+                {0, 1, 0, 1, 3, 3, 2, 3, 3, 2, 3, 4, 1, 3, 4},
+                {0, 1, 0, 1, 2.5f, 3, 2, 2.5f, 3, 2, 2.5f, 4, 1, 2.5f, 4},
+                {0, 0, -1, 1, 2, 3, 2, 2, 3, 2, 2.5f, 3, 1, 2.5f, 3},
+        };
+        long buffer = MemoryUtil.nmemCalloc(4, stride);
+        try {
+            for (float[] q : quads) {
+                int normal = packed((int) q[0] * 127, (int) q[1] * 127, (int) q[2] * 127);
+                for (int i = 0; i < 4; i++) {
+                    long v = buffer + (long) i * stride;
+                    for (int a = 0; a < 3; a++) MemoryUtil.memPutShort(v + 2L * a, (short) (q[3 + 3 * i + a] * 2048 - 8192));
+                    // A light that is not a multiple of 2: its low bits are taken
+                    MemoryUtil.memPutShort(v + 6, (short) 0x7B9D);
+                    MemoryUtil.memPutInt(v + 16, PackTerrainBits.flags(0, normal, 0));
+                }
+                PackTerrainBits.midBlockSides(buffer + 3L * stride, stride, normal);
+                for (int i = 0; i < 4; i++) {
+                    long v = buffer + (long) i * stride;
+                    int light = MemoryUtil.memGetShort(v + 6) & 0xFFFF;
+                    assertEquals(0x7A9C, light & 0xFEFE, "the light otherwise kept");
+                    float[] n = normal(MemoryUtil.memGetInt(v + 16));
+                    float ax = Math.abs(n[0]), ay = Math.abs(n[1]), az = Math.abs(n[2]);
+                    int d = ax > ay ? (ax > az ? 0 : 2) : (ay > az ? 1 : 2);
+                    float[] side = new float[3];
+                    side[d] = n[d] > 0 ? -0.49f : 0.49f;
+                    side[d == 0 ? 1 : 0] = (light & 1) != 0 ? 0.49f : -0.49f;
+                    side[d == 2 ? 1 : 2] = (light & 0x100) != 0 ? 0.49f : -0.49f;
+                    int[] block = {1, 2, 3};
+                    for (int a = 0; a < 3; a++) {
+                        assertEquals(block[a], (int) Math.floor(q[3 + 3 * i + a] + side[a]), "quad " + java.util.Arrays.toString(q) + " vertex " + i + " axis " + a);
+                    }
+                }
+            }
+        } finally {
+            MemoryUtil.nmemFree(buffer);
+        }
+    }
 }

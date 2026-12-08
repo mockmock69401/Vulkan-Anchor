@@ -42,7 +42,7 @@ public final class PackPost {
     public static final int BUFFERS = 16;
     private static final String[] ALIASES = {"gcolor", "gdepth", "gnormal", "composite", "gaux1", "gaux2", "gaux3", "gaux4"};
     private static final int UBO_ALIGN = 256;
-    private static final Pattern PROGRAM = Pattern.compile("^(setup|prepare|deferred|composite)(\\d*)$|^final$");
+    private static final Pattern PROGRAM = Pattern.compile("^(setup|shadowcomp|prepare|deferred|composite)(\\d*)$|^final$");
 
     private static final String FULLSCREEN_VERT = """
             #version 450
@@ -225,7 +225,7 @@ public final class PackPost {
     private final long linearClamp, nearestClamp, linearRepeat, nearestRepeat, shadowCompare;
     private long ingestPass, ingestSetLayout, ingestLayout, ingestPipeline, blitSetLayout, blitLayout, fullscreenVert, ingestFrag, blitFrag,
             debugSetLayout, debugLayout, debugFrag, mergeFrag, mergeSetLayout, mergeLayout, mergePipeline, mergeSkyFrag, mergeSkyPipeline;
-    private VkImage2D depth0, finalImage, shadowDepth, white, black, black3D, blackUint, blackSint;
+    private VkImage2D depth0, finalImage, shadowDepth, white, black, black3D, blackUint, blackSint, blackUint3D, blackSint3D;
     private PackShadow shadow;
     private PackGbuffers gbuffers, water, entities, blockEntities, hand, sky, skyTextured;
     private VkImage2D terrainDepth, sceneDepth;
@@ -268,15 +268,19 @@ public final class PackPost {
 
     /**
      * The pass order of spec 2.1: prepare, deferred, composite (each by number), then final. A compute program (name.csh,
-     * name_a.csh to name_z.csh) has its program's place.
+     * name_a.csh to name_z.csh) has its program's place. Iris's shadowcomp compute programs come after the shadow pass (drawn
+     * before any of these) and before prepare; a shadowcomp drawing into shadowcolor is not run.
      */
     static int order(String name) {
         Matcher m = PROGRAM.matcher(programBase(name));
         if (!m.matches()) return Integer.MAX_VALUE;
         if (m.group(1) == null) return 3 * 1000;
+        if (m.group(1).equals("shadowcomp") && !name.endsWith(".csh")) return Integer.MAX_VALUE;
         int kind = switch (m.group(1)) {
             // Iris's setup compute programs: once, before everything (they fill lookup images and buffers)
-            case "setup" -> -1;
+            case "setup" -> -2;
+            // 2026-12-08: Complementary's colored lighting spreads its light volume here from the voxels the shadow pass wrote
+            case "shadowcomp" -> -1;
             case "prepare" -> 0;
             case "deferred" -> 1;
             default -> 2;
@@ -436,7 +440,7 @@ public final class PackPost {
             pass.program = p;
             pass.mipBuffers = mipBuffers(t.settings());
             pass.setup = p.name().startsWith("setup");
-            pass.stage = pass.setup ? "setup" : p.name().startsWith("prepare") ? "prepare" : p.name().startsWith("deferred") ? "deferred" : "composite";
+            pass.stage = pass.setup ? "setup" : p.name().startsWith("shadowcomp") ? "shadowcomp" : p.name().startsWith("prepare") ? "prepare" : p.name().startsWith("deferred") ? "deferred" : "composite";
             pass.storageBuffers = p.buffers();
             pass.set2Layout = storageLayout(p, VK_SHADER_STAGE_ALL);
             if (p.glsl().containsKey(PackGlslTranslator.Stage.COMPUTE)) {
@@ -772,10 +776,10 @@ public final class PackPost {
         return buffer;
     }
 
-    /** The sampler types a pass can be given: 2D and 3D float textures, 2D integer ones and the shadow map. */
+    /** The sampler types a pass can be given: 2D and 3D float and integer textures and the shadow map. */
     static boolean sampledType(String type) {
         return type.equals("sampler2D") || type.equals("sampler2DShadow") || type.equals("sampler3D")
-                || type.equals("usampler2D") || type.equals("isampler2D");
+                || type.equals("usampler2D") || type.equals("isampler2D") || type.equals("usampler3D") || type.equals("isampler3D");
     }
 
     /**
@@ -856,6 +860,13 @@ public final class PackPost {
         clearColour(cmd, this.blackSint, new float[]{0, 0, 0, 0});
         toRead(cmd, this.blackUint);
         toRead(cmd, this.blackSint);
+        // And usampler3D and isampler3D (Complementary's voxel volume) where no custom image is
+        this.blackUint3D = VkImage2D.create3D(VK_FORMAT_R8G8B8A8_UINT, 1, 1, 2, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+        this.blackSint3D = VkImage2D.create3D(VK_FORMAT_R8G8B8A8_SINT, 1, 1, 2, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+        clearColour(cmd, this.blackUint3D, new float[]{0, 0, 0, 0});
+        clearColour(cmd, this.blackSint3D, new float[]{0, 0, 0, 0});
+        toRead(cmd, this.blackUint3D);
+        toRead(cmd, this.blackSint3D);
         Map<byte[], VkImage2D> uploaded = new java.util.IdentityHashMap<>();
         for (PackTextures.Texture t : this.pendingTextures) {
             long sampler = t.linear() ? (t.clamp() ? this.linearClamp : this.linearRepeat) : (t.clamp() ? this.nearestClamp : this.nearestRepeat);
@@ -1350,7 +1361,7 @@ public final class PackPost {
         // A custom image's sampler (image.NAME's), read in GENERAL where it stays
         PackStorage.Image sampled = this.objects == null ? null : this.objects.sampled(name);
         if (sampled != null && sampled.image != null) return new long[]{sampled.image.sampledView(), sampler(name, type)};
-        String suffix = type.equals("sampler3D") ? ":3d" : "";
+        String suffix = type.endsWith("sampler3D") ? ":3d" : "";
         int buffer = bufferIndex(name);
         String canonical = buffer >= 0 ? "colortex" + buffer : name;
         Custom custom = this.textures.get(stage + "." + canonical + suffix);
@@ -1361,10 +1372,10 @@ public final class PackPost {
             if (atlas != 0 && numeric == PackVk.FLOAT) return new long[]{atlas, custom.sampler()};
             custom = null;
         }
-        VkImage2D image = custom != null ? custom.image() : !suffix.isEmpty() ? this.black3D : fallback.get();
+        VkImage2D image = custom != null ? custom.image() : !suffix.isEmpty() ? black3DOf(type) : fallback.get();
         // A float image under an integer sampler (or the other way) reads nothing defined: black of the sampler's kind instead
         if (PackVk.numeric(image.format) != numeric) {
-            image = blackOf(type);
+            image = suffix.isEmpty() ? blackOf(type) : black3DOf(type);
             custom = null;
         }
         toRead(cmd, image);
@@ -1380,6 +1391,15 @@ public final class PackPost {
         if (image.levels() <= 1 || buffer < 0) return image.sampledView();
         for (int b : this.mipsShown) if (b == buffer) return image.sampledView();
         return image.view();
+    }
+
+    /** The 3D black dummy a 3D sampler type can read: float, unsigned or signed integer. */
+    private VkImage2D black3DOf(String type) {
+        return switch (PackVk.numeric(type)) {
+            case PackVk.UINT -> this.blackUint3D;
+            case PackVk.SINT -> this.blackSint3D;
+            default -> this.black3D;
+        };
     }
 
     /** The black dummy a sampler type can read: float, unsigned or signed integer. */
@@ -1462,6 +1482,8 @@ public final class PackPost {
         if (this.blackUint != null) {
             this.blackUint.tick();
             this.blackSint.tick();
+            this.blackUint3D.tick();
+            this.blackSint3D.tick();
         }
         if (this.shadow != null) this.shadow.tick();
         if (this.terrainDepth != null) this.terrainDepth.tick();
@@ -1506,6 +1528,8 @@ public final class PackPost {
         if (this.blackUint != null) {
             images.add(this.blackUint);
             images.add(this.blackSint);
+            images.add(this.blackUint3D);
+            images.add(this.blackSint3D);
         }
         VkGpuBuffer[] ubos = this.ubos;
         long depthView = this.mainDepthView;

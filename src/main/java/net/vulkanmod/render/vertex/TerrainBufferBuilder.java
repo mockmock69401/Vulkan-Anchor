@@ -239,7 +239,10 @@ public class TerrainBufferBuilder {
         if (this.packIds != null) {
             //2026-12-07: a pack draws the terrain: the quad normal, the block's ID and, at the quad's last vertex, the four mid offsets
             MemoryUtil.memPutInt(ptr + 16, PackTerrainBits.flags(this.flags, packedNormal, this.blockIndex));
-            if ((this.vertexCount & 3) == 3) PackTerrainBits.midOffsets(ptr, this.vertexBuilder.getStride());
+            if ((this.vertexCount & 3) == 3) {
+                PackTerrainBits.midOffsets(ptr, this.vertexBuilder.getStride());
+                PackTerrainBits.midBlockSides(ptr, this.vertexBuilder.getStride(), packedNormal);
+            }
         } else if (this.flagged) {
             MemoryUtil.memPutInt(ptr + 16, this.flags);
         }
