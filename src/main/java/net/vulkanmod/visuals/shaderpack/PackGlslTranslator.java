@@ -204,6 +204,7 @@ public final class PackGlslTranslator {
         for (Map.Entry<Stage, String> e : stages.entrySet()) {
             List<Item> items = split(e.getValue());
             dropUncalledFunctions(items);
+            dropUnusedImages(items);
             parsed.put(e.getKey(), items);
         }
 
@@ -741,6 +742,23 @@ public final class PackGlslTranslator {
      * calls that does not compile (Arc's lightning.glsl reads an undeclared lightPos under IS_IRIS): GL drivers that drop dead code
      * first let it through, glslang does not.
      */
+    /**
+     * Removes the image uniforms nothing reads any more (after dropUncalledFunctions). Arc declares imgSceneLights in every program
+     * that includes its lighting buffers, though only its colored lighting option makes the image (shaders.properties image.NAME).
+     */
+    static void dropUnusedImages(List<Item> items) {
+        for (int i = items.size() - 1; i >= 0; i--) {
+            Item item = items.get(i);
+            if (item.kind != Kind.DECLARATION) continue;
+            Decl d = parseDecl(item.text);
+            if (d == null || !d.has("uniform") || !d.type.matches("[iu]?image\\w*") || d.declarators.size() != 1) continue;
+            Pattern use = Pattern.compile("\\b" + Pattern.quote(baseName(declaratorParts(d.declarators.get(0))[0])) + "\\b");
+            boolean used = false;
+            for (int j = 0; j < items.size() && !used; j++) used = j != i && use.matcher(items.get(j).text).find();
+            if (!used) items.remove(i);
+        }
+    }
+
     static void dropUncalledFunctions(List<Item> items) {
         int n = items.size();
         String[] defined = new String[n];

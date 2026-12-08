@@ -15,13 +15,13 @@ class PackPostOrderTest {
     @Test
     void computeStagesRunBeforeTheirProgramsDraw() {
         List<String> names = new ArrayList<>(List.of("final", "composite2", "composite10", "composite2_a.csh", "deferred", "composite2.csh",
-                "prepare.csh", "composite99.csh", "composite99", "composite", "prepare1", "setup1.csh", "setup.csh", "shadowcomp1.csh", "shadowcomp.csh"));
+                "prepare.csh", "composite99.csh", "composite99", "composite", "prepare1", "setup1.csh", "setup.csh", "shadowcomp1.csh", "shadowcomp.csh", "begin_b.csh", "begin_a.csh"));
         names.sort(java.util.Comparator.comparingLong(PackPost::passKey));
-        assertEquals(List.of("setup.csh", "setup1.csh", "shadowcomp.csh", "shadowcomp1.csh", "prepare.csh", "prepare1", "deferred", "composite", "composite2.csh", "composite2_a.csh",
+        assertEquals(List.of("setup.csh", "setup1.csh", "begin_a.csh", "begin_b.csh", "shadowcomp.csh", "shadowcomp1.csh", "prepare.csh", "prepare1", "deferred", "composite", "composite2.csh", "composite2_a.csh",
                 "composite2", "composite10", "composite99.csh", "composite99", "final"), names);
-        // A shadowcomp drawing into shadowcolor is not one of these
+        // A shadowcomp or begin program that draws is not one of these
         assertEquals(Long.MAX_VALUE, PackPost.passKey("shadowcomp"));
-        assertEquals(Long.MAX_VALUE, PackPost.passKey("begin.csh"));
+        assertEquals(Long.MAX_VALUE, PackPost.passKey("begin"));
     }
 
     @Test

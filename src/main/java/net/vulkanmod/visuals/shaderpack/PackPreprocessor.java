@@ -52,9 +52,10 @@ public final class PackPreprocessor {
 
     /**
      * Whether packs are told they run under Iris (IS_IRIS, IRIS_VERSION and the IRIS_FEATURE_ macros of what PackPost runs: compute
-     * programs, storage buffers, custom images): the pick file's line iris=true, for trying a pack's Iris code paths.
+     * programs, storage buffers, custom images). On unless the pick file has the line iris=false (2026-12-08: packs' Iris paths
+     * run since begin and shadowcomp programs and shadow-pass voxelization do; Complementary's colored lighting needs it).
      */
-    static volatile boolean irisMode;
+    static volatile boolean irisMode = true;
 
     /** The standard macros (spec 1.5.1) for Minecraft 1.20.1 on this system; the caller adds option macros. */
     public static Map<String, String> standardMacros() {

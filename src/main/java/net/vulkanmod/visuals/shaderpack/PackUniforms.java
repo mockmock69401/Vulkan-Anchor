@@ -192,6 +192,26 @@ public final class PackUniforms {
             put("isSneaking", player.isCrouching() ? 1 : 0);
             put("isSprinting", player.isSprinting() ? 1 : 0);
             put("is_on_ground", player.onGround() ? 1 : 0);
+            irisPlayer(mc, player, cam, partial);
+        }
+        put("firstPersonCamera", mc.options.getCameraType().isFirstPerson() ? 1 : 0);
+        put("lightningBoltPosition", 0, 0, 0, 0);
+        put("isRightHanded", mc.options.mainHand().get() == net.minecraft.world.entity.HumanoidArm.RIGHT ? 1 : 0);
+        if (level != null) {
+            // Iris's dimension uniforms (BSL 10 under IS_IRIS sets its cloud layer at cloudHeight and fades the sky by bedrockLevel)
+            put("bedrockLevel", level.getMinBuildHeight());
+            put("heightLimit", level.getHeight());
+            put("logicalHeightLimit", level.dimensionType().logicalHeight());
+            put("cloudHeight", level.effects().getCloudHeight());
+            put("hasCeiling", level.dimensionType().hasCeiling() ? 1 : 0);
+            put("hasSkylight", level.dimensionType().hasSkyLight() ? 1 : 0);
+            put("ambientLight", level.dimensionType().ambientLight());
+            for (net.minecraft.world.entity.Entity e : level.entitiesForRendering()) {
+                if (e instanceof net.minecraft.world.entity.LightningBolt bolt) {
+                    put("lightningBoltPosition", bolt.getX() - cam.x, bolt.getY() - cam.y, bolt.getZ() - cam.z, 1);
+                    break;
+                }
+            }
         }
 
         // The composite quad (spec OQ-6): identity view, orthographic projection of (0,0)..(1,1).
@@ -222,6 +242,35 @@ public final class PackUniforms {
      * {@code BIOME_<NAME>} (every registered biome by its path, a vanilla one before a modded one of the same path) and
      * {@code PPT_NONE}, {@code PPT_RAIN}, {@code PPT_SNOW}.
      */
+    /**
+     * Iris's player uniforms (packs read them under IS_IRIS): health, hunger, armour and air as fractions of their maximum, -1 outside
+     * survival and adventure as Iris gives them (Bliss takes a health of 0 for death and paints the screen red), and the state flags.
+     */
+    private void irisPlayer(Minecraft mc, LocalPlayer player, Vec3 cam, float partial) {
+        boolean survival = mc.gameMode != null && mc.gameMode.getPlayerMode().isSurvival();
+        put("currentPlayerHealth", survival ? player.getHealth() / player.getMaxHealth() : -1);
+        put("maxPlayerHealth", survival ? player.getMaxHealth() : -1);
+        put("currentPlayerHunger", survival ? player.getFoodData().getFoodLevel() / 20.0 : -1);
+        put("maxPlayerHunger", survival ? 20 : -1);
+        put("currentPlayerArmor", survival ? player.getArmorValue() / 50.0 : -1);
+        put("maxPlayerArmor", survival ? 50 : -1);
+        put("currentPlayerAir", survival ? (double) Math.max(0, player.getAirSupply()) / player.getMaxAirSupply() : -1);
+        put("maxPlayerAir", survival ? player.getMaxAirSupply() : -1);
+        put("isSpectator", player.isSpectator() ? 1 : 0);
+        put("is_sneaking", player.isCrouching() ? 1 : 0);
+        put("is_sprinting", player.isSprinting() ? 1 : 0);
+        put("is_hurt", player.hurtTime > 0 ? 1 : 0);
+        put("is_invisible", player.isInvisible() ? 1 : 0);
+        put("is_burning", player.isOnFire() ? 1 : 0);
+        Vec3 eye = player.getEyePosition(partial);
+        put("eyePosition", eye.x, eye.y, eye.z);
+        put("relativeEyePosition", cam.x - eye.x, cam.y - eye.y, cam.z - eye.z);
+        Vec3 look = player.getViewVector(partial);
+        put("playerLookVector", look.x, look.y, look.z);
+        Vec3 body = Vec3.directionFromRotation(0, player.yBodyRot);
+        put("playerBodyVector", body.x, body.y, body.z);
+    }
+
     private void biomes(ClientLevel level, BlockPos eye) {
         Registry<Biome> registry = level.registryAccess().registryOrThrow(Registries.BIOME);
         if (registry != this.biomeNamesFor) {

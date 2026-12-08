@@ -82,6 +82,21 @@ class PackGlslTranslatorTest {
     }
 
     @Test
+    void imagesNothingReadsAreDropped() throws Exception {
+        String csh = """
+                #version 450 core
+                layout (local_size_x = 1) in;
+                layout(r32ui) uniform restrict readonly uimage2D imgSceneLights;
+                layout(r32ui) uniform uimage2D imgUsed;
+                uint unused() { return imageLoad(imgSceneLights, ivec2(0)).r; }
+                void main() { imageStore(imgUsed, ivec2(0), uvec4(1u)); }
+                """;
+        PackGlslTranslator.Program p = PackGlslTranslator.translate("begin_a.csh", Map.of(PackGlslTranslator.Stage.COMPUTE, csh));
+        assertEquals(1, p.opaques().size());
+        assertEquals("imgUsed", p.opaques().get(0).name());
+    }
+
+    @Test
     void oldStylePackCompiles() throws Exception {
         ShaderPack pack = ShaderPack.of("test", FILES);
         Map<String, String> macros = PackPreprocessor.standardMacros();

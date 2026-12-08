@@ -42,7 +42,7 @@ public final class PackPost {
     public static final int BUFFERS = 16;
     private static final String[] ALIASES = {"gcolor", "gdepth", "gnormal", "composite", "gaux1", "gaux2", "gaux3", "gaux4"};
     private static final int UBO_ALIGN = 256;
-    private static final Pattern PROGRAM = Pattern.compile("^(setup|shadowcomp|prepare|deferred|composite)(\\d*)$|^final$");
+    private static final Pattern PROGRAM = Pattern.compile("^(setup|begin|shadowcomp|prepare|deferred|composite)(\\d*)$|^final$");
 
     private static final String FULLSCREEN_VERT = """
             #version 450
@@ -268,17 +268,20 @@ public final class PackPost {
 
     /**
      * The pass order of spec 2.1: prepare, deferred, composite (each by number), then final. A compute program (name.csh,
-     * name_a.csh to name_z.csh) has its program's place. Iris's shadowcomp compute programs come after the shadow pass (drawn
-     * before any of these) and before prepare; a shadowcomp drawing into shadowcolor is not run.
+     * name_a.csh to name_z.csh) has its program's place. Iris's setup (once) and begin compute programs come before the shadow
+     * pass, its shadowcomp compute programs after it and before the gbuffers; a begin or shadowcomp program that draws is not run.
      */
     static int order(String name) {
         Matcher m = PROGRAM.matcher(programBase(name));
         if (!m.matches()) return Integer.MAX_VALUE;
         if (m.group(1) == null) return 3 * 1000;
-        if (m.group(1).equals("shadowcomp") && !name.endsWith(".csh")) return Integer.MAX_VALUE;
+        if ((m.group(1).equals("shadowcomp") || m.group(1).equals("begin")) && !name.endsWith(".csh")) return Integer.MAX_VALUE;
         int kind = switch (m.group(1)) {
             // Iris's setup compute programs: once, before everything (they fill lookup images and buffers)
-            case "setup" -> -2;
+            case "setup" -> -3;
+            // 2026-12-08: Iris's begin compute programs, each frame before the shadow pass (Arc's Iris path fills its scene buffer
+            // there: exposure, sun and sky colours; without them its picture is black)
+            case "begin" -> -2;
             // 2026-12-08: Complementary's colored lighting spreads its light volume here from the voxels the shadow pass wrote
             case "shadowcomp" -> -1;
             case "prepare" -> 0;
@@ -440,7 +443,7 @@ public final class PackPost {
             pass.program = p;
             pass.mipBuffers = mipBuffers(t.settings());
             pass.setup = p.name().startsWith("setup");
-            pass.stage = pass.setup ? "setup" : p.name().startsWith("shadowcomp") ? "shadowcomp" : p.name().startsWith("prepare") ? "prepare" : p.name().startsWith("deferred") ? "deferred" : "composite";
+            pass.stage = pass.setup ? "setup" : p.name().startsWith("begin") ? "begin" : p.name().startsWith("shadowcomp") ? "shadowcomp" : p.name().startsWith("prepare") ? "prepare" : p.name().startsWith("deferred") ? "deferred" : "composite";
             pass.storageBuffers = p.buffers();
             pass.set2Layout = storageLayout(p, VK_SHADER_STAGE_ALL);
             if (p.glsl().containsKey(PackGlslTranslator.Stage.COMPUTE)) {
@@ -1013,7 +1016,12 @@ public final class PackPost {
 
         // The level into colortex0 (main) and depthtex0
         VkImage2D colour0 = this.images[0][this.main[0]];
+        VkGpuBuffer ubo = this.ubos[Math.floorMod(VkFrames.recordingSlot(), this.ubos.length)];
+        ByteBuffer mapped = ubo.mapped();
+        // Iris's frame: setup (once) and begin, the shadow pass, shadowcomp, then the gbuffers
+        dispatchEarly(cmd, mapped, ubo, values, Integer.MIN_VALUE, -1000);
         if (this.shadow != null) drawShadow(cmd, values);
+        dispatchEarly(cmd, mapped, ubo, values, -1000, 0);
         long ingestSet;
         long ingestPipeline, ingestLayout;
         if (this.gbuffers != null) {
@@ -1062,8 +1070,6 @@ public final class PackPost {
                     VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
         }
 
-        VkGpuBuffer ubo = this.ubos[Math.floorMod(VkFrames.recordingSlot(), this.ubos.length)];
-        ByteBuffer mapped = ubo.mapped();
         boolean drewFinal = false;
         boolean drewWater = this.water == null;
         if (viewAfter != null && (viewBuffer < 0 || viewBuffer >= BUFFERS || this.images[viewBuffer] == null
@@ -1071,19 +1077,14 @@ public final class PackPost {
         boolean stopped = "gbuffers".equals(viewAfter);
         for (Pass pass : this.passes) {
             if (stopped) break;
-            if (pass.setup && this.setupDone) continue;
+            if (order(pass.name) < 0) continue;
             // OptiFine's order: the translucent terrain after the deferred passes, before the composite ones (spec 2.1)
             if (!drewWater && order(pass.name) >= 2000) {
                 this.mipsShown = new int[0];
                 drawWater(cmd, values);
                 drewWater = true;
             }
-            this.mipsShown = pass.mipBuffers;
-            // The mipmaps the program reads, made from what the buffer holds now
-            for (int b : pass.mipBuffers) {
-                if (this.images[b] != null) this.images[b][this.main[b]].generateMips(cmd, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT
-                        | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
-            }
+            showMips(cmd, pass);
             if (pass.compute) {
                 dispatch(cmd, pass, mapped, ubo, values);
                 stopped = pass.name.equals(viewAfter);
@@ -1182,6 +1183,27 @@ public final class PackPost {
         }
         vkCmdDraw(cmd, 4, 1, 0, 0);
         VkContext.invalidatePipelineCache();
+    }
+
+    /** The compute passes that run before the gbuffers (setup once, begin, shadowcomp) whose order is in [from, to). */
+    private void dispatchEarly(VkCommandBuffer cmd, ByteBuffer mapped, VkGpuBuffer ubo, Map<String, double[]> values, int from, int to) {
+        for (Pass pass : this.passes) {
+            int o = order(pass.name);
+            if (o < from || o >= to || !pass.compute || pass.setup && this.setupDone) continue;
+            // Arc's begin_a meters its exposure from colortex5's last mip level, last frame's picture
+            showMips(cmd, pass);
+            dispatch(cmd, pass, mapped, ubo, values);
+        }
+        this.mipsShown = new int[0];
+    }
+
+    /** The mipmaps a program reads, made from what its buffers hold now, and only those buffers' levels shown (levelsShown). */
+    private void showMips(VkCommandBuffer cmd, Pass pass) {
+        this.mipsShown = pass.mipBuffers;
+        for (int b : pass.mipBuffers) {
+            if (this.images[b] != null) this.images[b][this.main[b]].generateMips(cmd, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT
+                    | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+        }
     }
 
     /**
