@@ -108,4 +108,29 @@ class PackGlslTranslatorTest {
             }
         }
     }
+
+    /** A fragment stage that reads gl_FragDepth without writing it (Noble's gbuffers_water) still compiles: it starts as the fragment's depth. */
+    @Test
+    void readingGlFragDepthCompiles() throws Exception {
+        ShaderPack pack = ShaderPack.of("depth", Map.of(
+                "gbuffers_water.vsh", """
+                        #version 120
+                        void main() { gl_Position = ftransform(); }
+                        """,
+                "gbuffers_water.fsh", """
+                        #version 120
+                        float shade(float depth) { return depth * 0.5; }
+                        void main() { gl_FragData[0] = vec4(shade(gl_FragDepth)); }
+                        """));
+        Map<String, String> macros = PackPreprocessor.standardMacros();
+        String folder = pack.dimensionFolder("minecraft:overworld");
+        PackPrograms.Files files = PackPrograms.enabled(pack, folder, PackProperties.parse("", macros), macros).stream()
+                .filter(f -> f.name().equals("gbuffers_water")).findFirst().orElseThrow();
+        PackPrograms.Compiled c = PackPrograms.load(pack, files, PackPreprocessor.standardMacros());
+        c.spirv().values().forEach(org.lwjgl.system.MemoryUtil::memFree);
+        String frag = c.program().glsl().get(PackGlslTranslator.Stage.FRAGMENT);
+        assertTrue(frag.contains("gl_FragDepth = gl_FragCoord.z;"), frag);
+        // And the terrain draw's alpha-test wrapper keeps it
+        org.lwjgl.system.MemoryUtil.memFree(PackPrograms.compile("depth.fsh", PackTerrainGlsl.fragment(frag), PackGlslTranslator.Stage.FRAGMENT));
+    }
 }

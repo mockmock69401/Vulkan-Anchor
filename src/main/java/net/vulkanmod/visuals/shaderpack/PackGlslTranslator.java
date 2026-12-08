@@ -408,6 +408,13 @@ public final class PackGlslTranslator {
             }
             if (code.contains("gl_FragData")) notes.add("gl_FragData indexed by a non-constant");
             code = code.replaceAll("\\bgl_Color\\b", "hz_v_Color");
+            // 2026-12-08 (Noble's gbuffers_water passes gl_FragDepth to a function before any write): GL leaves an unwritten
+            // gl_FragDepth undefined, but SPIR-V needs DepthReplacing, which glslang declares only for a write it sees in main; it
+            // starts as the fragment's own depth, what GL drivers read there
+            if (Pattern.compile("\\bgl_FragDepth\\b").matcher(code).find() && MAIN.matcher(code).find()) {
+                code = MAIN.matcher(code).replaceFirst("void hz_fragMain()")
+                        + "\nvoid main() {\n    gl_FragDepth = gl_FragCoord.z;\n    hz_fragMain();\n}\n";
+            }
         } else if (stage == Stage.VERTEX) {
             code = code.replaceAll("\\bftransform\\s*\\(\\s*\\)", "(hz_ModelViewProjectionMatrix * vec4(hz_in_Position, 1.0))")
                     .replaceAll("\\bgl_Vertex\\b", "vec4(hz_in_Position, 1.0)")
