@@ -58,12 +58,13 @@ public final class PackPost {
             layout(set = 0, binding = 1) uniform sampler2D mainDepth;
             layout(location = 0) out COLOUR_TYPE colour;
             layout(location = 1) out float depth;
+            layout(push_constant) uniform Push { float gameDepthScale; };
             void main() {
                 ivec2 size = textureSize(mainColour, 0);
                 ivec2 p = ivec2(gl_FragCoord.xy);
                 ivec2 src = ivec2(p.x, size.y - 1 - p.y);
                 colour = COLOUR(texelFetch(mainColour, src, 0));
-                depth = texelFetch(mainDepth, src, 0).r;
+                depth = min(texelFetch(mainDepth, src, 0).r * gameDepthScale, 1.0);
             }
             """;
     /**
@@ -81,11 +82,12 @@ public final class PackPost {
             layout(set = 0, binding = 2) uniform sampler2D terrainDepth;
             layout(location = 0) out COLOUR_TYPE colour;
             layout(location = 1) out float depth;
+            layout(push_constant) uniform Push { float gameDepthScale; };
             void main() {
                 ivec2 size = textureSize(mainColour, 0);
                 ivec2 p = ivec2(gl_FragCoord.xy);
                 ivec2 src = ivec2(p.x, size.y - 1 - p.y);
-                float game = texelFetch(mainDepth, src, 0).r;
+                float game = min(texelFetch(mainDepth, src, 0).r * gameDepthScale, 1.0);
                 float terrain = texelFetch(terrainDepth, p, 0).r;
                 bool fromGame = terrain >= 1.0 || game < terrain;
                 colour = COLOUR(vec4(texelFetch(mainColour, src, 0).rgb, fromGame ? 1.0 : 0.0));
@@ -105,11 +107,12 @@ public final class PackPost {
             layout(set = 0, binding = 2) uniform sampler2D terrainDepth;
             layout(location = 0) out COLOUR_TYPE colour;
             layout(location = 1) out float depth;
+            layout(push_constant) uniform Push { float gameDepthScale; };
             void main() {
                 ivec2 size = textureSize(mainColour, 0);
                 ivec2 p = ivec2(gl_FragCoord.xy);
                 ivec2 src = ivec2(p.x, size.y - 1 - p.y);
-                float game = texelFetch(mainDepth, src, 0).r;
+                float game = min(texelFetch(mainDepth, src, 0).r * gameDepthScale, 1.0);
                 float terrain = texelFetch(terrainDepth, p, 0).r;
                 vec4 c = texelFetch(mainColour, src, 0);
                 bool fromGame = game < terrain;
@@ -398,7 +401,7 @@ public final class PackPost {
         this.ingestFrag = module("pack_ingest.frag", colourOutput(INGEST_FRAG, numeric0), PackGlslTranslator.Stage.FRAGMENT);
         this.blitFrag = module("pack_blit.frag", BLIT_FRAG, PackGlslTranslator.Stage.FRAGMENT);
         this.ingestSetLayout = PackVk.setLayout(new int[]{0, 1}, new int[]{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER});
-        this.ingestLayout = PackVk.pipelineLayout(this.ingestSetLayout);
+        this.ingestLayout = PackVk.pipelineLayout(16, this.ingestSetLayout);
         this.ingestPass = PackVk.renderPass(new int[]{this.formats[0], VK_FORMAT_R32_SFLOAT});
         this.ingestPipeline = PackVk.pipeline(this.ingestPass, this.ingestLayout, this.fullscreenVert, this.ingestFrag, 2, null);
         this.blitSetLayout = PackVk.setLayout(new int[]{0}, new int[]{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER});
@@ -407,7 +410,7 @@ public final class PackPost {
         this.mergeFrag = module("pack_merge.frag", colourOutput(MERGE_FRAG, numeric0), PackGlslTranslator.Stage.FRAGMENT);
         this.mergeSetLayout = PackVk.setLayout(new int[]{0, 1, 2}, new int[]{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
                 VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER});
-        this.mergeLayout = PackVk.pipelineLayout(this.mergeSetLayout);
+        this.mergeLayout = PackVk.pipelineLayout(16, this.mergeSetLayout);
         this.mergePass = PackVk.clearingRenderPass(new int[]{this.formats[0], VK_FORMAT_R32_SFLOAT}, VK_FORMAT_D32_SFLOAT, false, true);
         this.mergePipeline = PackVk.pipeline(this.mergePass, this.mergeLayout, this.fullscreenVert, this.mergeFrag, 2, null,
                 numeric0 == PackVk.FLOAT, true, numeric0 != PackVk.FLOAT);
@@ -1032,6 +1035,10 @@ public final class PackPost {
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, ingestPipeline);
         try (MemoryStack stack = MemoryStack.stackPush()) {
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, ingestLayout, 0, stack.longs(ingestSet), null);
+            // The game's depth (an infinite far plane) as the pack's projection would have written it (PackUniforms.depthScale)
+            double[] scale = values.get("hz_GameDepthScale");
+            vkCmdPushConstants(cmd, ingestLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                    stack.floats(scale != null ? (float) scale[0] : 1f, 0, 0, 0));
         }
         vkCmdDraw(cmd, 4, 1, 0, 0);
         vkCmdEndRenderPass(cmd);

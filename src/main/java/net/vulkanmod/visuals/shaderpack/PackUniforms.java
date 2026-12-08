@@ -118,7 +118,9 @@ public final class PackUniforms {
         this.previousCamera = cam;
 
         Matrix4f[] split = withoutBobbing(projection);
-        Matrix4f proj = split[0], mv = split[1].mul(modelView);
+        // Vanilla's far plane (VulkanMod's is infinite): Iris gives packs this one
+        Matrix4f proj = withFar(split[0], mc.gameRenderer.getRenderDistance() * 4.0f), mv = split[1].mul(modelView);
+        put("hz_GameDepthScale", depthScale(split[0], proj));
         if (this.previousModelView == null) {
             this.previousModelView = new Matrix4f(mv);
             this.previousProjection = new Matrix4f(proj);
@@ -270,6 +272,29 @@ public final class PackUniforms {
         Matrix4f rest = new Matrix4f(plain).invert().mul(m);
         if (!rest.isFinite()) return new Matrix4f[]{m, new Matrix4f()};
         return new Matrix4f[]{plain, rest};
+    }
+
+    /**
+     * 2026-12-08 (Noble's noon sky was grey): VulkanMod overwrites GameRenderer.getDepthFar with infinity, so the level's projection
+     * has no far plane; a pack reconstructing the sky (depth 1) divides by 1/far, which float rounding made a tiny negative number,
+     * and every sky direction came out turned round (Noble sampled its atmosphere below the horizon). This is the GL perspective
+     * with its far plane at far, its near plane and the rest kept; anything else is returned as it is.
+     */
+    static Matrix4f withFar(Matrix4fc projection, float far) {
+        Matrix4f m = new Matrix4f(projection);
+        if (m.m23() != -1 || m.m33() != 0 || m.m03() != 0 || m.m13() != 0) return m;
+        float near = m.m32() / (m.m22() - 1);
+        if (!(near > 0) || !(far > near)) return m;
+        return m.m22(-(far + near) / (far - near)).m32(-2 * far * near / (far - near));
+    }
+
+    /**
+     * What the game's window depth (drawn with original) is multiplied by to be the pack's (drawn with finite) at the same distance:
+     * both GL perspectives with one near plane give f / (f - n) (1 - n / distance), so the ratio is (1 - finite.m22) / (1 - original.m22).
+     */
+    static float depthScale(Matrix4fc original, Matrix4fc finite) {
+        float k = (1 - finite.m22()) / (1 - original.m22());
+        return Float.isFinite(k) && k > 0 ? k : 1;
     }
 
     private Vector4f celestial(Matrix4fc modelView, float skyAngle, float y) {

@@ -341,4 +341,29 @@ class PackRuntimeInputsTest {
         new org.joml.Matrix4f().get(want);
         for (int i = 0; i < 16; i++) assertEquals(want[i], got[i], 1e-5f, "still " + i);
     }
+
+    @Test
+    void packsGetVanillasFiniteFarPlane() {
+        // VulkanMod's level projection has an infinite far plane (GameRenderer.getDepthFar overwritten); a pack reconstructing the
+        // sky (depth 1) divides by 1/far, which rounding then made negative (Noble's sky looked down, grey)
+        org.joml.Matrix4f infinite = new org.joml.Matrix4f().setPerspective((float) Math.toRadians(70), 16f / 9f, 0.05f, Float.POSITIVE_INFINITY);
+        org.joml.Matrix4f finite = PackUniforms.withFar(infinite, 1024f);
+        org.joml.Matrix4f vanilla = new org.joml.Matrix4f().setPerspective((float) Math.toRadians(70), 16f / 9f, 0.05f, 1024f);
+        float[] got = new float[16], want = new float[16];
+        finite.get(got);
+        vanilla.get(want);
+        for (int i = 0; i < 16; i++) assertEquals(want[i], got[i], 1e-5f * Math.max(1, Math.abs(want[i])), "projection " + i);
+        org.joml.Matrix4f inverse = new org.joml.Matrix4f(finite).invert();
+        // screenToView's w at the far plane (ndc z 1): 1 / far, positive
+        assertEquals(1 / 1024f, inverse.m23() + inverse.m33(), 2e-5f);
+        // The game's depth (window, infinite far) times this is the pack's at the same distance
+        float k = PackUniforms.depthScale(infinite, finite);
+        for (float d : new float[]{0.5f, 3f, 40f, 300f}) {
+            org.joml.Vector4f a = infinite.transform(new org.joml.Vector4f(0, 0, -d, 1)), b = finite.transform(new org.joml.Vector4f(0, 0, -d, 1));
+            float game = (a.z / a.w + 1) / 2, pack = (b.z / b.w + 1) / 2;
+            assertEquals(pack, game * k, 1e-6f, "depth at " + d);
+        }
+        // A finite projection is left as it is
+        assertEquals(1f, PackUniforms.depthScale(vanilla, PackUniforms.withFar(vanilla, 1024f)), 1e-6f);
+    }
 }
