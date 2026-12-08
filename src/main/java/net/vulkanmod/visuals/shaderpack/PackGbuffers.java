@@ -29,8 +29,10 @@ import static org.lwjgl.vulkan.VK10.*;
  * {@code gbuffers_water} draws the translucent layer farthest first over the opaque depth, blending as shaders.properties says
  * (spec 6.3; OptiFine's default for it: source alpha over). {@code gbuffers_entities} and {@code gbuffers_block} draw the
  * entities and block entities PackEntityCapture kept this frame over the terrain's depth, each batch with its own texture and,
- * unless shaders.properties sets the program's blending, vanilla's (none, source alpha over or additive). Sky, particles and
- * clouds still come from Vulkan Anchor's picture, merged in by PackPost.
+ * unless shaders.properties sets the program's blending, vanilla's (none, source alpha over or additive); {@code gbuffers_hand}
+ * draws the hand PackHand kept with its own view and projection, and {@code gbuffers_skybasic} and {@code gbuffers_skytextured}
+ * PackSky's sky, sun and moon before the terrain, writing no depth. Particles, clouds and weather still come from Vulkan Anchor's
+ * picture, merged in by PackPost.
  */
 final class PackGbuffers {
     private static final String WATER_BLEND = "SRC_ALPHA ONE_MINUS_SRC_ALPHA ONE ONE_MINUS_SRC_ALPHA";
@@ -39,10 +41,26 @@ final class PackGbuffers {
 
     /** What a pass draws. */
     enum Geometry {
-        TERRAIN, WATER, ENTITIES, BLOCK_ENTITIES;
+        TERRAIN, WATER, ENTITIES, BLOCK_ENTITIES, HAND, SKY, SKY_TEXTURED;
 
+        /** Drawn from batches in vanilla's entity vertex layout (PackEntityCapture's or PackSky's). */
         boolean entities() {
-            return this == ENTITIES || this == BLOCK_ENTITIES;
+            return this != TERRAIN && this != WATER;
+        }
+
+        boolean sky() {
+            return this == SKY || this == SKY_TEXTURED;
+        }
+
+        /** The PackEntityCapture kind of batch it draws. */
+        int kind() {
+            return switch (this) {
+                case BLOCK_ENTITIES -> PackEntityCapture.BLOCK_ENTITY;
+                case HAND -> PackEntityCapture.HAND;
+                case SKY -> PackEntityCapture.SKY;
+                case SKY_TEXTURED -> PackEntityCapture.SKY_TEXTURED;
+                default -> PackEntityCapture.ENTITY;
+            };
         }
     }
 
@@ -127,8 +145,9 @@ final class PackGbuffers {
         String whole = properties.get("blend." + name);
         if (whole == null && this.translucent) whole = WATER_BLEND;
         for (int i = 0; i < this.outputs.length; i++) formats[i] = bufferFormats[this.outputs[i]];
-        // The terrain clears the depth; the water and the entities draw over it
-        this.renderPass = PackVk.clearingRenderPass(formats, VK_FORMAT_D32_SFLOAT, false, this.geometry == Geometry.TERRAIN);
+        // The terrain clears the depth; the water and the entities draw over it; the sky, drawn first, writes none and tests
+        // against a cleared one
+        this.renderPass = PackVk.clearingRenderPass(formats, VK_FORMAT_D32_SFLOAT, false, this.geometry == Geometry.TERRAIN || this.geometry.sky());
         int[] types = new int[this.samplerBindings.length];
         java.util.Arrays.fill(types, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
         this.set0Layout = PackVk.setLayout(new int[]{0}, new int[]{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER});
@@ -148,10 +167,11 @@ final class PackGbuffers {
         if (this.geometry.entities()) {
             String[] vanilla = {null, ALPHA_BLEND, ADDITIVE_BLEND};
             for (int mode = 0; mode < 3; mode++) {
-                // shaders.properties' blending for the program, else vanilla's for the batch; additive batches do not write depth
+                // shaders.properties' blending for the program, else vanilla's for the batch; additive batches and the sky do not
+                // write depth
                 this.blendPipelines[mode] = PackVk.geometryPipeline(this.renderPass, this.layout, this.vert, this.frag, this.outputs.length,
                         blends(properties, formats, whole != null ? whole : vanilla[mode]), false, PackVk.ENTITY_INPUT,
-                        mode != PackEntityCapture.ADDITIVE);
+                        mode != PackEntityCapture.ADDITIVE && !this.geometry.sky());
             }
             this.vertexBuffers = new PackEntityDraw.Buffers(Math.max(VkContext.framesInFlight(), 1) + 1, this.deferred);
         } else {
@@ -218,14 +238,19 @@ final class PackGbuffers {
         }
         Map<String, double[]> v = new HashMap<>(values);
         Matrix4f view = PackUniforms.matrix(values.get("gbufferModelView")), projection = PackUniforms.matrix(values.get("gbufferProjection"));
+        if (this.geometry == Geometry.HAND) {
+            // The hand is kept in its own view space and drawn with its own projection (PackHand)
+            view = new Matrix4f();
+            projection = new Matrix4f(PackEntityCapture.handProjection());
+        }
         PackTerrainDraw.cameraMatrices(v, view, projection);
         VkGpuBuffer ubo = this.ubos[Math.floorMod(VkFrames.recordingSlot(), this.ubos.length)];
         PackUniforms.write(ubo.mapped(), 0, this.program.uniforms(), v);
 
         PackEntityCapture.Frame entities = null;
         if (this.geometry.entities()) {
-            entities = PackEntityCapture.frame(VkFrames.serial());
-            if (!entities.has(this.geometry == Geometry.ENTITIES ? PackEntityCapture.ENTITY : PackEntityCapture.BLOCK_ENTITY)) {
+            entities = this.geometry.sky() ? PackSky.frame(VkFrames.serial()) : PackEntityCapture.frame(VkFrames.serial());
+            if (!entities.has(this.geometry.kind())) {
                 this.lastDraws = 0;
                 return;
             }
@@ -296,8 +321,7 @@ final class PackGbuffers {
 
     /** Inside the render pass: the batches of this pass's kind, each with its texture and the pipeline of its blending; returns how many. */
     private int drawEntities(VkCommandBuffer cmd, PackEntityCapture.Frame frame, long set0, long[] views, long[] samplers) {
-        int kind = this.geometry == Geometry.ENTITIES ? PackEntityCapture.ENTITY : PackEntityCapture.BLOCK_ENTITY;
-        return PackEntityDraw.draw(cmd, frame, this.vertexBuffers, 1 << kind, this.blendPipelines, this.layout, set0, this.set1Layout,
+        return PackEntityDraw.draw(cmd, frame, this.vertexBuffers, 1 << this.geometry.kind(), this.blendPipelines, this.layout, set0, this.set1Layout,
                 this.samplerBindings, views, samplers);
     }
 

@@ -93,6 +93,33 @@ public final class PackPost {
                 gl_FragDepth = depth;
             }
             """;
+    /**
+     * The merge while the pack draws the sky (PackSky): Vulkan Anchor's picture, cleared to transparent black and without its sky,
+     * replaces the pack's where it is nearer (particles, clouds with depth, the block outline); elsewhere what it drew without depth
+     * (rain, clouds) lies over the pack's sky and terrain by its alpha, its colour being premultiplied by it.
+     */
+    private static final String MERGE_SKY_FRAG = """
+            #version 450
+            layout(set = 0, binding = 0) uniform sampler2D mainColour;
+            layout(set = 0, binding = 1) uniform sampler2D mainDepth;
+            layout(set = 0, binding = 2) uniform sampler2D terrainDepth;
+            layout(location = 0) out COLOUR_TYPE colour;
+            layout(location = 1) out float depth;
+            void main() {
+                ivec2 size = textureSize(mainColour, 0);
+                ivec2 p = ivec2(gl_FragCoord.xy);
+                ivec2 src = ivec2(p.x, size.y - 1 - p.y);
+                float game = texelFetch(mainDepth, src, 0).r;
+                float terrain = texelFetch(terrainDepth, p, 0).r;
+                vec4 c = texelFetch(mainColour, src, 0);
+                bool fromGame = game < terrain;
+                float a = fromGame ? 1.0 : clamp(c.a, 0.0, 1.0);
+                vec3 rgb = fromGame ? c.rgb : a > 0.0 ? c.rgb / a : vec3(0.0);
+                colour = COLOUR(vec4(rgb, a));
+                depth = fromGame ? game : terrain;
+                gl_FragDepth = depth;
+            }
+            """;
 
     /**
      * The ingest and merge shaders' colortex0 output: the game's colour, or for an integer colortex0 (Arc's packed gbuffer) zeros,
@@ -185,10 +212,10 @@ public final class PackPost {
     private final Map<Long, Long> blitPipelines = new HashMap<>(), debugPipelines = new HashMap<>();
     private final long linearClamp, nearestClamp, linearRepeat, nearestRepeat, shadowCompare;
     private long ingestPass, ingestSetLayout, ingestLayout, ingestPipeline, blitSetLayout, blitLayout, fullscreenVert, ingestFrag, blitFrag,
-            debugSetLayout, debugLayout, debugFrag, mergeFrag, mergeSetLayout, mergeLayout, mergePipeline;
+            debugSetLayout, debugLayout, debugFrag, mergeFrag, mergeSetLayout, mergeLayout, mergePipeline, mergeSkyFrag, mergeSkyPipeline;
     private VkImage2D depth0, finalImage, shadowDepth, white, black, black3D, blackUint, blackSint;
     private PackShadow shadow;
-    private PackGbuffers gbuffers, water, entities, blockEntities;
+    private PackGbuffers gbuffers, water, entities, blockEntities, hand, sky, skyTextured;
     private VkImage2D terrainDepth, sceneDepth;
     private long mergePass;
     private int waterFrames;
@@ -213,7 +240,12 @@ public final class PackPost {
 
     /** The gbuffers programs that draw the level's geometry (each null when the pack has none): spec 2.3's choice with fallbacks. */
     public record Geometry(PackPrograms.Translated terrain, PackPrograms.Translated water, PackPrograms.Translated entities,
-                           PackPrograms.Translated block) {
+                           PackPrograms.Translated block, PackPrograms.Translated hand, PackPrograms.Translated skyBasic,
+                           PackPrograms.Translated skyTextured) {
+        public Geometry(PackPrograms.Translated terrain, PackPrograms.Translated water, PackPrograms.Translated entities,
+                        PackPrograms.Translated block) {
+            this(terrain, water, entities, block, null, null, null);
+        }
     }
 
     /** An uploaded custom texture and the sampler its filtering asks for; image null for the live block atlas. */
@@ -299,6 +331,20 @@ public final class PackPost {
                             blockIds, deferred, notes);
                     if (post.blockEntities != null) for (int b : post.blockEntities.outputs()) post.used[b] = true;
                 }
+                // The hand over them (PackHand), and the sky under everything (PackSky)
+                if (geometry.hand() != null) {
+                    post.hand = PackGbuffers.create(geometry.hand(), post.formats, properties, PackGbuffers.Geometry.HAND, blockIds, deferred, notes);
+                    if (post.hand != null) for (int b : post.hand.outputs()) post.used[b] = true;
+                }
+                if (geometry.skyBasic() != null) {
+                    post.sky = PackGbuffers.create(geometry.skyBasic(), post.formats, properties, PackGbuffers.Geometry.SKY, blockIds, deferred, notes);
+                    if (post.sky != null) for (int b : post.sky.outputs()) post.used[b] = true;
+                }
+                if (post.sky != null && geometry.skyTextured() != null) {
+                    post.skyTextured = PackGbuffers.create(geometry.skyTextured(), post.formats, properties, PackGbuffers.Geometry.SKY_TEXTURED,
+                            blockIds, deferred, notes);
+                    if (post.skyTextured != null) for (int b : post.skyTextured.outputs()) post.used[b] = true;
+                }
             }
         } catch (RuntimeException | PackPreprocessor.PackException e) {
             post.free();
@@ -350,6 +396,9 @@ public final class PackPost {
         this.mergeLayout = PackVk.pipelineLayout(this.mergeSetLayout);
         this.mergePass = PackVk.clearingRenderPass(new int[]{this.formats[0], VK_FORMAT_R32_SFLOAT}, VK_FORMAT_D32_SFLOAT, false, true);
         this.mergePipeline = PackVk.pipeline(this.mergePass, this.mergeLayout, this.fullscreenVert, this.mergeFrag, 2, null,
+                numeric0 == PackVk.FLOAT, true, numeric0 != PackVk.FLOAT);
+        this.mergeSkyFrag = module("pack_merge_sky.frag", colourOutput(MERGE_SKY_FRAG, numeric0), PackGlslTranslator.Stage.FRAGMENT);
+        this.mergeSkyPipeline = PackVk.pipeline(this.mergePass, this.mergeLayout, this.fullscreenVert, this.mergeSkyFrag, 2, null,
                 numeric0 == PackVk.FLOAT, true, numeric0 != PackVk.FLOAT);
         this.debugSetLayout = PackVk.setLayout(new int[]{0, 1}, new int[]{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER});
         this.debugLayout = PackVk.pipelineLayout(this.debugSetLayout);
@@ -887,7 +936,7 @@ public final class PackPost {
             ingestSet = VkDescriptorRing.INSTANCE.allocate(this.mergeSetLayout);
             PackVk.writeSamplers(ingestSet, new int[]{0, 1, 2}, new long[]{VkContext.mainColourView(target), this.mainDepthView,
                     this.terrainDepth.sampledView()}, new long[]{this.nearestClamp, this.nearestClamp, this.nearestClamp});
-            ingestPipeline = this.mergePipeline;
+            ingestPipeline = this.sky != null ? this.mergeSkyPipeline : this.mergePipeline;
             ingestLayout = this.mergeLayout;
         } else {
             ingestSet = VkDescriptorRing.INSTANCE.allocate(this.ingestSetLayout);
@@ -1095,13 +1144,18 @@ public final class PackPost {
 
     /** The pack's gbuffers_terrain, then its entities and block entities, into the main images of the buffers they write and the terrain's depth. */
     private void drawTerrain(VkCommandBuffer cmd, Map<String, double[]> values) {
+        if (this.sky != null) drawGbuffers(cmd, values, this.sky, this.terrainDepth);
+        if (this.skyTextured != null) drawGbuffers(cmd, values, this.skyTextured, this.terrainDepth);
         drawGbuffers(cmd, values, this.gbuffers, this.terrainDepth);
         if (this.entities != null) drawGbuffers(cmd, values, this.entities, this.terrainDepth);
         if (this.blockEntities != null) drawGbuffers(cmd, values, this.blockEntities, this.terrainDepth);
+        if (this.hand != null) drawGbuffers(cmd, values, this.hand, this.terrainDepth);
         if (this.gbufferFrames++ == 600) {
             VisualsLog.info("Shader pack gbuffers_terrain: " + this.gbuffers.lastDraws() + " terrain draws"
                     + (this.entities != null ? ", " + this.entities.lastDraws() + " entity batches" : "")
                     + (this.blockEntities != null ? ", " + this.blockEntities.lastDraws() + " block entity batches" : "")
+                    + (this.hand != null ? ", " + this.hand.lastDraws() + " hand batches" : "")
+                    + (this.sky != null ? ", " + this.sky.lastDraws() + " sky batches" : "")
                     + " (entity-format draws: " + PackEntityCapture.lastCounts() + ")");
         }
     }
@@ -1119,6 +1173,16 @@ public final class PackPost {
     /** Whether the pack draws the block entities too. */
     boolean drawsBlockEntities() {
         return this.blockEntities != null;
+    }
+
+    /** Whether the pack draws the hand (PackHand keeps it for gbuffers_hand). */
+    boolean drawsHand() {
+        return this.hand != null;
+    }
+
+    /** Whether the pack draws the sky (PackSky, gbuffers_skybasic); Vulkan Anchor's picture then has none. */
+    boolean drawsSky() {
+        return this.sky != null;
     }
 
     /** The pack's gbuffers_water over the scene depth, into the main images of the buffers it writes. */
@@ -1304,6 +1368,10 @@ public final class PackPost {
         this.entities = null;
         if (this.blockEntities != null) this.blockEntities.free();
         this.blockEntities = null;
+        for (PackGbuffers g : new PackGbuffers[]{this.hand, this.sky, this.skyTextured}) if (g != null) g.free();
+        this.hand = null;
+        this.sky = null;
+        this.skyTextured = null;
         List<Pass> passes = new ArrayList<>(this.passes);
         this.passes.clear();
         List<VkImage2D> images = new ArrayList<>();
@@ -1325,7 +1393,7 @@ public final class PackPost {
         blits.addAll(this.debugPipelines.values());
         long debugSetLayout = this.debugSetLayout, debugLayout = this.debugLayout, debugFrag = this.debugFrag,
                 mergeFrag = this.mergeFrag, mergeSetLayout = this.mergeSetLayout, mergeLayout = this.mergeLayout, mergePipeline = this.mergePipeline,
-                mergePass = this.mergePass;
+                mergePass = this.mergePass, mergeSkyFrag = this.mergeSkyFrag, mergeSkyPipeline = this.mergeSkyPipeline;
         long ingestPass = this.ingestPass, ingestSetLayout = this.ingestSetLayout, ingestLayout = this.ingestLayout, ingestPipeline = this.ingestPipeline,
                 blitSetLayout = this.blitSetLayout, blitLayout = this.blitLayout, vert = this.fullscreenVert, ingestFrag = this.ingestFrag,
                 blitFrag = this.blitFrag;
@@ -1354,6 +1422,8 @@ public final class PackPost {
             if (mergeLayout != 0) vkDestroyPipelineLayout(device, mergeLayout, null);
             if (mergeSetLayout != 0) vkDestroyDescriptorSetLayout(device, mergeSetLayout, null);
             if (mergeFrag != 0) vkDestroyShaderModule(device, mergeFrag, null);
+            if (mergeSkyPipeline != 0) vkDestroyPipeline(device, mergeSkyPipeline, null);
+            if (mergeSkyFrag != 0) vkDestroyShaderModule(device, mergeSkyFrag, null);
             if (ingestSetLayout != 0) vkDestroyDescriptorSetLayout(device, ingestSetLayout, null);
             if (blitSetLayout != 0) vkDestroyDescriptorSetLayout(device, blitSetLayout, null);
             if (ingestPass != 0) vkDestroyRenderPass(device, ingestPass, null);

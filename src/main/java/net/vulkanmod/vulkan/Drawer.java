@@ -98,6 +98,9 @@ public class Drawer {
             net.vulkanmod.visuals.shaderpack.PackEntityCapture.capture(MemoryUtil.memAddress(buffer), vertexFormat.getVertexSize(), vertexCount,
                     mode == VertexFormat.Mode.QUADS, RenderSystem.getModelViewMatrix());
             if (net.vulkanmod.visuals.shaderpack.PackEntityCapture.takes()) return;
+        } else if (net.vulkanmod.visuals.shaderpack.PackEntityCapture.swallows()) {
+            // The pack draws the hand: its other draws (glint, a held map) are not drawn over the pack's picture either
+            return;
         } else if (vertexFormat == DefaultVertexFormat.NEW_ENTITY) {
             net.vulkanmod.visuals.shaderpack.PackEntityCapture.missed();
         }

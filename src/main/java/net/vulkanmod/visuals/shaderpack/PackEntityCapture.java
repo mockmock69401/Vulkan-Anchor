@@ -30,8 +30,8 @@ public final class PackEntityCapture {
     static final int STRIDE = 36;
     /** The most vertices a frame keeps (36 bytes each: 43 MB); a crowd beyond that is drawn in part. */
     static final int MAX_VERTICES = 1_200_000;
-    /** Kinds of batch: an entity's or a block entity's. */
-    static final int ENTITY = 0, BLOCK_ENTITY = 1;
+    /** Kinds of batch: an entity's, a block entity's, the hand's (PackHand), and PackSky's sky and sun and moon. */
+    static final int ENTITY = 0, BLOCK_ENTITY = 1, HAND = 2, SKY = 3, SKY_TEXTURED = 4;
     /** How vanilla blends a batch: not, by source alpha, additively (eyes, beams). */
     static final int OPAQUE = 0, ALPHA = 1, ADDITIVE = 2;
 
@@ -43,7 +43,9 @@ public final class PackEntityCapture {
     private static int batches;
     private static int[] first = new int[256], count = new int[256], kind = new int[256], blend = new int[256];
     private static long[] view = new long[256], sampler = new long[256];
-    private static boolean open, takes, takesBlock, blockEntities;
+    private static boolean open, takes, takesBlock, blockEntities, hand;
+    /** The hand's projection (PackHand: its own field of view, the depth scaled by MC_HAND_DEPTH). */
+    private static final Matrix4f HAND_PROJECTION = new Matrix4f();
     private static long serial = Long.MIN_VALUE;
     /** This frame's entity-format draws: kept as entities, as block entities, without a texture, and while closed (diagnostics). */
     private static final int[] seen = new int[4], lastSeen = new int[4];
@@ -61,6 +63,7 @@ public final class PackEntityCapture {
         vertices = 0;
         batches = 0;
         blockEntities = false;
+        hand = false;
         Matrix4fc modelView = PackRuntime.frameModelView();
         boolean draws = modelView != null && PackRuntime.drawsEntities();
         open = draws || modelView != null && PackRuntime.castsEntityShadows();
@@ -84,6 +87,37 @@ public final class PackEntityCapture {
         open = false;
         takes = false;
         takesBlock = false;
+        hand = false;
+    }
+
+    /**
+     * PackHand, before the pack runs: the hand's draws that follow are kept as HAND batches, in the hand's own view space (vanilla
+     * draws it with an identity model-view after its bobbing), and every draw is left out of Vulkan Anchor's picture until close().
+     * A frame whose entities were not kept starts its batches here.
+     */
+    static void openHand(Matrix4fc projection) {
+        long now = net.vulkanmod.visuals.vk.VkFrames.serial();
+        if (serial != now) {
+            vertices = 0;
+            batches = 0;
+            serial = now;
+        }
+        INV_VIEW.identity();
+        HAND_PROJECTION.set(projection);
+        hand = true;
+        open = true;
+        takes = true;
+        blockEntities = false;
+    }
+
+    /** The hand's projection of the last openHand. */
+    static Matrix4fc handProjection() {
+        return HAND_PROJECTION;
+    }
+
+    /** Drawer.draw: whether a draw that is not kept is left out of Vulkan Anchor's picture too (the hand's glint and maps). */
+    public static boolean swallows() {
+        return open && hand;
     }
 
     /** Drawer.draw: whether this draw is kept here (open and in the entity vertex format, as quads or triangles). */
@@ -107,7 +141,7 @@ public final class PackEntityCapture {
             seen[2]++;
             return;
         }
-        seen[blockEntities ? 1 : 0]++;
+        if (!hand) seen[blockEntities ? 1 : 0]++;
         if (data == null) data = MemoryUtil.memAlloc(64 * 1024);
         TO_WORLD.set(INV_VIEW).mul(modelView);
         TO_WORLD.get3x3(NORMAL);
@@ -145,7 +179,7 @@ public final class PackEntityCapture {
             }
         }
 
-        int k = blockEntities ? BLOCK_ENTITY : ENTITY;
+        int k = hand ? HAND : blockEntities ? BLOCK_ENTITY : ENTITY;
         int b = blendOf(PipelineState.blendInfo);
         long imageView = texture.getImageView(), imageSampler = texture.getSampler();
         // The same texture, kind and blending as the last batch: one draw

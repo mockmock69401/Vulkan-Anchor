@@ -233,6 +233,8 @@ public final class PackRuntime {
         VkContext.MainTarget target = VkContext.captureMainTarget();
         if (target == null || target.width() <= 0 || target.height() <= 0) return false;
         uniforms.update(mc, projection, modelView, target.width(), target.height());
+        // The hand, drawn now into the capture for gbuffers_hand (renderItemInHand then leaves its own out)
+        if (post.drawsHand()) PackHand.render();
         VkContext.endMainPass();
         try {
             post.run(VkContext.frameCommands(), target, uniforms.values(), debugShadowMap, debugView);
@@ -372,6 +374,17 @@ public final class PackRuntime {
         return post != null && post.drawsBlockEntities() && active();
     }
 
+    /** PackSky: whether a running pack draws the sky (gbuffers_skybasic or its fallback). */
+    static boolean drawsSky() {
+        return post != null && post.drawsSky() && active();
+    }
+
+    /** PackSky: the running pack's sunPathRotation in degrees (shaders' const float sunPathRotation), 0 without one. */
+    static float sunPathRotation() {
+        PackUniforms u = uniforms;
+        return u == null ? 0 : u.sunPathRotation();
+    }
+
     /** PackEntityCapture: whether a running pack's shadow map takes the entities' shadows. */
     static boolean castsEntityShadows() {
         return post != null && post.castsEntityShadows() && active();
@@ -399,5 +412,6 @@ public final class PackRuntime {
         uniforms = null;
         loadedKey = null;
         cloudsOff = false;
+        PackHand.reset();
     }
 }

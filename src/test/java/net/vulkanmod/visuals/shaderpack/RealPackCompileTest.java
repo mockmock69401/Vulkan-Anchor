@@ -79,8 +79,9 @@ class RealPackCompileTest {
             "F:/minecraft/maptest-sodium/shaderpacks/Solas-Shader-V3.9.zip"));
 
     /**
-     * The programs that draw the captured entities (gbuffers_entities, gbuffers_block or their fallbacks, and shadow) compile with
-     * their vertex stage reading PackEntityCapture's vertices.
+     * The programs that draw the captured entities (gbuffers_entities, gbuffers_block or their fallbacks, and shadow), the hand
+     * (gbuffers_hand) and PackSky's sky (gbuffers_skybasic, gbuffers_skytextured) compile with their vertex stage reading vertices
+     * in vanilla's entity layout.
      */
     @Test
     void entityProgramsCompileOverCapturedEntities() throws Exception {
@@ -96,7 +97,9 @@ class RealPackCompileTest {
             PackProperties properties = PackProperties.parse(pack.read("shaders.properties").orElse(""), macros);
             List<PackPrograms.Files> programs = PackPrograms.enabled(pack, pack.dimensionFolder("minecraft:overworld"), properties, macros);
             for (String[] chain : new String[][]{{"gbuffers_entities", "gbuffers_textured_lit", "gbuffers_textured", "gbuffers_basic"},
-                    {"gbuffers_block", "gbuffers_terrain", "gbuffers_textured_lit"}, {"shadow"}}) {
+                    {"gbuffers_block", "gbuffers_terrain", "gbuffers_textured_lit"}, {"shadow"},
+                    {"gbuffers_hand", "gbuffers_textured_lit", "gbuffers_textured", "gbuffers_basic"},
+                    {"gbuffers_skybasic", "gbuffers_basic"}, {"gbuffers_skytextured", "gbuffers_textured", "gbuffers_basic"}}) {
                 PackPrograms.Files files = null;
                 for (String name : chain) {
                     files = programs.stream().filter(f -> f.name().equals(name)).findFirst().orElse(null);

@@ -31,6 +31,9 @@ final class PackLoader {
     private static final String[] TERRAIN_FALLBACKS = {"gbuffers_terrain", "gbuffers_textured_lit", "gbuffers_textured", "gbuffers_basic"};
     private static final String[] ENTITY_FALLBACKS = {"gbuffers_entities", "gbuffers_textured_lit", "gbuffers_textured", "gbuffers_basic"};
     private static final String[] BLOCK_FALLBACKS = {"gbuffers_block", "gbuffers_terrain", "gbuffers_textured_lit", "gbuffers_textured", "gbuffers_basic"};
+    private static final String[] HAND_FALLBACKS = {"gbuffers_hand", "gbuffers_textured_lit", "gbuffers_textured", "gbuffers_basic"};
+    private static final String[] SKY_BASIC_FALLBACKS = {"gbuffers_skybasic", "gbuffers_basic"};
+    private static final String[] SKY_TEXTURED_FALLBACKS = {"gbuffers_skytextured", "gbuffers_textured", "gbuffers_basic"};
     /** One thread runs loads one after another; the translating and compiling go wide on WORKERS. */
     private static final ExecutorService LOADS = Executors.newSingleThreadExecutor(threads("Vulkan Anchor shader pack loader", Thread.NORM_PRIORITY - 1));
     private static final ExecutorService WORKERS = Executors.newFixedThreadPool(Math.max(1, Runtime.getRuntime().availableProcessors() - 2),
@@ -124,6 +127,9 @@ final class PackLoader {
         PackPrograms.Files terrainFiles = first(enabled, TERRAIN_FALLBACKS);
         PackPrograms.Files entityFiles = first(enabled, ENTITY_FALLBACKS);
         PackPrograms.Files blockFiles = first(enabled, BLOCK_FALLBACKS);
+        PackPrograms.Files handFiles = first(enabled, HAND_FALLBACKS);
+        PackPrograms.Files skyFiles = first(enabled, SKY_BASIC_FALLBACKS);
+        PackPrograms.Files skyTexturedFiles = first(enabled, SKY_TEXTURED_FALLBACKS);
         PackPrograms.Files waterFiles = enabled.stream().filter(f -> f.name().equals("gbuffers_water")).findFirst().orElse(null);
         List<PackPrograms.Files> rest = new ArrayList<>();
         for (PackPrograms.Files f : enabled) {
@@ -131,7 +137,7 @@ final class PackLoader {
         }
         // The geometry programs first, each once (gbuffers_block may fall back to the terrain's)
         List<PackPrograms.Files> geometry = new ArrayList<>();
-        for (PackPrograms.Files f : new PackPrograms.Files[]{terrainFiles, waterFiles, entityFiles, blockFiles}) {
+        for (PackPrograms.Files f : new PackPrograms.Files[]{terrainFiles, waterFiles, entityFiles, blockFiles, handFiles, skyFiles, skyTexturedFiles}) {
             if (f != null && geometry.stream().noneMatch(g -> g.name().equals(f.name()))) geometry.add(f);
         }
         List<PackPrograms.Files> all = new ArrayList<>(geometry);
@@ -163,6 +169,9 @@ final class PackLoader {
         PackPrograms.Translated water = waterFiles == null ? null : byName.get(waterFiles.name());
         PackPrograms.Translated entities = entityFiles == null ? null : byName.get(entityFiles.name());
         PackPrograms.Translated block = blockFiles == null ? null : byName.get(blockFiles.name());
+        PackPrograms.Translated hand = handFiles == null ? null : byName.get(handFiles.name());
+        PackPrograms.Translated skyBasic = skyFiles == null ? null : byName.get(skyFiles.name());
+        PackPrograms.Translated skyTextured = skyTexturedFiles == null ? null : byName.get(skyTexturedFiles.name());
         PackPrograms.Translated shadow = null;
         for (PackPrograms.Translated t : byName.values()) t.settings().forEach(settings::putIfAbsent);
         PackBlockIds blockIds = PackBlockIds.load(pack, macros, notes);
@@ -208,7 +217,7 @@ final class PackLoader {
         }
         // The entity programs' vertex stages read the captured entity vertices instead (and the shadow's, for entity shadows)
         java.util.Set<String> entityStages = new java.util.HashSet<>();
-        for (PackPrograms.Translated t : new PackPrograms.Translated[]{entities, block, shadow}) {
+        for (PackPrograms.Translated t : new PackPrograms.Translated[]{entities, block, hand, skyBasic, skyTextured, shadow}) {
             if (t == null) continue;
             PackGlslTranslator.Program p = t.program();
             String vs = p.glsl().get(PackGlslTranslator.Stage.VERTEX), fs = p.glsl().get(PackGlslTranslator.Stage.FRAGMENT);
@@ -244,7 +253,7 @@ final class PackLoader {
         long buildStart = System.nanoTime();
         int[] misses = new int[1];
         PackPrograms.Translated shadowT = shadow;
-        PackPost.Geometry programs = new PackPost.Geometry(terrain, water, entities, block);
+        PackPost.Geometry programs = new PackPost.Geometry(terrain, water, entities, block, hand, skyBasic, skyTextured);
         PackPost post = PackPrograms.withCache(spirv, () -> PackPost.create(pack, translated, shadowT, programs, blockIds.idTable(),
                 settings, properties, this.deferred, notes), misses);
         long buildMillis = (System.nanoTime() - buildStart) / 1_000_000;

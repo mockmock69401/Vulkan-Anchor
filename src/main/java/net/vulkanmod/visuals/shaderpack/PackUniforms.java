@@ -57,6 +57,11 @@ public final class PackUniforms {
         this.shadowIntervalSize = parseFloat(settings.get("shadowIntervalSize"), 2);
     }
 
+    /** The pack's sunPathRotation, degrees. */
+    float sunPathRotation() {
+        return this.sunPathRotation;
+    }
+
     static float parseFloat(String s, float fallback) {
         if (s == null) return fallback;
         try {
