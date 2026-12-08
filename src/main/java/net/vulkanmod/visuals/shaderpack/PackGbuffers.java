@@ -195,17 +195,7 @@ final class PackGbuffers {
 
     /** Each output's VkBlendFactors: its own blend.<program>.<buffer> setting, else whole; null (no blending) for an integer buffer. */
     private int[][] blends(PackProperties properties, int[] formats, String whole) {
-        int[][] blends = new int[this.outputs.length][];
-        String name = this.program.name();
-        for (int i = 0; i < this.outputs.length; i++) {
-            int b = this.outputs[i];
-            String own = properties.get("blend." + name + ".colortex" + b);
-            String alias = PackPost.alias(b);
-            if (own == null && alias != null) own = properties.get("blend." + name + "." + alias);
-            // An integer buffer cannot blend (GL ignores blending for it too)
-            blends[i] = PackVk.numeric(formats[i]) != PackVk.FLOAT ? null : PackVk.blendFactors(own != null ? own : whole);
-        }
-        return blends;
+        return PackPost.blends(properties, this.program.name(), this.outputs, formats, whole);
     }
 
     private static long module(String name, String source, PackGlslTranslator.Stage stage) throws PackPreprocessor.PackException {

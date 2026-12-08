@@ -489,7 +489,9 @@ public final class PackPost {
                 MemoryUtil.memFree(fs);
             }
             PackVk.VertexInput input = vertexInput(p);
-            pass.pipeline = PackVk.pipeline(pass.renderPass, pass.layout, pass.vert, pass.frag, pass.outputs.length, input);
+            // blend.<program> (Noble's bloom adds each upsampled tile onto the one already in colortex5)
+            pass.pipeline = PackVk.pipeline(pass.renderPass, pass.layout, pass.vert, pass.frag, pass.outputs.length, input,
+                    blends(properties, p.name(), pass.outputs, attachmentFormats, null));
             if (input.locations().length > 0) pass.vertices = vertices(p, input);
             pass.uboSize = PackUniforms.size(p.uniforms());
             pass.uboOffset = offset;
@@ -652,6 +654,23 @@ public final class PackPost {
     /** The old name of colortex b (gcolor, gdepth, ...), or null. */
     static String alias(int b) {
         return b >= 0 && b < ALIASES.length ? ALIASES[b] : null;
+    }
+
+    /**
+     * The VkBlendFactors of each of a program's outputs (spec 6.3): its own blend.&lt;program&gt;.&lt;buffer&gt; setting, else
+     * blend.&lt;program&gt;, else {@code fallback}; null (no blending) for off and for an integer buffer, which GL never blends.
+     */
+    static int[][] blends(PackProperties properties, String program, int[] outputs, int[] formats, String fallback) {
+        String whole = properties.get("blend." + program);
+        if (whole == null) whole = fallback;
+        int[][] blends = new int[outputs.length][];
+        for (int i = 0; i < outputs.length; i++) {
+            String own = properties.get("blend." + program + ".colortex" + outputs[i]);
+            String alias = alias(outputs[i]);
+            if (own == null && alias != null) own = properties.get("blend." + program + "." + alias);
+            blends[i] = PackVk.numeric(formats[i]) != PackVk.FLOAT ? null : PackVk.blendFactors(own != null ? own : whole);
+        }
+        return blends;
     }
 
     /**

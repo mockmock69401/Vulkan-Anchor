@@ -266,6 +266,16 @@ final class PackVk {
     /** As above; with keepFirst nothing is written to the first attachment (an integer buffer, which cannot blend). */
     static long pipeline(long renderPass, long layout, long vert, long frag, int attachments, VertexInput input, boolean blendFirst,
                          boolean writeDepth, boolean keepFirst) {
+        return pipeline(renderPass, layout, vert, frag, attachments, input, blendFirst, writeDepth, keepFirst, null);
+    }
+
+    /** A pack program's pipeline: each colour attachment blending by its {src, dst, srcAlpha, dstAlpha} VkBlendFactors (null: none). */
+    static long pipeline(long renderPass, long layout, long vert, long frag, int attachments, VertexInput input, int[][] blends) {
+        return pipeline(renderPass, layout, vert, frag, attachments, input, false, false, false, blends);
+    }
+
+    private static long pipeline(long renderPass, long layout, long vert, long frag, int attachments, VertexInput input, boolean blendFirst,
+                                 boolean writeDepth, boolean keepFirst, int[][] blends) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkPipelineShaderStageCreateInfo.Buffer stages = VkPipelineShaderStageCreateInfo.calloc(2, stack);
             stages.get(0).sType$Default().stage(VK_SHADER_STAGE_VERTEX_BIT).module(vert).pName(stack.UTF8("main"));
@@ -291,8 +301,13 @@ final class PackVk {
                     .depthTestEnable(writeDepth).depthWriteEnable(writeDepth).depthCompareOp(VK_COMPARE_OP_ALWAYS);
             VkPipelineColorBlendAttachmentState.Buffer blendAttachments = VkPipelineColorBlendAttachmentState.calloc(Math.max(attachments, 1), stack);
             for (int i = 0; i < attachments; i++) {
-                blendAttachments.get(i).blendEnable(false).colorWriteMask(VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT
+                int[] b = blends != null ? blends[i] : null;
+                blendAttachments.get(i).blendEnable(b != null).colorWriteMask(VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT
                         | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT);
+                if (b != null) {
+                    blendAttachments.get(i).srcColorBlendFactor(b[0]).dstColorBlendFactor(b[1]).colorBlendOp(VK_BLEND_OP_ADD)
+                            .srcAlphaBlendFactor(b[2]).dstAlphaBlendFactor(b[3]).alphaBlendOp(VK_BLEND_OP_ADD);
+                }
             }
             if (blendFirst && attachments > 0) {
                 blendAttachments.get(0).blendEnable(true).srcColorBlendFactor(VK_BLEND_FACTOR_SRC_ALPHA).dstColorBlendFactor(VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
