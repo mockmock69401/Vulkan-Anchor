@@ -50,9 +50,22 @@ public final class PackPreprocessor {
         }
     }
 
+    /**
+     * Whether packs are told they run under Iris (IS_IRIS, IRIS_VERSION and the IRIS_FEATURE_ macros of what PackPost runs: compute
+     * programs, storage buffers, custom images): the pick file's line iris=true, for trying a pack's Iris code paths.
+     */
+    static volatile boolean irisMode;
+
     /** The standard macros (spec 1.5.1) for Minecraft 1.20.1 on this system; the caller adds option macros. */
     public static Map<String, String> standardMacros() {
         Map<String, String> m = new LinkedHashMap<>();
+        if (irisMode) {
+            m.put("IS_IRIS", "");
+            m.put("IRIS_VERSION", "10811");
+            m.put("IRIS_FEATURE_COMPUTE_SHADERS", "");
+            m.put("IRIS_FEATURE_SSBO", "");
+            m.put("IRIS_FEATURE_CUSTOM_IMAGES", "");
+        }
         m.put("MC_VERSION", "12001");
         m.put("MC_GL_VERSION", "330");
         m.put("MC_GLSL_VERSION", "330");

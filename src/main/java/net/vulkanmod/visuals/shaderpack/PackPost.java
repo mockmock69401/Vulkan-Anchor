@@ -42,7 +42,7 @@ public final class PackPost {
     public static final int BUFFERS = 16;
     private static final String[] ALIASES = {"gcolor", "gdepth", "gnormal", "composite", "gaux1", "gaux2", "gaux3", "gaux4"};
     private static final int UBO_ALIGN = 256;
-    private static final Pattern PROGRAM = Pattern.compile("^(prepare|deferred|composite)(\\d*)$|^final$");
+    private static final Pattern PROGRAM = Pattern.compile("^(setup|prepare|deferred|composite)(\\d*)$|^final$");
 
     private static final String FULLSCREEN_VERT = """
             #version 450
@@ -187,6 +187,13 @@ public final class PackPost {
         int[] local;
         /** The buffers whose mipmaps are made before this pass (its colortexNMipmapEnabled). */
         int[] mipBuffers = new int[0];
+        /** Per opaque: the custom image (PackStorage, image.NAME) it writes as a storage image, else null. */
+        PackStorage.Image[] customImages = new PackStorage.Image[0];
+        /** The storage blocks' bindings (set 2), and their set layout (0 without any). */
+        int[] storageBuffers = new int[0];
+        long set2Layout;
+        /** An Iris setup program: run once, the first frame. */
+        boolean setup;
     }
 
     private final DeferredFree deferred;
@@ -224,7 +231,9 @@ public final class PackPost {
     private VkGpuBuffer[] ubos;
     private int uboTotal;
     private int width, height;
-    private boolean initialised, buffersFresh;
+    private boolean initialised, buffersFresh, setupDone;
+    /** Iris's buffer objects and custom images (bufferObject.N, image.NAME). */
+    private PackStorage objects;
     private long mainDepthView;
     private Object mainDepthIdentity;
 
@@ -261,6 +270,8 @@ public final class PackPost {
         if (!m.matches()) return Integer.MAX_VALUE;
         if (m.group(1) == null) return 3 * 1000;
         int kind = switch (m.group(1)) {
+            // Iris's setup compute programs: once, before everything (they fill lookup images and buffers)
+            case "setup" -> -1;
             case "prepare" -> 0;
             case "deferred" -> 1;
             default -> 2;
@@ -305,44 +316,45 @@ public final class PackPost {
         PackPost post = new PackPost(deferred, notes);
         PackPrograms.Translated terrain = geometry.terrain(), water = geometry.water();
         try {
+            post.objects = PackStorage.parse(properties, deferred, notes);
             post.build(pack, programs, settings, properties);
-            if (shadow != null) post.shadow = PackShadow.create(shadow, settings, properties, blockIds, deferred, notes);
+            if (shadow != null) post.shadow = PackShadow.create(shadow, settings, properties, blockIds, deferred, notes, post.objects);
             if (terrain != null) {
-                post.gbuffers = PackGbuffers.create(terrain, post.formats, properties, PackGbuffers.Geometry.TERRAIN, blockIds, deferred, notes);
+                post.gbuffers = PackGbuffers.create(terrain, post.formats, properties, PackGbuffers.Geometry.TERRAIN, blockIds, deferred, notes, post.objects);
                 if (post.gbuffers != null) for (int b : post.gbuffers.outputs()) post.used[b] = true;
             }
             // The pack's water needs its terrain's depth under it
             if (post.gbuffers != null) {
-                if (water != null) post.water = PackGbuffers.create(water, post.formats, properties, PackGbuffers.Geometry.WATER, blockIds, deferred, notes);
+                if (water != null) post.water = PackGbuffers.create(water, post.formats, properties, PackGbuffers.Geometry.WATER, blockIds, deferred, notes, post.objects);
                 // Without a gbuffers_water that runs, its terrain's program draws the water, as OptiFine's fallback (spec 2.3)
                 if (post.water == null) {
-                    post.water = PackGbuffers.create(terrain, post.formats, properties, PackGbuffers.Geometry.WATER, blockIds, deferred, notes);
+                    post.water = PackGbuffers.create(terrain, post.formats, properties, PackGbuffers.Geometry.WATER, blockIds, deferred, notes, post.objects);
                     if (post.water != null && water != null) notes.add("gbuffers_water drawn with " + terrain.program().name());
                 }
                 if (post.water != null) for (int b : post.water.outputs()) post.used[b] = true;
                 // The entities and block entities over the terrain's depth (they leave Vulkan Anchor's picture then)
                 if (geometry.entities() != null) {
                     post.entities = PackGbuffers.create(geometry.entities(), post.formats, properties, PackGbuffers.Geometry.ENTITIES, blockIds,
-                            deferred, notes);
+                            deferred, notes, post.objects);
                     if (post.entities != null) for (int b : post.entities.outputs()) post.used[b] = true;
                 }
                 if (post.entities != null && geometry.block() != null) {
                     post.blockEntities = PackGbuffers.create(geometry.block(), post.formats, properties, PackGbuffers.Geometry.BLOCK_ENTITIES,
-                            blockIds, deferred, notes);
+                            blockIds, deferred, notes, post.objects);
                     if (post.blockEntities != null) for (int b : post.blockEntities.outputs()) post.used[b] = true;
                 }
                 // The hand over them (PackHand), and the sky under everything (PackSky)
                 if (geometry.hand() != null) {
-                    post.hand = PackGbuffers.create(geometry.hand(), post.formats, properties, PackGbuffers.Geometry.HAND, blockIds, deferred, notes);
+                    post.hand = PackGbuffers.create(geometry.hand(), post.formats, properties, PackGbuffers.Geometry.HAND, blockIds, deferred, notes, post.objects);
                     if (post.hand != null) for (int b : post.hand.outputs()) post.used[b] = true;
                 }
                 if (geometry.skyBasic() != null) {
-                    post.sky = PackGbuffers.create(geometry.skyBasic(), post.formats, properties, PackGbuffers.Geometry.SKY, blockIds, deferred, notes);
+                    post.sky = PackGbuffers.create(geometry.skyBasic(), post.formats, properties, PackGbuffers.Geometry.SKY, blockIds, deferred, notes, post.objects);
                     if (post.sky != null) for (int b : post.sky.outputs()) post.used[b] = true;
                 }
                 if (post.sky != null && geometry.skyTextured() != null) {
                     post.skyTextured = PackGbuffers.create(geometry.skyTextured(), post.formats, properties, PackGbuffers.Geometry.SKY_TEXTURED,
-                            blockIds, deferred, notes);
+                            blockIds, deferred, notes, post.objects);
                     if (post.skyTextured != null) for (int b : post.skyTextured.outputs()) post.used[b] = true;
                 }
             }
@@ -409,7 +421,7 @@ public final class PackPost {
         for (PackPrograms.Translated t : sorted) {
             PackGlslTranslator.Program p = t.program();
             if (order(p.name()) == Integer.MAX_VALUE) continue;
-            String why = unsupported(p);
+            String why = unsupported(p, n -> this.objects.image(n) != null);
             if (why != null) {
                 this.notes.add(p.name() + " left out: " + why);
                 continue;
@@ -418,7 +430,10 @@ public final class PackPost {
             pass.name = p.name();
             pass.program = p;
             pass.mipBuffers = mipBuffers(t.settings());
-            pass.stage = p.name().startsWith("prepare") ? "prepare" : p.name().startsWith("deferred") ? "deferred" : "composite";
+            pass.setup = p.name().startsWith("setup");
+            pass.stage = pass.setup ? "setup" : p.name().startsWith("prepare") ? "prepare" : p.name().startsWith("deferred") ? "deferred" : "composite";
+            pass.storageBuffers = p.buffers();
+            pass.set2Layout = storageLayout(p, VK_SHADER_STAGE_ALL);
             if (p.glsl().containsKey(PackGlslTranslator.Stage.COMPUTE)) {
                 why = buildCompute(pass, t);
                 if (why != null) {
@@ -443,17 +458,21 @@ public final class PackPost {
             pass.samplerNames = new String[opaques.size()];
             pass.samplerTypes = new String[opaques.size()];
             int[] types = new int[opaques.size()];
+            pass.customImages = new PackStorage.Image[opaques.size()];
             for (int i = 0; i < opaques.size(); i++) {
                 pass.samplerBindings[i] = opaques.get(i).binding();
                 pass.samplerNames[i] = opaques.get(i).name();
                 pass.samplerTypes[i] = opaques.get(i).type();
-                types[i] = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+                // A custom image the program writes or loads (image.NAME), else a sampler
+                pass.customImages[i] = imageType(opaques.get(i).type()) ? this.objects.image(opaques.get(i).name()) : null;
+                types[i] = pass.customImages[i] != null ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
                 int buffer = bufferIndex(opaques.get(i).name());
                 if (buffer >= 0) this.used[buffer] = true;
             }
+            pass.descriptorTypes = types;
             pass.set0Layout = PackVk.setLayout(new int[]{0}, new int[]{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER});
             pass.set1Layout = PackVk.setLayout(pass.samplerBindings, types);
-            pass.layout = PackVk.pipelineLayout(pass.set0Layout, pass.set1Layout);
+            pass.layout = layout(pass.set0Layout, pass.set1Layout, pass.set2Layout);
             pass.renderPass = PackVk.renderPass(attachmentFormats);
             ByteBuffer vs = PackPrograms.compile(p.name() + ".vsh", p.glsl().get(PackGlslTranslator.Stage.VERTEX), PackGlslTranslator.Stage.VERTEX);
             try {
@@ -499,6 +518,7 @@ public final class PackPost {
         pass.samplerTypes = new String[n];
         pass.imageBuffers = new int[n];
         pass.descriptorTypes = new int[n];
+        pass.customImages = new PackStorage.Image[n];
         for (int i = 0; i < n; i++) {
             PackGlslTranslator.Opaque o = opaques.get(i);
             pass.samplerBindings[i] = o.binding();
@@ -506,8 +526,13 @@ public final class PackPost {
             pass.samplerTypes[i] = o.type();
             int image = storageImage(o);
             pass.imageBuffers[i] = image;
-            pass.descriptorTypes[i] = image >= 0 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            pass.customImages[i] = image < 0 && imageType(o.type()) ? this.objects.image(o.name()) : null;
+            boolean stored = image >= 0 || pass.customImages[i] != null;
+            pass.descriptorTypes[i] = stored ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             if (image >= 0 && !PackVk.storable(this.formats[image])) return o.name() + "'s format cannot be written as a storage image here";
+            if (pass.customImages[i] != null && !PackVk.storable(pass.customImages[i].format)) {
+                return o.name() + "'s format cannot be written as a storage image here";
+            }
             int buffer = image >= 0 ? image : bufferIndex(o.name());
             if (buffer >= 0) this.used[buffer] = true;
         }
@@ -527,7 +552,7 @@ public final class PackPost {
         }
         pass.set0Layout = PackVk.setLayout(new int[]{0}, new int[]{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER}, VK_SHADER_STAGE_COMPUTE_BIT);
         pass.set1Layout = PackVk.setLayout(pass.samplerBindings, pass.descriptorTypes, VK_SHADER_STAGE_COMPUTE_BIT);
-        pass.layout = PackVk.pipelineLayout(pass.set0Layout, pass.set1Layout);
+        pass.layout = layout(pass.set0Layout, pass.set1Layout, pass.set2Layout);
         pass.vert = module(p.name(), glsl, PackGlslTranslator.Stage.COMPUTE);
         pass.pipeline = PackVk.computePipeline(pass.layout, pass.vert);
         return null;
@@ -557,9 +582,16 @@ public final class PackPost {
 
     /** Why a program cannot run as a post pass yet, or null. */
     static String unsupported(PackGlslTranslator.Program p) {
+        return unsupported(p, name -> false);
+    }
+
+    /** As above, with the names of the pack's custom images (image.NAME), which bind as storage images in any program. */
+    static String unsupported(PackGlslTranslator.Program p, java.util.function.Predicate<String> customImage) {
         if (p.glsl().containsKey(PackGlslTranslator.Stage.COMPUTE)) {
             for (PackGlslTranslator.Opaque o : p.opaques()) {
-                if (!PackPost.sampledType(o.type()) && storageImage(o) < 0) return o.name() + " is a " + o.type() + " this cannot bind yet";
+                if (!PackPost.sampledType(o.type()) && storageImage(o) < 0 && !(imageType(o.type()) && customImage.test(o.name()))) {
+                    return o.name() + " is a " + o.type() + " this cannot bind yet";
+                }
             }
             return null;
         }
@@ -568,9 +600,25 @@ public final class PackPost {
             return "it needs a vertex and a fragment stage";
         }
         for (PackGlslTranslator.Opaque o : p.opaques()) {
-            if (!PackPost.sampledType(o.type())) return o.name() + " is a " + o.type();
+            if (!PackPost.sampledType(o.type()) && !(imageType(o.type()) && customImage.test(o.name()))) return o.name() + " is a " + o.type();
         }
         return null;
+    }
+
+    /** Whether a GLSL type is an image (image2D, uimage3D...). */
+    static boolean imageType(String type) {
+        return type.matches("[iu]?image[23]D");
+    }
+
+    /** Set 2 of a program's storage blocks (0 without any); their bindings are required of the pack's buffer objects. */
+    private long storageLayout(PackGlslTranslator.Program p, int stages) {
+        if (p.buffers().length == 0) return 0;
+        this.objects.require(p.buffers());
+        return PackStorage.setLayout(p.buffers(), stages);
+    }
+
+    private static long layout(long set0, long set1, long set2) {
+        return set2 == 0 ? PackVk.pipelineLayout(set0, set1) : PackVk.pipelineLayout(set0, set1, set2);
     }
 
     private static long module(String name, String source, PackGlslTranslator.Stage stage) throws PackPreprocessor.PackException {
@@ -910,6 +958,8 @@ public final class PackPost {
         ensureSize(target.width(), target.height());
         tick();
         if (!this.initialised) initialise(cmd);
+        this.objects.ensure(this.width, this.height);
+        this.objects.beginFrame(cmd);
         if (this.mainDepthIdentity != target.identity()) {
             long old = this.mainDepthView;
             if (old != 0) this.deferred.retire(() -> VkImage2D.destroyView(old), VkFrames.serial());
@@ -982,6 +1032,7 @@ public final class PackPost {
         boolean stopped = "gbuffers".equals(viewAfter);
         for (Pass pass : this.passes) {
             if (stopped) break;
+            if (pass.setup && this.setupDone) continue;
             // OptiFine's order: the translucent terrain after the deferred passes, before the composite ones (spec 2.1)
             if (!drewWater && order(pass.name) >= 2000) {
                 drawWater(cmd, values);
@@ -999,11 +1050,21 @@ public final class PackPost {
             }
             PackUniforms.write(mapped, pass.uboOffset, pass.program.uniforms(), values);
             long[] views = new long[pass.samplerNames.length], samplers = new long[pass.samplerNames.length];
+            int[] layouts = new int[pass.samplerNames.length];
+            boolean writesObjects = pass.storageBuffers.length > 0;
             for (int i = 0; i < pass.samplerNames.length; i++) {
+                if (pass.customImages[i] != null) {
+                    // A custom image the program writes or loads, in place
+                    views[i] = pass.customImages[i].image.view();
+                    layouts[i] = VK_IMAGE_LAYOUT_GENERAL;
+                    writesObjects = true;
+                    continue;
+                }
                 String name = pass.samplerNames[i], type = pass.samplerTypes[i];
                 long[] bound = bind(cmd, pass.stage, name, type, () -> resolve(name, type));
                 views[i] = bound[0];
                 samplers[i] = bound[1];
+                layouts[i] = PackVk.GENERAL_VIEWS.contains(views[i]) ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
             }
             long[] attachments = new long[pass.outputs.length];
             for (int i = 0; i < pass.outputs.length; i++) {
@@ -1014,7 +1075,8 @@ public final class PackPost {
             long set0 = VkDescriptorRing.INSTANCE.allocate(pass.set0Layout);
             PackVk.writeUniform(set0, 0, ubo.handle(), pass.uboOffset, pass.uboSize);
             long set1 = VkDescriptorRing.INSTANCE.allocate(pass.set1Layout);
-            PackVk.writeSamplers(set1, pass.samplerBindings, views, samplers);
+            PackVk.writeDescriptors(set1, pass.samplerBindings, pass.descriptorTypes, views, samplers, layouts);
+            long set2 = pass.set2Layout != 0 ? this.objects.set(pass.set2Layout, pass.storageBuffers) : 0;
             // A program draws at the size of the buffers it writes (size.buffer); OptiFine asks them to share one
             int w = pass.last ? this.width : this.bufferWidth[pass.outputs[0]], h = pass.last ? this.height : this.bufferHeight[pass.outputs[0]];
             for (int b : pass.outputs) {
@@ -1027,11 +1089,13 @@ public final class PackPost {
             PackVk.viewport(cmd, w, h);
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pass.pipeline);
             try (MemoryStack stack = MemoryStack.stackPush()) {
-                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pass.layout, 0, stack.longs(set0, set1), null);
+                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pass.layout, 0,
+                        set2 != 0 ? stack.longs(set0, set1, set2) : stack.longs(set0, set1), null);
                 if (pass.vertices != null) vkCmdBindVertexBuffers(cmd, 0, stack.longs(pass.vertices.handle()), stack.longs(0));
             }
             vkCmdDraw(cmd, 4, 1, 0, 0);
             vkCmdEndRenderPass(cmd);
+            if (writesObjects) PackStorage.barrier(cmd);
             for (int i = 0; i < pass.outputs.length; i++) {
                 if (pass.last) {
                     this.finalImage.assumeLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
@@ -1045,6 +1109,7 @@ public final class PackPost {
             stopped = pass.name.equals(viewAfter);
         }
 
+        this.setupDone = true;
         if (!drewWater) drawWater(cmd, values);
         // Without a final program, colortex0 is what reaches the screen (spec 2.1 row 9)
         VkImage2D source = viewAfter != null ? this.images[viewBuffer][this.main[viewBuffer]]
@@ -1088,6 +1153,11 @@ public final class PackPost {
         int[] layouts = new int[n];
         List<VkImage2D> written = new ArrayList<>();
         for (int i = 0; i < n; i++) {
+            if (pass.customImages[i] != null) {
+                views[i] = pass.customImages[i].image.view();
+                layouts[i] = VK_IMAGE_LAYOUT_GENERAL;
+                continue;
+            }
             int b = pass.imageBuffers[i];
             if (b < 0 || this.images[b] == null) continue;
             VkImage2D image = this.images[b][this.main[b]];
@@ -1102,6 +1172,7 @@ public final class PackPost {
             layouts[i] = VK_IMAGE_LAYOUT_GENERAL;
         }
         for (int i = 0; i < n; i++) {
+            if (pass.customImages[i] != null) continue;
             if (pass.imageBuffers[i] >= 0) {
                 if (views[i] == 0) {
                     // A colorimg of a buffer nothing made: the black dummy cannot be stored to, so the pass is skipped
@@ -1120,7 +1191,7 @@ public final class PackPost {
                 long[] bound = bind(cmd, pass.stage, name, type, () -> resolve(name, type));
                 views[i] = bound[0];
                 samplers[i] = bound[1];
-                layouts[i] = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+                layouts[i] = PackVk.GENERAL_VIEWS.contains(views[i]) ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
             }
         }
         long set0 = VkDescriptorRing.INSTANCE.allocate(pass.set0Layout);
@@ -1130,11 +1201,13 @@ public final class PackPost {
         int[] groups = pass.groups != null ? pass.groups : new int[]{
                 Math.max(1, (int) Math.ceil(this.width * pass.renderScale[0] / pass.local[0])),
                 Math.max(1, (int) Math.ceil(this.height * pass.renderScale[1] / pass.local[1])), 1};
+        long set2 = pass.set2Layout != 0 ? this.objects.set(pass.set2Layout, pass.storageBuffers) : 0;
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pass.pipeline);
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pass.layout, 0, stack.longs(set0, set1), null);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pass.layout, 0, set2 != 0 ? stack.longs(set0, set1, set2) : stack.longs(set0, set1), null);
         }
         vkCmdDispatch(cmd, groups[0], groups[1], groups[2]);
+        PackStorage.barrier(cmd);
         for (VkImage2D image : written) {
             image.transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
                     VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
@@ -1243,6 +1316,9 @@ public final class PackPost {
      * else what {@code fallback} gives with the usual sampler; a 3D sampler with no texture reads black.
      */
     private long[] bind(VkCommandBuffer cmd, String stage, String name, String type, java.util.function.Supplier<VkImage2D> fallback) {
+        // A custom image's sampler (image.NAME's), read in GENERAL where it stays
+        PackStorage.Image sampled = this.objects == null ? null : this.objects.sampled(name);
+        if (sampled != null && sampled.image != null) return new long[]{sampled.image.sampledView(), sampler(name, type)};
         String suffix = type.equals("sampler3D") ? ":3d" : "";
         int buffer = bufferIndex(name);
         String canonical = buffer >= 0 ? "colortex" + buffer : name;
@@ -1368,6 +1444,8 @@ public final class PackPost {
         this.entities = null;
         if (this.blockEntities != null) this.blockEntities.free();
         this.blockEntities = null;
+        if (this.objects != null) this.objects.free();
+        this.objects = null;
         for (PackGbuffers g : new PackGbuffers[]{this.hand, this.sky, this.skyTextured}) if (g != null) g.free();
         this.hand = null;
         this.sky = null;
@@ -1405,6 +1483,7 @@ public final class PackPost {
                 vkDestroyPipelineLayout(device, p.layout, null);
                 vkDestroyDescriptorSetLayout(device, p.set0Layout, null);
                 vkDestroyDescriptorSetLayout(device, p.set1Layout, null);
+                if (p.set2Layout != 0) vkDestroyDescriptorSetLayout(device, p.set2Layout, null);
                 vkDestroyRenderPass(device, p.renderPass, null);
                 vkDestroyShaderModule(device, p.vert, null);
                 vkDestroyShaderModule(device, p.frag, null);

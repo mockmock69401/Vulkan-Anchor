@@ -407,13 +407,16 @@ final class PackVk {
         }
     }
 
+    /** Sampled views of images kept in the GENERAL layout (PackStorage's custom images): their descriptors say GENERAL. */
+    static final java.util.Set<Long> GENERAL_VIEWS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
     static void writeSamplers(long set, int[] bindings, long[] views, long[] samplers) {
         if (bindings.length == 0) return;
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkWriteDescriptorSet.Buffer w = VkWriteDescriptorSet.calloc(bindings.length, stack);
             for (int i = 0; i < bindings.length; i++) {
                 VkDescriptorImageInfo.Buffer image = VkDescriptorImageInfo.calloc(1, stack).sampler(samplers[i]).imageView(views[i])
-                        .imageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+                        .imageLayout(GENERAL_VIEWS.contains(views[i]) ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
                 w.get(i).sType$Default().dstSet(set).dstBinding(bindings[i]).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
                         .descriptorCount(1).pImageInfo(image);
             }

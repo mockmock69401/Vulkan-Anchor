@@ -83,6 +83,9 @@ final class PackGbuffers {
     private int width, height;
     private final Map<String, Long> framebuffers = new HashMap<>();
     private int lastDraws;
+    /** The pack's buffer objects and their set 2 layout (0 when the program declares no storage block). */
+    private PackStorage objects;
+    private long set2Layout;
 
     private PackGbuffers(DeferredFree deferred, PackGlslTranslator.Program program, Geometry geometry, int[] blockIds) {
         this.deferred = deferred;
@@ -109,7 +112,7 @@ final class PackGbuffers {
      * null with a note when it cannot run. blockIds are the pack's block IDs by vertex index (PackBlockIds.idTable).
      */
     static PackGbuffers create(PackPrograms.Translated translated, int[] bufferFormats, PackProperties properties, Geometry geometry,
-                               int[] blockIds, DeferredFree deferred, List<String> notes) {
+                               int[] blockIds, DeferredFree deferred, List<String> notes, PackStorage objects) {
         PackGlslTranslator.Program p = translated.program();
         String why = geometry.entities() ? null : PackTerrainDraw.unsupported();
         if (why == null && p.glsl().containsKey(PackGlslTranslator.Stage.GEOMETRY)) why = "geometry stages are not run yet";
@@ -129,6 +132,7 @@ final class PackGbuffers {
             return null;
         }
         PackGbuffers g = new PackGbuffers(deferred, p, geometry, blockIds);
+        g.objects = objects;
         try {
             g.build(bufferFormats, properties);
             return g;
@@ -152,7 +156,13 @@ final class PackGbuffers {
         java.util.Arrays.fill(types, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
         this.set0Layout = PackVk.setLayout(new int[]{0}, new int[]{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER});
         this.set1Layout = PackVk.setLayout(this.samplerBindings, types);
-        this.layout = PackVk.pipelineLayout(PackTerrainGlsl.PUSH_BYTES, this.set0Layout, this.set1Layout);
+        // The pack's storage blocks in set 2 (PackStorage)
+        if (this.program.buffers().length > 0 && this.objects != null) {
+            this.objects.require(this.program.buffers());
+            this.set2Layout = PackStorage.setLayout(this.program.buffers(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
+        }
+        this.layout = this.set2Layout == 0 ? PackVk.pipelineLayout(PackTerrainGlsl.PUSH_BYTES, this.set0Layout, this.set1Layout)
+                : PackVk.pipelineLayout(PackTerrainGlsl.PUSH_BYTES, this.set0Layout, this.set1Layout, this.set2Layout);
         String vs = this.program.glsl().get(PackGlslTranslator.Stage.VERTEX);
         String fs = this.program.glsl().get(PackGlslTranslator.Stage.FRAGMENT);
         if (this.geometry.entities()) {
@@ -297,6 +307,12 @@ final class PackGbuffers {
         java.util.Arrays.fill(clears, new float[4]);
         PackVk.beginClearingPass(cmd, this.renderPass, framebuffer, this.width, this.height, clears);
         PackVk.viewport(cmd, this.width, this.height);
+        if (this.set2Layout != 0) {
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.layout, 2,
+                        stack.longs(this.objects.set(this.set2Layout, this.program.buffers())), null);
+            }
+        }
         this.lastDraws = 0;
         double[] cam = values.get("cameraPosition");
         if (entities != null) {
@@ -331,6 +347,7 @@ final class PackGbuffers {
         VkGpuBuffer[] ubos = this.ubos;
         PackEntityDraw.Buffers vertexBuffers = this.vertexBuffers;
         long[] blendPipelines = this.blendPipelines.clone();
+        long set2 = this.set2Layout;
         long renderPass = this.renderPass, set0 = this.set0Layout, set1 = this.set1Layout, layout = this.layout,
                 pipeline = this.pipeline, vert = this.vert, frag = this.frag, sampler = this.atlasSampler;
         this.deferred.retire(() -> {
@@ -341,6 +358,7 @@ final class PackGbuffers {
             if (layout != 0) vkDestroyPipelineLayout(device, layout, null);
             if (set0 != 0) vkDestroyDescriptorSetLayout(device, set0, null);
             if (set1 != 0) vkDestroyDescriptorSetLayout(device, set1, null);
+            if (set2 != 0) vkDestroyDescriptorSetLayout(device, set2, null);
             if (renderPass != 0) vkDestroyRenderPass(device, renderPass, null);
             if (vert != 0) vkDestroyShaderModule(device, vert, null);
             if (frag != 0) vkDestroyShaderModule(device, frag, null);

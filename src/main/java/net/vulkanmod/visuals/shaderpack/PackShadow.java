@@ -61,6 +61,10 @@ final class PackShadow {
     private int uboSize;
     private int lastDraws, lastEntityDraws;
 
+    /** The pack's buffer objects and their set 2 layout (0 when the program declares no storage block). */
+    private PackStorage objects;
+    private long set2Layout;
+
     private PackShadow(DeferredFree deferred, PackGlslTranslator.Program program, Map<String, String> settings, PackProperties properties,
                        int[] blockIds) {
         this.blockIds = blockIds;
@@ -97,7 +101,7 @@ final class PackShadow {
 
     /** The shadow pass of a translated {@code shadow} program, or null (with a note) when it cannot run. */
     static PackShadow create(PackPrograms.Translated translated, Map<String, String> settings, PackProperties properties, int[] blockIds,
-                             DeferredFree deferred, List<String> notes) {
+                             DeferredFree deferred, List<String> notes, PackStorage objects) {
         PackGlslTranslator.Program p = translated.program();
         String why = unsupported(p);
         if (why != null) {
@@ -107,6 +111,7 @@ final class PackShadow {
         PackShadow shadow = null;
         try {
             shadow = new PackShadow(deferred, p, settings, properties, blockIds);
+            shadow.objects = objects;
             shadow.build(settings, notes);
             return shadow;
         } catch (RuntimeException | PackPreprocessor.PackException e) {
@@ -156,7 +161,13 @@ final class PackShadow {
         java.util.Arrays.fill(types, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
         this.set0Layout = PackVk.setLayout(new int[]{0}, new int[]{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER});
         this.set1Layout = PackVk.setLayout(this.samplerBindings, types);
-        this.layout = PackVk.pipelineLayout(PackTerrainGlsl.PUSH_BYTES, this.set0Layout, this.set1Layout);
+        // The pack's storage blocks in set 2 (PackStorage)
+        if (this.program.buffers().length > 0 && this.objects != null) {
+            this.objects.require(this.program.buffers());
+            this.set2Layout = PackStorage.setLayout(this.program.buffers(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
+        }
+        this.layout = this.set2Layout == 0 ? PackVk.pipelineLayout(PackTerrainGlsl.PUSH_BYTES, this.set0Layout, this.set1Layout)
+                : PackVk.pipelineLayout(PackTerrainGlsl.PUSH_BYTES, this.set0Layout, this.set1Layout, this.set2Layout);
         String vs = PackTerrainGlsl.vertex(this.program.glsl().get(PackGlslTranslator.Stage.VERTEX), this.blockIds);
         String fs = PackTerrainGlsl.fragment(this.program.glsl().get(PackGlslTranslator.Stage.FRAGMENT));
         this.vert = module("shadow.vsh", vs, PackGlslTranslator.Stage.VERTEX);
@@ -264,6 +275,12 @@ final class PackShadow {
         }
         PackVk.beginClearingPass(cmd, this.renderPass, this.framebuffer, this.resolution, this.resolution, this.clearColours);
         PackVk.viewport(cmd, this.resolution, this.resolution);
+        if (this.set2Layout != 0) {
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.layout, 2,
+                        stack.longs(this.objects.set(this.set2Layout, this.program.buffers())), null);
+            }
+        }
         this.lastDraws = 0;
         if (atlas != 0) {
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.pipeline);
@@ -352,6 +369,7 @@ final class PackShadow {
         VkImage2D depth = this.depth;
         VkImage2D[] colours = this.colours.clone();
         VkGpuBuffer[] ubos = this.ubos;
+        long set2 = this.set2Layout;
         long renderPass = this.renderPass, framebuffer = this.framebuffer, set0 = this.set0Layout, set1 = this.set1Layout, layout = this.layout,
                 pipeline = this.pipeline, vert = this.vert, frag = this.frag, sampler = this.atlasSampler,
                 entityPipeline = this.entityPipeline, entityVert = this.entityVert;
@@ -365,6 +383,7 @@ final class PackShadow {
             if (layout != 0) vkDestroyPipelineLayout(device, layout, null);
             if (set0 != 0) vkDestroyDescriptorSetLayout(device, set0, null);
             if (set1 != 0) vkDestroyDescriptorSetLayout(device, set1, null);
+            if (set2 != 0) vkDestroyDescriptorSetLayout(device, set2, null);
             if (framebuffer != 0) vkDestroyFramebuffer(device, framebuffer, null);
             if (renderPass != 0) vkDestroyRenderPass(device, renderPass, null);
             if (vert != 0) vkDestroyShaderModule(device, vert, null);

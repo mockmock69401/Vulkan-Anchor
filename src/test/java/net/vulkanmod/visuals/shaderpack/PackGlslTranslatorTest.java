@@ -133,4 +133,71 @@ class PackGlslTranslatorTest {
         // And the terrain draw's alpha-test wrapper keeps it
         org.lwjgl.system.MemoryUtil.memFree(PackPrograms.compile("depth.fsh", PackTerrainGlsl.fragment(frag), PackGlslTranslator.Stage.FRAGMENT));
     }
+
+    /** A function nothing calls is dropped before compiling, with what only it called: Arc keeps one that reads an undeclared name. */
+    @Test
+    void uncalledFunctionsAreDropped() throws Exception {
+        ShaderPack pack = ShaderPack.of("dead", Map.of(
+                "composite.vsh", "#version 330 compatibility\nout vec2 uv;\nvoid main() { gl_Position = ftransform(); uv = gl_MultiTexCoord0.xy; }\n",
+                "composite.fsh", """
+                        #version 330 compatibility
+                        in vec2 uv;
+                        float helper(float x);
+                        float helper(float x) { return x * lightPos.x; }
+                        float broken(vec3 p) { return helper(length(p)); }
+                        float used(float x) { return x * 2.0; }
+                        void main() { gl_FragData[0] = vec4(used(uv.x)); }
+                        """));
+        Map<String, String> macros = PackPreprocessor.standardMacros();
+        String folder = pack.dimensionFolder("minecraft:overworld");
+        PackPrograms.Files files = PackPrograms.enabled(pack, folder, PackProperties.parse("", macros), macros).stream()
+                .filter(f -> f.name().equals("composite")).findFirst().orElseThrow();
+        PackPrograms.Compiled c = PackPrograms.load(pack, files, PackPreprocessor.standardMacros());
+        c.spirv().values().forEach(org.lwjgl.system.MemoryUtil::memFree);
+        String frag = c.program().glsl().get(PackGlslTranslator.Stage.FRAGMENT);
+        assertTrue(frag.contains("used(") && !frag.contains("broken") && !frag.contains("helper"), frag);
+    }
+
+    /**
+     * Iris's storage blocks move to set 2 at their binding (the uniform block holds set 0 binding 0), and a custom image and its
+     * sampler bind in set 1: a setup compute program writing both and a composite reading them compile.
+     */
+    @Test
+    void storageBlocksAndCustomImagesCompile() throws Exception {
+        String common = """
+                layout(std430, binding = 0) buffer environmentData { vec4 skyColour; float exposure; };
+                layout(std430, binding = 3) restrict buffer lights { uint count; uint ids[]; } lightList;
+                """;
+        ShaderPack pack = ShaderPack.of("storage", Map.of(
+                "setup.csh", "#version 430\nlayout(local_size_x = 8, local_size_y = 8) in;\nconst ivec3 workGroups = ivec3(4, 4, 1);\n" + common + """
+                        layout(rgba16f) uniform image2D skyViewLUT;
+                        void main() {
+                            imageStore(skyViewLUT, ivec2(gl_GlobalInvocationID.xy), vec4(1.0));
+                            exposure = 1.0;
+                            atomicAdd(lightList.count, 1u);
+                        }
+                        """,
+                "composite.vsh", "#version 330 compatibility\nout vec2 uv;\nvoid main() { gl_Position = ftransform(); uv = gl_MultiTexCoord0.xy; }\n",
+                "composite.fsh", "#version 430 compatibility\nin vec2 uv;\nuniform sampler2D skyViewLUTTex;\n" + common + """
+                        void main() { gl_FragData[0] = texture(skyViewLUTTex, uv) * exposure + skyColour; }
+                        """));
+        Map<String, String> macros = PackPreprocessor.standardMacros();
+        String folder = pack.dimensionFolder("minecraft:overworld");
+        PackProperties properties = PackProperties.parse("image.skyViewLUT = skyViewLUTTex RGBA RGBA16F HALF_FLOAT false false 200 200\n"
+                + "bufferObject.0 = 32\nbufferObject.3 = 4096\n", macros);
+        for (PackPrograms.Files files : PackPrograms.enabled(pack, folder, properties, macros)) {
+            PackPrograms.Compiled c = PackPrograms.load(pack, files, PackPreprocessor.standardMacros());
+            c.spirv().values().forEach(org.lwjgl.system.MemoryUtil::memFree);
+            PackGlslTranslator.Program p = c.program();
+            assertEquals(java.util.List.of(0, 3), java.util.Arrays.stream(p.buffers()).boxed().toList(), files.name());
+            for (String glsl : p.glsl().values()) {
+                if (glsl.contains("environmentData")) assertTrue(glsl.contains("layout(std430, binding = 0, set = 2)"), glsl);
+                if (glsl.contains("lights {")) assertTrue(glsl.contains("layout(std430, binding = 3, set = 2)"), glsl);
+            }
+            assertEquals(null, PackPost.unsupported(p, n -> properties.get("image." + n) != null), files.name());
+        }
+        assertEquals("debug is a image2D", PackPost.unsupported(new PackGlslTranslator.Program("composite", Map.of(
+                PackGlslTranslator.Stage.VERTEX, "", PackGlslTranslator.Stage.FRAGMENT, ""), java.util.List.of(),
+                java.util.List.of(new PackGlslTranslator.Opaque("debug", "image2D", 0)), new int[0], Map.of(), Map.of(), java.util.List.of())));
+    }
 }

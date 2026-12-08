@@ -161,14 +161,16 @@ public final class PackRuntime {
             String[] lines = Files.exists(file) ? Files.readString(file).strip().split("\\R") : new String[]{""};
             String name = lines[0].strip();
             pick = name.isEmpty() ? null : name;
-            boolean debug = false;
+            boolean debug = false, iris = false;
             String view = null;
             for (int i = 1; i < lines.length; i++) {
                 String line = lines[i].strip();
                 debug |= line.equals("debug=shadowmap");
+                iris |= line.equals("iris=true");
                 if (line.startsWith("debug=view:")) view = line.substring("debug=view:".length());
             }
             debugShadowMap = debug;
+            PackPreprocessor.irisMode = iris;
             debugView = view;
         } catch (java.io.IOException | RuntimeException e) {
             pick = null;

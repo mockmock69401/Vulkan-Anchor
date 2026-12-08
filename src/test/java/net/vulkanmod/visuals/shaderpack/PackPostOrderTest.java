@@ -12,12 +12,12 @@ class PackPostOrderTest {
     @Test
     void computeStagesRunBeforeTheirProgramsDraw() {
         List<String> names = new ArrayList<>(List.of("final", "composite2", "composite10", "composite2_a.csh", "deferred", "composite2.csh",
-                "prepare.csh", "composite99.csh", "composite99", "composite", "prepare1"));
+                "prepare.csh", "composite99.csh", "composite99", "composite", "prepare1", "setup1.csh", "setup.csh"));
         names.sort(java.util.Comparator.comparingLong(PackPost::passKey));
-        assertEquals(List.of("prepare.csh", "prepare1", "deferred", "composite", "composite2.csh", "composite2_a.csh", "composite2",
-                "composite10", "composite99.csh", "composite99", "final"), names);
+        assertEquals(List.of("setup.csh", "setup1.csh", "prepare.csh", "prepare1", "deferred", "composite", "composite2.csh", "composite2_a.csh",
+                "composite2", "composite10", "composite99.csh", "composite99", "final"), names);
         assertEquals(Long.MAX_VALUE, PackPost.passKey("shadowcomp.csh"));
-        assertEquals(Long.MAX_VALUE, PackPost.passKey("setup.csh"));
+        assertEquals(Long.MAX_VALUE, PackPost.passKey("begin.csh"));
     }
 
     @Test

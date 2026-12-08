@@ -51,9 +51,22 @@ public final class PackGlslTranslator {
     public record Opaque(String name, String type, int binding) {
     }
 
+    /**
+     * A translated program. {@code buffers} are the bindings of the shader storage blocks it declares (Iris's bufferObject.N), moved
+     * to set 2 at the same binding.
+     */
     public record Program(String name, Map<Stage, String> glsl, List<Uniform> uniforms, List<Opaque> opaques, int[] renderTargets,
-                          Map<String, Integer> attributes, Map<String, String> attributeTypes, List<String> notes) {
+                          Map<String, Integer> attributes, Map<String, String> attributeTypes, List<String> notes, int[] buffers) {
+        public Program(String name, Map<Stage, String> glsl, List<Uniform> uniforms, List<Opaque> opaques, int[] renderTargets,
+                       Map<String, Integer> attributes, Map<String, String> attributeTypes, List<String> notes) {
+            this(name, glsl, uniforms, opaques, renderTargets, attributes, attributeTypes, notes, new int[0]);
+        }
     }
+
+    /** A block's head (its text before '{') that makes it a shader storage block, and its layout qualifier. */
+    private static final Pattern BUFFER_HEAD = Pattern.compile("\\bbuffer\\s+\\w+\\s*$");
+    private static final Pattern LAYOUT_QUALIFIER = Pattern.compile("layout\\s*\\(([^)]*)\\)");
+    private static final Pattern BINDING = Pattern.compile("\\bbinding\\s*=\\s*(\\d+)");
 
     /** The vertex inputs and their locations: the compatibility attributes as ours, then the core and the pack-specific names. */
     public static final Map<String, Integer> ATTRIBUTES = Map.ofEntries(
@@ -183,7 +196,11 @@ public final class PackGlslTranslator {
     public static Program translate(String name, Map<Stage, String> stages) throws PackPreprocessor.PackException {
         List<String> notes = new ArrayList<>();
         Map<Stage, List<Item>> parsed = new EnumMap<>(Stage.class);
-        for (Map.Entry<Stage, String> e : stages.entrySet()) parsed.put(e.getKey(), split(e.getValue()));
+        for (Map.Entry<Stage, String> e : stages.entrySet()) {
+            List<Item> items = split(e.getValue());
+            dropUncalledFunctions(items);
+            parsed.put(e.getKey(), items);
+        }
 
         // Pass 1: the program's uniforms, opaque bindings and varying names, across its stages.
         Map<String, Uniform> uniforms = new LinkedHashMap<>();
@@ -309,7 +326,16 @@ public final class PackGlslTranslator {
             out.put(stage, so.text);
             if (stage == Stage.FRAGMENT) renderTargets = so.renderTargets;
         }
-        return new Program(name, out, blockUniforms, List.copyOf(opaques.values()), renderTargets, attributes, attributeTypes, notes);
+        java.util.TreeSet<Integer> buffers = new java.util.TreeSet<>();
+        for (List<Item> items : parsed.values()) {
+            for (Item item : items) {
+                if (item.kind != Kind.BLOCK) continue;
+                int binding = storageBinding(item.text);
+                if (binding >= 0) buffers.add(binding);
+            }
+        }
+        return new Program(name, out, blockUniforms, List.copyOf(opaques.values()), renderTargets, attributes, attributeTypes, notes,
+                buffers.stream().mapToInt(Integer::intValue).toArray());
     }
 
     private record StageOutput(String text, int[] renderTargets) {
@@ -335,7 +361,7 @@ public final class PackGlslTranslator {
                         body.append(item.text).append('\n');
                     }
                 }
-                case BLOCK -> body.append(item.text).append('\n');
+                case BLOCK -> body.append(storageBlock(item.text)).append('\n');
                 case DECLARATION -> {
                     Decl d = parseDecl(item.text);
                     if (d == null) {
@@ -510,6 +536,44 @@ public final class PackGlslTranslator {
         };
     }
 
+    /**
+     * A shader storage block in set 2 at its binding (0 without one), where PackPost binds the pack's buffer objects; any other
+     * block as it is.
+     */
+    static String storageBlock(String text) {
+        int brace = text.indexOf('{');
+        if (brace < 0 || !BUFFER_HEAD.matcher(text.substring(0, brace)).find()) return text;
+        String head = text.substring(0, brace);
+        Matcher layout = LAYOUT_QUALIFIER.matcher(head);
+        boolean has = layout.find();
+        List<String> parts = new ArrayList<>();
+        boolean bound = false;
+        if (has) {
+            for (String p : splitTopLevel(layout.group(1), ',')) {
+                String t = p.trim();
+                if (t.startsWith("set")) continue;
+                bound |= t.startsWith("binding");
+                if (!t.isEmpty()) parts.add(t);
+            }
+        }
+        if (!bound) parts.add("binding = 0");
+        parts.add("set = 2");
+        String qualifier = "layout(" + String.join(", ", parts) + ")";
+        String newHead = has ? head.substring(0, layout.start()) + qualifier + head.substring(layout.end()) : qualifier + " " + head.stripLeading();
+        return newHead + text.substring(brace);
+    }
+
+    /** A storage block's binding (0 without one), or -1 for another block. */
+    static int storageBinding(String text) {
+        int brace = text.indexOf('{');
+        if (brace < 0) return -1;
+        String head = text.substring(0, brace);
+        if (!BUFFER_HEAD.matcher(head).find()) return -1;
+        Matcher layout = LAYOUT_QUALIFIER.matcher(head);
+        Matcher b = layout.find() ? BINDING.matcher(layout.group(1)) : null;
+        return b != null && b.find() ? Integer.parseInt(b.group(1)) : 0;
+    }
+
     private static String layout(String existing, String add) {
         if (existing == null || existing.isBlank()) return "layout(" + add + ") ";
         return "layout(" + existing + ", " + add + ") ";
@@ -662,6 +726,69 @@ public final class PackGlslTranslator {
         }
         out.add(s.substring(start));
         return out;
+    }
+
+    private static final Pattern CALL = Pattern.compile("\\b([A-Za-z_]\\w*)\\s*\\(");
+    private static final Pattern PROTOTYPE = Pattern.compile("^\\s*(?:\\w+\\s+)+(\\w+)\\s*\\([^;{=]*\\)\\s*;\\s*$");
+
+    /**
+     * Removes the functions nothing calls (and their prototypes), until none is left. A pack may keep a function its stage never
+     * calls that does not compile (Arc's lightning.glsl reads an undeclared lightPos under IS_IRIS): GL drivers that drop dead code
+     * first let it through, glslang does not.
+     */
+    static void dropUncalledFunctions(List<Item> items) {
+        int n = items.size();
+        String[] defined = new String[n];
+        List<Set<String>> calls = new ArrayList<>(n);
+        Map<String, Integer> callers = new LinkedHashMap<>();
+        for (int i = 0; i < n; i++) {
+            Item item = items.get(i);
+            String body = item.text;
+            if (item.kind == Kind.BLOCK && item.text.trim().endsWith("}")) {
+                int brace = item.text.indexOf('{');
+                String head = item.text.substring(0, brace).replaceAll("layout\\s*\\([^)]*\\)", "");
+                int paren = head.indexOf('(');
+                if (paren > 0 && head.indexOf('=') < 0) {
+                    Matcher m = Pattern.compile("(\\w+)\\s*$").matcher(head.substring(0, paren));
+                    if (m.find()) {
+                        defined[i] = m.group(1);
+                        body = item.text.substring(brace);
+                    }
+                }
+            } else if (item.kind == Kind.DECLARATION && PROTOTYPE.matcher(item.text).matches()) {
+                calls.add(Set.of());
+                continue;
+            }
+            Set<String> called = new LinkedHashSet<>();
+            Matcher m = CALL.matcher(body);
+            while (m.find()) called.add(m.group(1));
+            calls.add(called);
+            for (String c : called) callers.merge(c, 1, Integer::sum);
+        }
+        boolean[] dropped = new boolean[n];
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            for (int i = 0; i < n; i++) {
+                if (dropped[i] || defined[i] == null || defined[i].equals("main")) continue;
+                if (callers.getOrDefault(defined[i], 0) > 0) continue;
+                dropped[i] = true;
+                changed = true;
+                for (String c : calls.get(i)) callers.merge(c, -1, Integer::sum);
+            }
+        }
+        Set<String> gone = new java.util.HashSet<>();
+        for (int i = 0; i < n; i++) if (dropped[i]) gone.add(defined[i]);
+        for (int i = 0; i < n; i++) if (defined[i] != null && !dropped[i]) gone.remove(defined[i]);
+        if (gone.isEmpty()) return;
+        for (int i = n - 1; i >= 0; i--) {
+            Item item = items.get(i);
+            if (dropped[i]) items.remove(i);
+            else if (item.kind == Kind.DECLARATION) {
+                Matcher pm = PROTOTYPE.matcher(item.text);
+                if (pm.matches() && gone.contains(pm.group(1))) items.remove(i);
+            }
+        }
     }
 
     /** Splits preprocessed GLSL into its top-level items. */

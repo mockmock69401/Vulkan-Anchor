@@ -193,7 +193,7 @@ final class PackLoader {
         List<Source> sources = new ArrayList<>();
         for (PackPrograms.Translated t : translated) {
             PackGlslTranslator.Program p = t.program();
-            if (PackPost.unsupported(p) != null) continue;
+            if (PackPost.unsupported(p, n -> properties.get("image." + n) != null) != null) continue;
             if (p.glsl().containsKey(PackGlslTranslator.Stage.COMPUTE)) {
                 sources.add(new Source(p.name(), p.glsl().get(PackGlslTranslator.Stage.COMPUTE), PackGlslTranslator.Stage.COMPUTE));
                 continue;
