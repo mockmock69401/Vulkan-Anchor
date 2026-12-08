@@ -269,7 +269,8 @@ public final class PackPost {
     /**
      * The pass order of spec 2.1: prepare, deferred, composite (each by number), then final. A compute program (name.csh,
      * name_a.csh to name_z.csh) has its program's place. Iris's setup (once) and begin compute programs come before the shadow
-     * pass, its shadowcomp compute programs after it and before the gbuffers; a begin or shadowcomp program that draws is not run.
+     * pass, its shadowcomp compute programs after it, then the prepare programs, all before the gbuffers; a begin or shadowcomp
+     * program that draws is not run.
      */
     static int order(String name) {
         Matcher m = PROGRAM.matcher(programBase(name));
@@ -1022,6 +1023,17 @@ public final class PackPost {
         dispatchEarly(cmd, mapped, ubo, values, Integer.MIN_VALUE, -1000);
         if (this.shadow != null) drawShadow(cmd, values);
         dispatchEarly(cmd, mapped, ubo, values, -1000, 0);
+        // OptiFine's and Iris's prepare programs come before the gbuffers too (Noble's water reads the light its prepare.csh works
+        // out; MakeUp's prepare draws its sky into colortex1, where the terrain then goes)
+        for (Pass pass : this.passes) {
+            int o = order(pass.name);
+            if (o < 0 || o >= 1000) continue;
+            showMips(cmd, pass);
+            if (pass.compute) dispatch(cmd, pass, mapped, ubo, values);
+            else drawPass(cmd, pass, mapped, ubo, values);
+        }
+        this.mipsShown = new int[0];
+        colour0 = this.images[0][this.main[0]];
         long ingestSet;
         long ingestPipeline, ingestLayout;
         if (this.gbuffers != null) {
@@ -1077,7 +1089,7 @@ public final class PackPost {
         boolean stopped = "gbuffers".equals(viewAfter);
         for (Pass pass : this.passes) {
             if (stopped) break;
-            if (order(pass.name) < 0) continue;
+            if (order(pass.name) < 1000) continue;
             // OptiFine's order: the translucent terrain after the deferred passes, before the composite ones (spec 2.1)
             if (!drewWater && order(pass.name) >= 2000) {
                 this.mipsShown = new int[0];
@@ -1090,64 +1102,8 @@ public final class PackPost {
                 stopped = pass.name.equals(viewAfter);
                 continue;
             }
-            PackUniforms.write(mapped, pass.uboOffset, pass.program.uniforms(), values);
-            long[] views = new long[pass.samplerNames.length], samplers = new long[pass.samplerNames.length];
-            int[] layouts = new int[pass.samplerNames.length];
-            boolean writesObjects = pass.storageBuffers.length > 0;
-            for (int i = 0; i < pass.samplerNames.length; i++) {
-                if (pass.customImages[i] != null) {
-                    // A custom image the program writes or loads, in place
-                    views[i] = pass.customImages[i].image.view();
-                    layouts[i] = VK_IMAGE_LAYOUT_GENERAL;
-                    writesObjects = true;
-                    continue;
-                }
-                String name = pass.samplerNames[i], type = pass.samplerTypes[i];
-                long[] bound = bind(cmd, pass.stage, name, type, () -> resolve(name, type));
-                views[i] = bound[0];
-                samplers[i] = bound[1];
-                layouts[i] = PackVk.GENERAL_VIEWS.contains(views[i]) ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-            }
-            long[] attachments = new long[pass.outputs.length];
-            for (int i = 0; i < pass.outputs.length; i++) {
-                VkImage2D out = pass.last ? this.finalImage : this.images[pass.outputs[i]][1 - this.main[pass.outputs[i]]];
-                toWrite(cmd, out);
-                attachments[i] = out.view();
-            }
-            long set0 = VkDescriptorRing.INSTANCE.allocate(pass.set0Layout);
-            PackVk.writeUniform(set0, 0, ubo.handle(), pass.uboOffset, pass.uboSize);
-            long set1 = VkDescriptorRing.INSTANCE.allocate(pass.set1Layout);
-            PackVk.writeDescriptors(set1, pass.samplerBindings, pass.descriptorTypes, views, samplers, layouts);
-            long set2 = pass.set2Layout != 0 ? this.objects.set(pass.set2Layout, pass.storageBuffers) : 0;
-            // A program draws at the size of the buffers it writes (size.buffer); OptiFine asks them to share one
-            int w = pass.last ? this.width : this.bufferWidth[pass.outputs[0]], h = pass.last ? this.height : this.bufferHeight[pass.outputs[0]];
-            for (int b : pass.outputs) {
-                if (!pass.last) {
-                    w = Math.min(w, this.bufferWidth[b]);
-                    h = Math.min(h, this.bufferHeight[b]);
-                }
-            }
-            PackVk.beginPass(cmd, pass.renderPass, framebuffer(pass.renderPass, w, h, attachments), w, h);
-            PackVk.viewport(cmd, w, h);
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pass.pipeline);
-            try (MemoryStack stack = MemoryStack.stackPush()) {
-                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pass.layout, 0,
-                        set2 != 0 ? stack.longs(set0, set1, set2) : stack.longs(set0, set1), null);
-                if (pass.vertices != null) vkCmdBindVertexBuffers(cmd, 0, stack.longs(pass.vertices.handle()), stack.longs(0));
-            }
-            vkCmdDraw(cmd, 4, 1, 0, 0);
-            vkCmdEndRenderPass(cmd);
-            if (writesObjects) PackStorage.barrier(cmd);
-            for (int i = 0; i < pass.outputs.length; i++) {
-                if (pass.last) {
-                    this.finalImage.assumeLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-                    drewFinal = true;
-                } else {
-                    int b = pass.outputs[i];
-                    this.images[b][1 - this.main[b]].assumeLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-                }
-            }
-            if (!pass.last) for (int b : distinct(pass.outputs)) this.main[b] = 1 - this.main[b];
+            drawPass(cmd, pass, mapped, ubo, values);
+            drewFinal |= pass.last;
             stopped = pass.name.equals(viewAfter);
         }
 
@@ -1183,6 +1139,67 @@ public final class PackPost {
         }
         vkCmdDraw(cmd, 4, 1, 0, 0);
         VkContext.invalidatePipelineCache();
+    }
+
+    /** A post program's draw: its samplers and images bound, a full-screen quad into the buffers it writes (then the main ones). */
+    private void drawPass(VkCommandBuffer cmd, Pass pass, ByteBuffer mapped, VkGpuBuffer ubo, Map<String, double[]> values) {
+        PackUniforms.write(mapped, pass.uboOffset, pass.program.uniforms(), values);
+        long[] views = new long[pass.samplerNames.length], samplers = new long[pass.samplerNames.length];
+        int[] layouts = new int[pass.samplerNames.length];
+        boolean writesObjects = pass.storageBuffers.length > 0;
+        for (int i = 0; i < pass.samplerNames.length; i++) {
+            if (pass.customImages[i] != null) {
+                // A custom image the program writes or loads, in place
+                views[i] = pass.customImages[i].image.view();
+                layouts[i] = VK_IMAGE_LAYOUT_GENERAL;
+                writesObjects = true;
+                continue;
+            }
+            String name = pass.samplerNames[i], type = pass.samplerTypes[i];
+            long[] bound = bind(cmd, pass.stage, name, type, () -> resolve(name, type));
+            views[i] = bound[0];
+            samplers[i] = bound[1];
+            layouts[i] = PackVk.GENERAL_VIEWS.contains(views[i]) ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        }
+        long[] attachments = new long[pass.outputs.length];
+        for (int i = 0; i < pass.outputs.length; i++) {
+            VkImage2D out = pass.last ? this.finalImage : this.images[pass.outputs[i]][1 - this.main[pass.outputs[i]]];
+            toWrite(cmd, out);
+            attachments[i] = out.view();
+        }
+        long set0 = VkDescriptorRing.INSTANCE.allocate(pass.set0Layout);
+        PackVk.writeUniform(set0, 0, ubo.handle(), pass.uboOffset, pass.uboSize);
+        long set1 = VkDescriptorRing.INSTANCE.allocate(pass.set1Layout);
+        PackVk.writeDescriptors(set1, pass.samplerBindings, pass.descriptorTypes, views, samplers, layouts);
+        long set2 = pass.set2Layout != 0 ? this.objects.set(pass.set2Layout, pass.storageBuffers) : 0;
+        // A program draws at the size of the buffers it writes (size.buffer); OptiFine asks them to share one
+        int w = pass.last ? this.width : this.bufferWidth[pass.outputs[0]], h = pass.last ? this.height : this.bufferHeight[pass.outputs[0]];
+        for (int b : pass.outputs) {
+            if (!pass.last) {
+                w = Math.min(w, this.bufferWidth[b]);
+                h = Math.min(h, this.bufferHeight[b]);
+            }
+        }
+        PackVk.beginPass(cmd, pass.renderPass, framebuffer(pass.renderPass, w, h, attachments), w, h);
+        PackVk.viewport(cmd, w, h);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pass.pipeline);
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pass.layout, 0,
+                    set2 != 0 ? stack.longs(set0, set1, set2) : stack.longs(set0, set1), null);
+            if (pass.vertices != null) vkCmdBindVertexBuffers(cmd, 0, stack.longs(pass.vertices.handle()), stack.longs(0));
+        }
+        vkCmdDraw(cmd, 4, 1, 0, 0);
+        vkCmdEndRenderPass(cmd);
+        if (writesObjects) PackStorage.barrier(cmd);
+        for (int i = 0; i < pass.outputs.length; i++) {
+            if (pass.last) {
+                this.finalImage.assumeLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            } else {
+                int b = pass.outputs[i];
+                this.images[b][1 - this.main[b]].assumeLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            }
+        }
+        if (!pass.last) for (int b : distinct(pass.outputs)) this.main[b] = 1 - this.main[b];
     }
 
     /** The compute passes that run before the gbuffers (setup once, begin, shadowcomp) whose order is in [from, to). */
