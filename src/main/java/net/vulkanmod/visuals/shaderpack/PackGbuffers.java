@@ -27,14 +27,28 @@ import static org.lwjgl.vulkan.VK10.*;
  * buffers the program writes (their "main" images, which the deferred and composite passes then read) and a depth buffer PackPost
  * gives it. {@code gbuffers_terrain} draws every layer but the translucent one, the depth cleared first, without blending;
  * {@code gbuffers_water} draws the translucent layer farthest first over the opaque depth, blending as shaders.properties says
- * (spec 6.3; OptiFine's default for it: source alpha over). Sky, entities, particles and clouds still come from Vulkan Anchor's
- * picture, merged in by PackPost.
+ * (spec 6.3; OptiFine's default for it: source alpha over). {@code gbuffers_entities} and {@code gbuffers_block} draw the
+ * entities and block entities PackEntityCapture kept this frame over the terrain's depth, each batch with its own texture and,
+ * unless shaders.properties sets the program's blending, vanilla's (none, source alpha over or additive). Sky, particles and
+ * clouds still come from Vulkan Anchor's picture, merged in by PackPost.
  */
 final class PackGbuffers {
     private static final String WATER_BLEND = "SRC_ALPHA ONE_MINUS_SRC_ALPHA ONE ONE_MINUS_SRC_ALPHA";
+    private static final String ALPHA_BLEND = "SRC_ALPHA ONE_MINUS_SRC_ALPHA ONE ONE_MINUS_SRC_ALPHA";
+    private static final String ADDITIVE_BLEND = "SRC_ALPHA ONE ONE ONE";
+
+    /** What a pass draws. */
+    enum Geometry {
+        TERRAIN, WATER, ENTITIES, BLOCK_ENTITIES;
+
+        boolean entities() {
+            return this == ENTITIES || this == BLOCK_ENTITIES;
+        }
+    }
 
     private final DeferredFree deferred;
     private final PackGlslTranslator.Program program;
+    private final Geometry geometry;
     private final boolean translucent;
     private final int[] blockIds;
     private final int[] outputs;
@@ -42,16 +56,21 @@ final class PackGbuffers {
     private final String[] samplerNames, samplerTypes;
     private final long atlasSampler;
     private long renderPass, set0Layout, set1Layout, layout, pipeline, vert, frag;
+    /** The entity passes' pipelines by PackEntityCapture blending (OPAQUE, ALPHA, ADDITIVE). */
+    private final long[] blendPipelines = new long[3];
+    /** The entity passes' vertices. */
+    private PackEntityDraw.Buffers vertexBuffers;
     private VkGpuBuffer[] ubos;
     private int uboSize;
     private int width, height;
     private final Map<String, Long> framebuffers = new HashMap<>();
     private int lastDraws;
 
-    private PackGbuffers(DeferredFree deferred, PackGlslTranslator.Program program, boolean translucent, int[] blockIds) {
+    private PackGbuffers(DeferredFree deferred, PackGlslTranslator.Program program, Geometry geometry, int[] blockIds) {
         this.deferred = deferred;
         this.program = program;
-        this.translucent = translucent;
+        this.geometry = geometry;
+        this.translucent = geometry == Geometry.WATER;
         this.blockIds = blockIds;
         int[] targets = program.renderTargets().length == 0 ? new int[]{0} : program.renderTargets();
         this.outputs = java.util.Arrays.stream(targets).filter(t -> t >= 0 && t < PackPost.BUFFERS).toArray();
@@ -68,14 +87,13 @@ final class PackGbuffers {
     }
 
     /**
-     * The terrain pass (translucent: the translucent layer's) of a translated gbuffers program writing the buffers of these formats
-     * (PackPost's), or null with a note when it cannot run. blockIds are the pack's block IDs by vertex index
-     * (PackBlockIds.idTable).
+     * The pass drawing this geometry with a translated gbuffers program writing the buffers of these formats (PackPost's), or
+     * null with a note when it cannot run. blockIds are the pack's block IDs by vertex index (PackBlockIds.idTable).
      */
-    static PackGbuffers create(PackPrograms.Translated translated, int[] bufferFormats, PackProperties properties, boolean translucent,
+    static PackGbuffers create(PackPrograms.Translated translated, int[] bufferFormats, PackProperties properties, Geometry geometry,
                                int[] blockIds, DeferredFree deferred, List<String> notes) {
         PackGlslTranslator.Program p = translated.program();
-        String why = PackTerrainDraw.unsupported();
+        String why = geometry.entities() ? null : PackTerrainDraw.unsupported();
         if (why == null && p.glsl().containsKey(PackGlslTranslator.Stage.GEOMETRY)) why = "geometry stages are not run yet";
         if (why == null && (!p.glsl().containsKey(PackGlslTranslator.Stage.VERTEX) || !p.glsl().containsKey(PackGlslTranslator.Stage.FRAGMENT))) {
             why = "it needs a vertex and a fragment stage";
@@ -92,12 +110,12 @@ final class PackGbuffers {
             notes.add(p.name() + " left out: " + why);
             return null;
         }
-        PackGbuffers g = new PackGbuffers(deferred, p, translucent, blockIds);
+        PackGbuffers g = new PackGbuffers(deferred, p, geometry, blockIds);
         try {
             g.build(bufferFormats, properties);
             return g;
         } catch (RuntimeException | PackPreprocessor.PackException e) {
-            notes.add(p.name() + " left out: " + e.getMessage());
+            notes.add(p.name() + (geometry.entities() ? " (entities)" : "") + " left out: " + e.getMessage());
             g.free();
             return null;
         }
@@ -105,33 +123,54 @@ final class PackGbuffers {
 
     private void build(int[] bufferFormats, PackProperties properties) throws PackPreprocessor.PackException {
         int[] formats = new int[this.outputs.length];
-        int[][] blends = new int[this.outputs.length][];
         String name = this.program.name();
         String whole = properties.get("blend." + name);
         if (whole == null && this.translucent) whole = WATER_BLEND;
+        for (int i = 0; i < this.outputs.length; i++) formats[i] = bufferFormats[this.outputs[i]];
+        // The terrain clears the depth; the water and the entities draw over it
+        this.renderPass = PackVk.clearingRenderPass(formats, VK_FORMAT_D32_SFLOAT, false, this.geometry == Geometry.TERRAIN);
+        int[] types = new int[this.samplerBindings.length];
+        java.util.Arrays.fill(types, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
+        this.set0Layout = PackVk.setLayout(new int[]{0}, new int[]{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER});
+        this.set1Layout = PackVk.setLayout(this.samplerBindings, types);
+        this.layout = PackVk.pipelineLayout(PackTerrainGlsl.PUSH_BYTES, this.set0Layout, this.set1Layout);
+        String vs = this.program.glsl().get(PackGlslTranslator.Stage.VERTEX);
+        String base = this.program.name() + (this.geometry.entities() ? ".entity" : "");
+        this.vert = module(base + ".vsh", this.geometry.entities() ? PackTerrainGlsl.entityVertex(vs) : PackTerrainGlsl.vertex(vs, this.blockIds),
+                PackGlslTranslator.Stage.VERTEX);
+        this.frag = module(this.program.name() + ".fsh", PackTerrainGlsl.fragment(this.program.glsl().get(PackGlslTranslator.Stage.FRAGMENT)),
+                PackGlslTranslator.Stage.FRAGMENT);
+        if (this.geometry.entities()) {
+            String[] vanilla = {null, ALPHA_BLEND, ADDITIVE_BLEND};
+            for (int mode = 0; mode < 3; mode++) {
+                // shaders.properties' blending for the program, else vanilla's for the batch; additive batches do not write depth
+                this.blendPipelines[mode] = PackVk.geometryPipeline(this.renderPass, this.layout, this.vert, this.frag, this.outputs.length,
+                        blends(properties, formats, whole != null ? whole : vanilla[mode]), false, PackVk.ENTITY_INPUT,
+                        mode != PackEntityCapture.ADDITIVE);
+            }
+            this.vertexBuffers = new PackEntityDraw.Buffers(Math.max(VkContext.framesInFlight(), 1) + 1, this.deferred);
+        } else {
+            this.pipeline = PackVk.terrainPipeline(this.renderPass, this.layout, this.vert, this.frag, this.outputs.length,
+                    blends(properties, formats, whole), true);
+        }
+        this.uboSize = PackUniforms.size(this.program.uniforms());
+        this.ubos = new VkGpuBuffer[Math.max(VkContext.framesInFlight(), 1) + 1];
+        for (int i = 0; i < this.ubos.length; i++) this.ubos[i] = PackUniforms.ubo(this.uboSize);
+    }
+
+    /** Each output's VkBlendFactors: its own blend.<program>.<buffer> setting, else whole; null (no blending) for an integer buffer. */
+    private int[][] blends(PackProperties properties, int[] formats, String whole) {
+        int[][] blends = new int[this.outputs.length][];
+        String name = this.program.name();
         for (int i = 0; i < this.outputs.length; i++) {
             int b = this.outputs[i];
-            formats[i] = bufferFormats[b];
             String own = properties.get("blend." + name + ".colortex" + b);
             String alias = PackPost.alias(b);
             if (own == null && alias != null) own = properties.get("blend." + name + "." + alias);
             // An integer buffer cannot blend (GL ignores blending for it too)
             blends[i] = PackVk.numeric(formats[i]) != PackVk.FLOAT ? null : PackVk.blendFactors(own != null ? own : whole);
         }
-        this.renderPass = PackVk.clearingRenderPass(formats, VK_FORMAT_D32_SFLOAT, false, !this.translucent);
-        int[] types = new int[this.samplerBindings.length];
-        java.util.Arrays.fill(types, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
-        this.set0Layout = PackVk.setLayout(new int[]{0}, new int[]{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER});
-        this.set1Layout = PackVk.setLayout(this.samplerBindings, types);
-        this.layout = PackVk.pipelineLayout(PackTerrainGlsl.PUSH_BYTES, this.set0Layout, this.set1Layout);
-        this.vert = module(this.program.name() + ".vsh", PackTerrainGlsl.vertex(this.program.glsl().get(PackGlslTranslator.Stage.VERTEX),
-                this.blockIds), PackGlslTranslator.Stage.VERTEX);
-        this.frag = module(this.program.name() + ".fsh", PackTerrainGlsl.fragment(this.program.glsl().get(PackGlslTranslator.Stage.FRAGMENT)),
-                PackGlslTranslator.Stage.FRAGMENT);
-        this.pipeline = PackVk.terrainPipeline(this.renderPass, this.layout, this.vert, this.frag, this.outputs.length, blends, true);
-        this.uboSize = PackUniforms.size(this.program.uniforms());
-        this.ubos = new VkGpuBuffer[Math.max(VkContext.framesInFlight(), 1) + 1];
-        for (int i = 0; i < this.ubos.length; i++) this.ubos[i] = PackUniforms.ubo(this.uboSize);
+        return blends;
     }
 
     private static long module(String name, String source, PackGlslTranslator.Stage stage) throws PackPreprocessor.PackException {
@@ -178,11 +217,23 @@ final class PackGbuffers {
         VkGpuBuffer ubo = this.ubos[Math.floorMod(VkFrames.recordingSlot(), this.ubos.length)];
         PackUniforms.write(ubo.mapped(), 0, this.program.uniforms(), v);
 
+        PackEntityCapture.Frame entities = null;
+        if (this.geometry.entities()) {
+            entities = PackEntityCapture.frame(VkFrames.serial());
+            if (!entities.has(this.geometry == Geometry.ENTITIES ? PackEntityCapture.ENTITY : PackEntityCapture.BLOCK_ENTITY)) {
+                this.lastDraws = 0;
+                return;
+            }
+        }
         long atlas = PackTerrainDraw.atlasView();
         long[] views = new long[this.samplerNames.length], sampler = new long[this.samplerNames.length];
         for (int i = 0; i < this.samplerNames.length; i++) {
             String name = this.samplerNames[i];
-            if (atlas != 0 && PackTerrainDraw.isAtlas(name)) {
+            if (entities != null && PackTerrainDraw.isAtlas(name)) {
+                // Each batch's own texture, set below
+                views[i] = 0;
+                sampler[i] = 0;
+            } else if (atlas != 0 && PackTerrainDraw.isAtlas(name)) {
                 views[i] = atlas;
                 sampler[i] = this.atlasSampler;
             } else {
@@ -193,8 +244,11 @@ final class PackGbuffers {
         }
         long set0 = VkDescriptorRing.INSTANCE.allocate(this.set0Layout);
         PackVk.writeUniform(set0, 0, ubo.handle(), 0, this.uboSize);
-        long set1 = VkDescriptorRing.INSTANCE.allocate(this.set1Layout);
-        PackVk.writeSamplers(set1, this.samplerBindings, views, sampler);
+        long set1 = 0;
+        if (entities == null) {
+            set1 = VkDescriptorRing.INSTANCE.allocate(this.set1Layout);
+            PackVk.writeSamplers(set1, this.samplerBindings, views, sampler);
+        }
 
         // Passes before may still read the depth: wait for them before writing it
         depth.transition(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0,
@@ -215,7 +269,9 @@ final class PackGbuffers {
         PackVk.viewport(cmd, this.width, this.height);
         this.lastDraws = 0;
         double[] cam = values.get("cameraPosition");
-        if (atlas != 0 && cam != null) {
+        if (entities != null) {
+            this.lastDraws = drawEntities(cmd, entities, set0, views, sampler);
+        } else if (atlas != 0 && cam != null) {
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.pipeline);
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.layout, 0, stack.longs(set0, set1), null);
@@ -233,15 +289,26 @@ final class PackGbuffers {
         for (VkImage2D t : targets) t.assumeLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     }
 
+    /** Inside the render pass: the batches of this pass's kind, each with its texture and the pipeline of its blending; returns how many. */
+    private int drawEntities(VkCommandBuffer cmd, PackEntityCapture.Frame frame, long set0, long[] views, long[] samplers) {
+        int kind = this.geometry == Geometry.ENTITIES ? PackEntityCapture.ENTITY : PackEntityCapture.BLOCK_ENTITY;
+        return PackEntityDraw.draw(cmd, frame, this.vertexBuffers, 1 << kind, this.blendPipelines, this.layout, set0, this.set1Layout,
+                this.samplerBindings, views, samplers);
+    }
+
     /** Frees everything once no submitted frame can still use it. */
     void free() {
         retireFramebuffers();
         VkGpuBuffer[] ubos = this.ubos;
+        PackEntityDraw.Buffers vertexBuffers = this.vertexBuffers;
+        long[] blendPipelines = this.blendPipelines.clone();
         long renderPass = this.renderPass, set0 = this.set0Layout, set1 = this.set1Layout, layout = this.layout,
                 pipeline = this.pipeline, vert = this.vert, frag = this.frag, sampler = this.atlasSampler;
         this.deferred.retire(() -> {
             var device = VkContext.device();
             if (pipeline != 0) vkDestroyPipeline(device, pipeline, null);
+            for (long p : blendPipelines) if (p != 0) vkDestroyPipeline(device, p, null);
+            if (vertexBuffers != null) vertexBuffers.free();
             if (layout != 0) vkDestroyPipelineLayout(device, layout, null);
             if (set0 != 0) vkDestroyDescriptorSetLayout(device, set0, null);
             if (set1 != 0) vkDestroyDescriptorSetLayout(device, set1, null);

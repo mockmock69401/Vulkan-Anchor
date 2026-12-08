@@ -362,6 +362,26 @@ public final class PackRuntime {
         return p == null || !active() ? 0 : p.shadowReach(camX, camZ);
     }
 
+    /** PackEntityCapture: whether a running pack draws the entities (gbuffers_entities or its fallback). */
+    static boolean drawsEntities() {
+        return post != null && post.drawsEntities() && active();
+    }
+
+    /** PackEntityCapture: whether a running pack draws the block entities (gbuffers_block or its fallback). */
+    static boolean drawsBlockEntities() {
+        return post != null && post.drawsBlockEntities() && active();
+    }
+
+    /** PackEntityCapture: whether a running pack's shadow map takes the entities' shadows. */
+    static boolean castsEntityShadows() {
+        return post != null && post.castsEntityShadows() && active();
+    }
+
+    /** The camera's rotation this frame (Visuals.frame, before the entities), or null when it has not been given this frame. */
+    static Matrix4fc frameModelView() {
+        return modelView != null && capturedSerial == VkFrames.serial() ? modelView : null;
+    }
+
     /** SectionGraph: whether a running pack draws a shadow map (castsShadow can say yes). */
     public static boolean drawsShadowMap() {
         return post != null && post.drawsShadowMap() && active();

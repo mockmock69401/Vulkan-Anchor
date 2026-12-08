@@ -1,0 +1,213 @@
+package net.vulkanmod.visuals.shaderpack;
+
+import net.vulkanmod.vulkan.shader.PipelineState;
+import net.vulkanmod.vulkan.texture.VTextureSelector;
+import net.vulkanmod.vulkan.texture.VulkanImage;
+import org.joml.Matrix3f;
+import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
+import org.joml.Vector3f;
+import org.lwjgl.system.MemoryUtil;
+
+import java.nio.ByteBuffer;
+import java.util.Arrays;
+
+import static org.lwjgl.vulkan.VK10.*;
+
+/**
+ * The entities and block entities of this frame, kept for a running pack's gbuffers_entities, gbuffers_block and shadow programs.
+ * The level render opens the capture at its "entities" section and closes it at "destroyProgress" or its end (LevelRendererEntityShadowMixin):
+ * while it is open VulkanMod's immediate draws in vanilla's entity vertex format (Drawer.draw) are copied here, with the texture
+ * bound as Sampler0 and whether vanilla blends them, and the pack draws them instead of Vulkan Anchor's picture (Drawer leaves
+ * them out of the main target; PackPost's merge would otherwise fight the pack's copy at the same depth).
+ * <p>
+ * Each vertex is kept in vanilla's 36-byte entity layout (float3 position, ubyte4 colour, float2 uv0, short2 overlay, short2
+ * light, byte3 normal), its position and normal turned into camera-relative world space by the inverse of the camera's rotation
+ * times the model-view it was drawn with, as EntityShadowCapture does; quads become two triangles.
+ */
+public final class PackEntityCapture {
+    /** Bytes a kept vertex takes. */
+    static final int STRIDE = 36;
+    /** The most vertices a frame keeps (36 bytes each: 43 MB); a crowd beyond that is drawn in part. */
+    static final int MAX_VERTICES = 1_200_000;
+    /** Kinds of batch: an entity's or a block entity's. */
+    static final int ENTITY = 0, BLOCK_ENTITY = 1;
+    /** How vanilla blends a batch: not, by source alpha, additively (eyes, beams). */
+    static final int OPAQUE = 0, ALPHA = 1, ADDITIVE = 2;
+
+    private static final Matrix4f INV_VIEW = new Matrix4f();
+    private static final Matrix4f TO_WORLD = new Matrix4f();
+    private static final Matrix3f NORMAL = new Matrix3f();
+    private static ByteBuffer data;
+    private static int vertices;
+    private static int batches;
+    private static int[] first = new int[256], count = new int[256], kind = new int[256], blend = new int[256];
+    private static long[] view = new long[256], sampler = new long[256];
+    private static boolean open, takes, takesBlock, blockEntities;
+    private static long serial = Long.MIN_VALUE;
+    /** This frame's entity-format draws: kept as entities, as block entities, without a texture, and while closed (diagnostics). */
+    private static final int[] seen = new int[4], lastSeen = new int[4];
+
+    private PackEntityCapture() {
+    }
+
+    /**
+     * The level render's entity section starts: opens the capture when the running pack draws entities or casts their shadows,
+     * with the camera's rotation of this frame (PackRuntime.capture). Clears the last frame's.
+     */
+    public static void open() {
+        System.arraycopy(seen, 0, lastSeen, 0, 4);
+        java.util.Arrays.fill(seen, 0);
+        vertices = 0;
+        batches = 0;
+        blockEntities = false;
+        Matrix4fc modelView = PackRuntime.frameModelView();
+        boolean draws = modelView != null && PackRuntime.drawsEntities();
+        open = draws || modelView != null && PackRuntime.castsEntityShadows();
+        takes = draws;
+        takesBlock = draws && PackRuntime.drawsBlockEntities();
+        if (open) {
+            INV_VIEW.set(modelView).invert();
+            serial = net.vulkanmod.visuals.vk.VkFrames.serial();
+        }
+    }
+
+    /**
+     * The block entities start (WorldRenderer.renderBlockEntities, after the entities' batches are flushed): what follows is drawn
+     * with gbuffers_block.
+     */
+    public static void blockEntities() {
+        blockEntities = true;
+    }
+
+    public static void close() {
+        open = false;
+        takes = false;
+        takesBlock = false;
+    }
+
+    /** Drawer.draw: whether this draw is kept here (open and in the entity vertex format, as quads or triangles). */
+    public static boolean capturing() {
+        return open;
+    }
+
+    /** Drawer.draw, after capture: whether Vulkan Anchor's picture leaves the draw out, the pack drawing it instead. */
+    public static boolean takes() {
+        return blockEntities ? takesBlock : takes;
+    }
+
+    /**
+     * Drawer.draw while capturing: vertexCount vertices of vanilla's entity format (stride bytes, 36) from address, as quads (else
+     * triangles), drawn with the model-view modelView.
+     */
+    public static void capture(long address, int stride, int vertexCount, boolean quads, Matrix4fc modelView) {
+        if (!open || vertexCount <= 0 || stride < STRIDE) return;
+        VulkanImage texture = VTextureSelector.getBoundTexture(0);
+        if (texture == null || texture.getImageView() == 0) {
+            seen[2]++;
+            return;
+        }
+        seen[blockEntities ? 1 : 0]++;
+        if (data == null) data = MemoryUtil.memAlloc(64 * 1024);
+        TO_WORLD.set(INV_VIEW).mul(modelView);
+        TO_WORLD.get3x3(NORMAL);
+        int per = quads ? 4 : 3, emit = quads ? 6 : 3;
+        int primitives = vertexCount / per;
+        int room = (MAX_VERTICES - vertices) / emit;
+        if (room <= 0) return;
+        primitives = Math.min(primitives, room);
+        if (primitives == 0) return;
+        ensure((vertices + primitives * emit) * STRIDE);
+
+        int start = vertices;
+        Vector3f v = new Vector3f();
+        long base = MemoryUtil.memAddress(data);
+        int[] order = quads ? new int[]{0, 1, 2, 2, 3, 0} : new int[]{0, 1, 2};
+        for (int p = 0; p < primitives; p++) {
+            for (int corner : order) {
+                long src = address + (long) (p * per + corner) * stride;
+                long dst = base + (long) vertices * STRIDE;
+                MemoryUtil.memCopy(src, dst, STRIDE);
+                v.set(MemoryUtil.memGetFloat(src), MemoryUtil.memGetFloat(src + 4), MemoryUtil.memGetFloat(src + 8));
+                TO_WORLD.transformPosition(v);
+                MemoryUtil.memPutFloat(dst, v.x);
+                MemoryUtil.memPutFloat(dst + 4, v.y);
+                MemoryUtil.memPutFloat(dst + 8, v.z);
+                v.set(MemoryUtil.memGetByte(src + 32), MemoryUtil.memGetByte(src + 33), MemoryUtil.memGetByte(src + 34));
+                NORMAL.transform(v);
+                float length = v.length();
+                if (length > 1e-4f) v.mul(127f / length);
+                MemoryUtil.memPutByte(dst + 32, (byte) Math.round(v.x));
+                MemoryUtil.memPutByte(dst + 33, (byte) Math.round(v.y));
+                MemoryUtil.memPutByte(dst + 34, (byte) Math.round(v.z));
+                MemoryUtil.memPutByte(dst + 35, (byte) 0);
+                vertices++;
+            }
+        }
+
+        int k = blockEntities ? BLOCK_ENTITY : ENTITY;
+        int b = blendOf(PipelineState.blendInfo);
+        long imageView = texture.getImageView(), imageSampler = texture.getSampler();
+        // The same texture, kind and blending as the last batch: one draw
+        if (batches > 0 && kind[batches - 1] == k && blend[batches - 1] == b && view[batches - 1] == imageView
+                && sampler[batches - 1] == imageSampler && first[batches - 1] + count[batches - 1] == start) {
+            count[batches - 1] += vertices - start;
+            return;
+        }
+        if (batches == first.length) {
+            int n = batches * 2;
+            first = Arrays.copyOf(first, n);
+            count = Arrays.copyOf(count, n);
+            kind = Arrays.copyOf(kind, n);
+            blend = Arrays.copyOf(blend, n);
+            view = Arrays.copyOf(view, n);
+            sampler = Arrays.copyOf(sampler, n);
+        }
+        first[batches] = start;
+        count[batches] = vertices - start;
+        kind[batches] = k;
+        blend[batches] = b;
+        view[batches] = imageView;
+        sampler[batches] = imageSampler;
+        batches++;
+    }
+
+    private static int blendOf(PipelineState.BlendInfo info) {
+        if (info == null || !info.enabled) return OPAQUE;
+        return info.dstRgbFactor == VK_BLEND_FACTOR_ONE ? ADDITIVE : ALPHA;
+    }
+
+    private static void ensure(int bytes) {
+        if (data.capacity() >= bytes) return;
+        ByteBuffer bigger = MemoryUtil.memAlloc(Math.max(bytes, data.capacity() * 2));
+        MemoryUtil.memCopy(MemoryUtil.memAddress(data), MemoryUtil.memAddress(bigger), (long) vertices * STRIDE);
+        MemoryUtil.memFree(data);
+        data = bigger;
+    }
+
+    /** Drawer.draw: an entity-format draw while the capture is closed (diagnostics). */
+    public static void missed() {
+        seen[3]++;
+    }
+
+    /** Last frame's entity-format draws: kept as entities, as block entities, without a texture, outside the capture. */
+    static String lastCounts() {
+        return lastSeen[0] + " entity, " + lastSeen[1] + " block entity, " + lastSeen[2] + " untextured, " + lastSeen[3] + " outside";
+    }
+
+    /** What this frame (serial) kept; empty for another frame's. */
+    static Frame frame(long frameSerial) {
+        if (frameSerial != serial || vertices == 0 || data == null) return Frame.EMPTY;
+        return new Frame(MemoryUtil.memAddress(data), vertices, batches, first, count, kind, blend, view, sampler);
+    }
+
+    /** One frame's vertices (at address, vertices x STRIDE bytes) and its batches, valid until the next open(). */
+    record Frame(long address, int vertices, int batches, int[] first, int[] count, int[] kind, int[] blend, long[] view, long[] sampler) {
+        static final Frame EMPTY = new Frame(0, 0, 0, new int[0], new int[0], new int[0], new int[0], new long[0], new long[0]);
+
+        boolean has(int k) {
+            for (int i = 0; i < this.batches; i++) if (this.kind[i] == k) return true;
+            return false;
+        }
+    }
+}

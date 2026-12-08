@@ -174,7 +174,7 @@ public final class PackPost {
             debugSetLayout, debugLayout, debugFrag, mergeFrag, mergeSetLayout, mergeLayout, mergePipeline;
     private VkImage2D depth0, finalImage, shadowDepth, white, black, black3D, blackUint, blackSint;
     private PackShadow shadow;
-    private PackGbuffers gbuffers, water;
+    private PackGbuffers gbuffers, water, entities, blockEntities;
     private VkImage2D terrainDepth, sceneDepth;
     private long mergePass;
     private int waterFrames;
@@ -195,6 +195,11 @@ public final class PackPost {
         this.linearRepeat = VkSamplers.linearRepeat();
         this.nearestRepeat = VkSamplers.nearestRepeat();
         this.shadowCompare = PackVk.shadowSampler();
+    }
+
+    /** The gbuffers programs that draw the level's geometry (each null when the pack has none): spec 2.3's choice with fallbacks. */
+    public record Geometry(PackPrograms.Translated terrain, PackPrograms.Translated water, PackPrograms.Translated entities,
+                           PackPrograms.Translated block) {
     }
 
     /** An uploaded custom texture and the sampler its filtering asks for; image null for the live block atlas. */
@@ -219,25 +224,37 @@ public final class PackPost {
      * types other than sampler2D and sampler2DShadow) are left out, each with a note.
      */
     public static PackPost create(ShaderPack pack, List<PackPrograms.Translated> programs, PackPrograms.Translated shadow,
-                                  PackPrograms.Translated terrain, PackPrograms.Translated water, int[] blockIds, Map<String, String> settings,
+                                  Geometry geometry, int[] blockIds, Map<String, String> settings,
                                   PackProperties properties, DeferredFree deferred, List<String> notes) throws PackPreprocessor.PackException {
         PackPost post = new PackPost(deferred, notes);
+        PackPrograms.Translated terrain = geometry.terrain(), water = geometry.water();
         try {
             post.build(pack, programs, settings, properties);
-            if (shadow != null) post.shadow = PackShadow.create(shadow, settings, blockIds, deferred, notes);
+            if (shadow != null) post.shadow = PackShadow.create(shadow, settings, properties, blockIds, deferred, notes);
             if (terrain != null) {
-                post.gbuffers = PackGbuffers.create(terrain, post.formats, properties, false, blockIds, deferred, notes);
+                post.gbuffers = PackGbuffers.create(terrain, post.formats, properties, PackGbuffers.Geometry.TERRAIN, blockIds, deferred, notes);
                 if (post.gbuffers != null) for (int b : post.gbuffers.outputs()) post.used[b] = true;
             }
             // The pack's water needs its terrain's depth under it
             if (post.gbuffers != null) {
-                if (water != null) post.water = PackGbuffers.create(water, post.formats, properties, true, blockIds, deferred, notes);
+                if (water != null) post.water = PackGbuffers.create(water, post.formats, properties, PackGbuffers.Geometry.WATER, blockIds, deferred, notes);
                 // Without a gbuffers_water that runs, its terrain's program draws the water, as OptiFine's fallback (spec 2.3)
                 if (post.water == null) {
-                    post.water = PackGbuffers.create(terrain, post.formats, properties, true, blockIds, deferred, notes);
+                    post.water = PackGbuffers.create(terrain, post.formats, properties, PackGbuffers.Geometry.WATER, blockIds, deferred, notes);
                     if (post.water != null && water != null) notes.add("gbuffers_water drawn with " + terrain.program().name());
                 }
                 if (post.water != null) for (int b : post.water.outputs()) post.used[b] = true;
+                // The entities and block entities over the terrain's depth (they leave Vulkan Anchor's picture then)
+                if (geometry.entities() != null) {
+                    post.entities = PackGbuffers.create(geometry.entities(), post.formats, properties, PackGbuffers.Geometry.ENTITIES, blockIds,
+                            deferred, notes);
+                    if (post.entities != null) for (int b : post.entities.outputs()) post.used[b] = true;
+                }
+                if (post.entities != null && geometry.block() != null) {
+                    post.blockEntities = PackGbuffers.create(geometry.block(), post.formats, properties, PackGbuffers.Geometry.BLOCK_ENTITIES,
+                            blockIds, deferred, notes);
+                    if (post.blockEntities != null) for (int b : post.blockEntities.outputs()) post.used[b] = true;
+                }
             }
         } catch (RuntimeException | PackPreprocessor.PackException e) {
             post.free();
@@ -859,10 +876,32 @@ public final class PackPost {
         VkContext.invalidatePipelineCache();
     }
 
-    /** The pack's gbuffers_terrain into the main images of the buffers it writes and its own depth. */
+    /** The pack's gbuffers_terrain, then its entities and block entities, into the main images of the buffers they write and the terrain's depth. */
     private void drawTerrain(VkCommandBuffer cmd, Map<String, double[]> values) {
         drawGbuffers(cmd, values, this.gbuffers, this.terrainDepth);
-        if (this.gbufferFrames++ == 600) VisualsLog.info("Shader pack gbuffers_terrain: " + this.gbuffers.lastDraws() + " terrain draws");
+        if (this.entities != null) drawGbuffers(cmd, values, this.entities, this.terrainDepth);
+        if (this.blockEntities != null) drawGbuffers(cmd, values, this.blockEntities, this.terrainDepth);
+        if (this.gbufferFrames++ == 600) {
+            VisualsLog.info("Shader pack gbuffers_terrain: " + this.gbuffers.lastDraws() + " terrain draws"
+                    + (this.entities != null ? ", " + this.entities.lastDraws() + " entity batches" : "")
+                    + (this.blockEntities != null ? ", " + this.blockEntities.lastDraws() + " block entity batches" : "")
+                    + " (entity-format draws: " + PackEntityCapture.lastCounts() + ")");
+        }
+    }
+
+    /** Whether the pack draws the entities (PackEntityCapture takes them from Vulkan Anchor's picture). */
+    boolean drawsEntities() {
+        return this.entities != null;
+    }
+
+    /** Whether the pack's shadow map takes the entities' shadows (PackEntityCapture keeps them for it). */
+    boolean castsEntityShadows() {
+        return this.shadow != null && this.shadow.castsEntities();
+    }
+
+    /** Whether the pack draws the block entities too. */
+    boolean drawsBlockEntities() {
+        return this.blockEntities != null;
     }
 
     /** The pack's gbuffers_water over the scene depth, into the main images of the buffers it writes. */
@@ -909,7 +948,8 @@ public final class PackPost {
         }));
         // Once, when the world around has had time to load
         if (this.shadowFrames++ == 600) {
-            VisualsLog.info("Shader pack shadow map " + this.shadow.resolution() + "x" + this.shadow.resolution() + ": " + this.shadow.lastDraws() + " terrain draws");
+            VisualsLog.info("Shader pack shadow map " + this.shadow.resolution() + "x" + this.shadow.resolution() + ": " + this.shadow.lastDraws()
+                    + " terrain draws, " + this.shadow.lastEntityDraws() + " entity batches");
         }
     }
 
@@ -1040,6 +1080,10 @@ public final class PackPost {
         this.gbuffers = null;
         if (this.water != null) this.water.free();
         this.water = null;
+        if (this.entities != null) this.entities.free();
+        this.entities = null;
+        if (this.blockEntities != null) this.blockEntities.free();
+        this.blockEntities = null;
         List<Pass> passes = new ArrayList<>(this.passes);
         this.passes.clear();
         List<VkImage2D> images = new ArrayList<>();

@@ -45,17 +45,7 @@ final class PackTerrainGlsl {
         int wrapper = glsl.lastIndexOf(WRAPPER);
         if (wrapper < 0) throw new PackPreprocessor.PackException("the vertex stage has no translated main");
         Map<String, String> inputs = new LinkedHashMap<>();
-        StringBuilder out = new StringBuilder();
-        Matcher m = INPUT.matcher(glsl.substring(0, wrapper));
-        int last = 0;
-        while (m.find()) {
-            out.append(glsl, last, m.start());
-            String type = m.group(1), name = m.group(2), array = m.group(3);
-            out.append(type).append(' ').append(name).append(array == null ? "" : array).append(';');
-            if (array == null) inputs.put(name, type);
-            last = m.end();
-        }
-        out.append(glsl, last, wrapper);
+        StringBuilder out = globals(glsl, wrapper, inputs);
         out.append("""
                 layout(location = 0) in ivec4 hz_raw_Position;
                 layout(location = 1) in vec4 hz_raw_Color;
@@ -101,6 +91,61 @@ final class PackTerrainGlsl {
         }
         out.append("}\n");
         out.append("void main() {\n    hz_terrainDecode();\n    hz_main();");
+        out.append(glsl, wrapper + WRAPPER.length(), glsl.length());
+        return out.toString();
+    }
+
+    /** The stage before its translated main, every vertex input turned into a plain global (non-array ones listed in inputs). */
+    private static StringBuilder globals(String glsl, int wrapper, Map<String, String> inputs) {
+        StringBuilder out = new StringBuilder();
+        Matcher m = INPUT.matcher(glsl.substring(0, wrapper));
+        int last = 0;
+        while (m.find()) {
+            out.append(glsl, last, m.start());
+            String type = m.group(1), name = m.group(2), array = m.group(3);
+            out.append(type).append(' ').append(name).append(array == null ? "" : array).append(';');
+            if (array == null) inputs.put(name, type);
+            last = m.end();
+        }
+        out.append(glsl, last, wrapper);
+        return out;
+    }
+
+    /**
+     * The translated vertex stage reading the entity vertices PackEntityCapture keeps (vanilla's entity layout at locations 0 to 5,
+     * camera-relative world positions and normals): the colour, the overlay and light coordinates and the normal as vanilla gives
+     * them, mc_Entity -1 (entities have no block ID), mc_midTexCoord the vertex's own UV.
+     */
+    static String entityVertex(String glsl) throws PackPreprocessor.PackException {
+        int wrapper = glsl.lastIndexOf(WRAPPER);
+        if (wrapper < 0) throw new PackPreprocessor.PackException("the vertex stage has no translated main");
+        Map<String, String> inputs = new LinkedHashMap<>();
+        StringBuilder out = globals(glsl, wrapper, inputs);
+        out.append("""
+                layout(location = 0) in vec3 hz_raw_Position;
+                layout(location = 1) in vec4 hz_raw_Color;
+                layout(location = 2) in vec2 hz_raw_UV0;
+                layout(location = 3) in ivec2 hz_raw_UV1;
+                layout(location = 4) in ivec2 hz_raw_UV2;
+                layout(location = 5) in vec4 hz_raw_Normal;
+                """).append(PUSH);
+        out.append("void hz_entityDecode() {\n");
+        for (Map.Entry<String, String> e : inputs.entrySet()) {
+            String value = switch (e.getKey()) {
+                case "hz_in_Position", "vaPosition" -> "vec4(hz_raw_Position, 1.0)";
+                case "hz_in_Color", "vaColor" -> "hz_raw_Color";
+                case "hz_in_UV0", "vaUV0", "mc_midTexCoord" -> "vec4(hz_raw_UV0, 0.0, 1.0)";
+                case "hz_in_UV1", "vaUV1" -> "vec4(vec2(hz_raw_UV1), 0.0, 1.0)";
+                case "hz_in_UV2", "vaUV2" -> "vec4(vec2(hz_raw_UV2), 0.0, 1.0)";
+                case "hz_in_Normal", "vaNormal" -> "vec4(normalize(hz_raw_Normal.xyz + vec3(0.0, 1e-6, 0.0)), 0.0)";
+                case "mc_Entity" -> "vec4(-1.0, 0.0, 0.0, 0.0)";
+                case "at_tangent" -> "vec4(1.0, 0.0, 0.0, 1.0)";
+                default -> "vec4(0.0)";
+            };
+            out.append("    ").append(e.getKey()).append(" = ").append(convert(e.getValue(), value)).append(";\n");
+        }
+        out.append("}\n");
+        out.append("void main() {\n    hz_entityDecode();\n    hz_main();");
         out.append(glsl, wrapper + WRAPPER.length(), glsl.length());
         return out.toString();
     }

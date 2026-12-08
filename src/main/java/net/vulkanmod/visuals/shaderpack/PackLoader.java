@@ -29,6 +29,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 final class PackLoader {
     private static final String[] TERRAIN_FALLBACKS = {"gbuffers_terrain", "gbuffers_textured_lit", "gbuffers_textured", "gbuffers_basic"};
+    private static final String[] ENTITY_FALLBACKS = {"gbuffers_entities", "gbuffers_textured_lit", "gbuffers_textured", "gbuffers_basic"};
+    private static final String[] BLOCK_FALLBACKS = {"gbuffers_block", "gbuffers_terrain", "gbuffers_textured_lit", "gbuffers_textured", "gbuffers_basic"};
     /** One thread runs loads one after another; the translating and compiling go wide on WORKERS. */
     private static final ExecutorService LOADS = Executors.newSingleThreadExecutor(threads("Vulkan Anchor shader pack loader", Thread.NORM_PRIORITY - 1));
     private static final ExecutorService WORKERS = Executors.newFixedThreadPool(Math.max(1, Runtime.getRuntime().availableProcessors() - 2),
@@ -117,20 +119,22 @@ final class PackLoader {
         String folder = pack.dimensionFolder(dimension);
         List<PackPrograms.Files> enabled = PackPrograms.enabled(pack, folder, properties, macros);
 
-        // The terrain's program, or the one OptiFine falls back to (spec 2.3); the water's; then the shadow and the post passes
-        PackPrograms.Files terrainFiles = null;
-        for (String fallback : TERRAIN_FALLBACKS) {
-            terrainFiles = enabled.stream().filter(f -> f.name().equals(fallback)).findFirst().orElse(null);
-            if (terrainFiles != null) break;
-        }
+        // The terrain's, the entities' and the block entities' programs, or the ones OptiFine falls back to (spec 2.3); the
+        // water's; then the shadow and the post passes
+        PackPrograms.Files terrainFiles = first(enabled, TERRAIN_FALLBACKS);
+        PackPrograms.Files entityFiles = first(enabled, ENTITY_FALLBACKS);
+        PackPrograms.Files blockFiles = first(enabled, BLOCK_FALLBACKS);
         PackPrograms.Files waterFiles = enabled.stream().filter(f -> f.name().equals("gbuffers_water")).findFirst().orElse(null);
         List<PackPrograms.Files> rest = new ArrayList<>();
         for (PackPrograms.Files f : enabled) {
             if (f.name().equals("shadow") || PackPost.order(f.name()) != Integer.MAX_VALUE) rest.add(f);
         }
-        List<PackPrograms.Files> all = new ArrayList<>();
-        if (terrainFiles != null) all.add(terrainFiles);
-        if (waterFiles != null) all.add(waterFiles);
+        // The geometry programs first, each once (gbuffers_block may fall back to the terrain's)
+        List<PackPrograms.Files> geometry = new ArrayList<>();
+        for (PackPrograms.Files f : new PackPrograms.Files[]{terrainFiles, waterFiles, entityFiles, blockFiles}) {
+            if (f != null && geometry.stream().noneMatch(g -> g.name().equals(f.name()))) geometry.add(f);
+        }
+        List<PackPrograms.Files> all = new ArrayList<>(geometry);
         all.addAll(rest);
         // Translating is a step each, compiling two (a vertex and a fragment stage) for a guess until the sources are known
         this.total = all.size() * 3;
@@ -153,11 +157,14 @@ final class PackLoader {
         // As the render-thread load did, in order: the terrain's settings first, then the water's, then each other program's
         Map<String, String> settings = new LinkedHashMap<>();
         int i = 0;
-        PackPrograms.Translated terrain = null, water = null, shadow = null;
-        if (terrainFiles != null) terrain = results.get(i++);
-        if (waterFiles != null) water = results.get(i++);
-        if (terrain != null) terrain.settings().forEach(settings::putIfAbsent);
-        if (water != null) water.settings().forEach(settings::putIfAbsent);
+        Map<String, PackPrograms.Translated> byName = new LinkedHashMap<>();
+        for (PackPrograms.Files f : geometry) byName.put(f.name(), results.get(i++));
+        PackPrograms.Translated terrain = terrainFiles == null ? null : byName.get(terrainFiles.name());
+        PackPrograms.Translated water = waterFiles == null ? null : byName.get(waterFiles.name());
+        PackPrograms.Translated entities = entityFiles == null ? null : byName.get(entityFiles.name());
+        PackPrograms.Translated block = blockFiles == null ? null : byName.get(blockFiles.name());
+        PackPrograms.Translated shadow = null;
+        for (PackPrograms.Translated t : byName.values()) t.settings().forEach(settings::putIfAbsent);
         PackBlockIds blockIds = PackBlockIds.load(pack, macros, notes);
         List<PackPrograms.Translated> translated = new ArrayList<>();
         for (PackPrograms.Files f : rest) {
@@ -195,6 +202,22 @@ final class PackLoader {
             }
             sources.add(new Source(base + ".fsh", PackTerrainGlsl.fragment(fs), PackGlslTranslator.Stage.FRAGMENT));
         }
+        // The entity programs' vertex stages read the captured entity vertices instead (and the shadow's, for entity shadows)
+        java.util.Set<String> entityStages = new java.util.HashSet<>();
+        for (PackPrograms.Translated t : new PackPrograms.Translated[]{entities, block, shadow}) {
+            if (t == null) continue;
+            PackGlslTranslator.Program p = t.program();
+            String vs = p.glsl().get(PackGlslTranslator.Stage.VERTEX), fs = p.glsl().get(PackGlslTranslator.Stage.FRAGMENT);
+            if (vs == null || fs == null || p.glsl().containsKey(PackGlslTranslator.Stage.GEOMETRY)) continue;
+            String base = t == shadow ? "shadow" : p.name();
+            if (!entityStages.add(base)) continue;
+            try {
+                sources.add(new Source(base + ".entity.vsh", PackTerrainGlsl.entityVertex(vs), PackGlslTranslator.Stage.VERTEX));
+            } catch (PackPreprocessor.PackException e) {
+                // As above
+            }
+            if (t != terrain && t != water && t != shadow) sources.add(new Source(base + ".fsh", PackTerrainGlsl.fragment(fs), PackGlslTranslator.Stage.FRAGMENT));
+        }
         this.total = all.size() + sources.size();
         Map<String, Object> spirv = new ConcurrentHashMap<>();
         List<Callable<Void>> compiles = new ArrayList<>();
@@ -215,8 +238,9 @@ final class PackLoader {
         // The Vulkan objects, from the compiled stages; the driver's pipeline compiles happen here, not on the render thread
         long buildStart = System.nanoTime();
         int[] misses = new int[1];
-        PackPrograms.Translated shadowT = shadow, terrainT = terrain, waterT = water;
-        PackPost post = PackPrograms.withCache(spirv, () -> PackPost.create(pack, translated, shadowT, terrainT, waterT, blockIds.idTable(),
+        PackPrograms.Translated shadowT = shadow;
+        PackPost.Geometry programs = new PackPost.Geometry(terrain, water, entities, block);
+        PackPost post = PackPrograms.withCache(spirv, () -> PackPost.create(pack, translated, shadowT, programs, blockIds.idTable(),
                 settings, properties, this.deferred, notes), misses);
         long buildMillis = (System.nanoTime() - buildStart) / 1_000_000;
         synchronized (this) {
@@ -236,6 +260,14 @@ final class PackLoader {
                 + buildMillis + " ms, " + misses[0] + " stages compiled then)");
         return new Prepared(this.key, name, dimension, folder, pack, translated, shadow, terrain, water, blockIds, settings, properties, custom,
                 cloudsOff, notes, millis, buildMillis, misses[0]);
+    }
+
+    /** The first of these programs the pack has enabled, or null. */
+    private static PackPrograms.Files first(List<PackPrograms.Files> enabled, String[] names) {
+        for (String name : names) {
+            for (PackPrograms.Files f : enabled) if (f.name().equals(name)) return f;
+        }
+        return null;
     }
 
     private static <T> T unwrap(Future<T> f) throws Exception {

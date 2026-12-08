@@ -69,4 +69,56 @@ class RealPackCompileTest {
         failures.stream().limit(60).forEach(System.out::println);
         assertTrue(failures.isEmpty(), failures.size() + " of " + total + " programs failed; see build/shaderpack-probe/failures.txt");
     }
+
+    /** The local packs the entity test reads by default: one of each family this machine has. */
+    static final String ENTITY_PACKS = System.getenv().getOrDefault("VULKANANCHOR_TESTPACKS", String.join(";",
+            "F:/minecraft/conquest-anchor/shaderpacks/ComplementaryReimagined_r5.9.3.zip",
+            "F:/minecraft/maptest-sodium/shaderpacks/BSL_v8.4.zip",
+            "F:/minecraft/maptest-sodium/shaderpacks/photon_v1.4.zip",
+            "F:/minecraft/nightfall-anchor/shaderpacks/MakeUp-UltraFast-9.4c.zip",
+            "F:/minecraft/maptest-sodium/shaderpacks/Solas-Shader-V3.9.zip"));
+
+    /**
+     * The programs that draw the captured entities (gbuffers_entities, gbuffers_block or their fallbacks, and shadow) compile with
+     * their vertex stage reading PackEntityCapture's vertices.
+     */
+    @Test
+    void entityProgramsCompileOverCapturedEntities() throws Exception {
+        List<Path> packs = new ArrayList<>();
+        for (String p : ENTITY_PACKS.split(";")) if (Files.exists(Path.of(p))) packs.add(Path.of(p));
+        Assumptions.assumeFalse(packs.isEmpty(), "no local pack in " + ENTITY_PACKS);
+        List<String> failures = new ArrayList<>();
+        int compiled = 0;
+        for (Path packPath : packs) {
+            ShaderPack pack = ShaderPack.open(packPath);
+            java.util.Map<String, String> macros = PackPreprocessor.standardMacros();
+            macros.putAll(PackOptions.scan(pack).macros(java.util.Map.of()));
+            PackProperties properties = PackProperties.parse(pack.read("shaders.properties").orElse(""), macros);
+            List<PackPrograms.Files> programs = PackPrograms.enabled(pack, pack.dimensionFolder("minecraft:overworld"), properties, macros);
+            for (String[] chain : new String[][]{{"gbuffers_entities", "gbuffers_textured_lit", "gbuffers_textured", "gbuffers_basic"},
+                    {"gbuffers_block", "gbuffers_terrain", "gbuffers_textured_lit"}, {"shadow"}}) {
+                PackPrograms.Files files = null;
+                for (String name : chain) {
+                    files = programs.stream().filter(f -> f.name().equals(name)).findFirst().orElse(null);
+                    if (files != null) break;
+                }
+                if (files == null) continue;
+                String label = pack.name() + " " + files.name();
+                try {
+                    PackGlslTranslator.Program p = PackPrograms.translate(pack, files, PackPreprocessor.standardMacros());
+                    if (p.glsl().containsKey(PackGlslTranslator.Stage.GEOMETRY)) continue;
+                    String vertex = PackTerrainGlsl.entityVertex(p.glsl().get(PackGlslTranslator.Stage.VERTEX));
+                    assertTrue(vertex.contains("hz_entityDecode();"), label);
+                    org.lwjgl.system.MemoryUtil.memFree(PackPrograms.compile(files.name() + ".entity.vsh", vertex, PackGlslTranslator.Stage.VERTEX));
+                    compiled++;
+                } catch (Exception ex) {
+                    String msg = ex.getMessage() == null ? ex.toString() : ex.getMessage();
+                    failures.add(label + ": " + msg.lines().limit(4).reduce((a, b) -> a + " | " + b).orElse(""));
+                }
+            }
+        }
+        System.out.println("entity programs compiled=" + compiled + " failures=" + failures);
+        assertTrue(failures.isEmpty(), failures.toString());
+        assertTrue(compiled > 0);
+    }
 }

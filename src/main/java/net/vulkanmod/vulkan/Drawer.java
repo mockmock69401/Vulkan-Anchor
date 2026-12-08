@@ -91,6 +91,16 @@ public class Drawer {
             net.vulkanmod.visuals.fsr.FsrMotionCapture.capture(MemoryUtil.memAddress(buffer), vertexFormat.getVertexSize(), vertexCount,
                     mode == VertexFormat.Mode.QUADS, RenderSystem.getModelViewMatrix());
         }
+        //2026-12-08 (shader packs): a running pack's gbuffers_entities and gbuffers_block draw the entities and block entities
+        // instead of Vulkan Anchor's picture, which then leaves them out
+        if (net.vulkanmod.visuals.shaderpack.PackEntityCapture.capturing() && vertexFormat == DefaultVertexFormat.NEW_ENTITY
+                && (mode == VertexFormat.Mode.QUADS || mode == VertexFormat.Mode.TRIANGLES)) {
+            net.vulkanmod.visuals.shaderpack.PackEntityCapture.capture(MemoryUtil.memAddress(buffer), vertexFormat.getVertexSize(), vertexCount,
+                    mode == VertexFormat.Mode.QUADS, RenderSystem.getModelViewMatrix());
+            if (net.vulkanmod.visuals.shaderpack.PackEntityCapture.takes()) return;
+        } else if (vertexFormat == DefaultVertexFormat.NEW_ENTITY) {
+            net.vulkanmod.visuals.shaderpack.PackEntityCapture.missed();
+        }
 
         VertexBuffer vertexBuffer = this.vertexBuffers[this.currentFrame];
         vertexBuffer.copyToVertexBuffer(vertexFormat.getVertexSize(), vertexCount, buffer);

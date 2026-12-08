@@ -26,8 +26,9 @@ import static org.lwjgl.vulkan.VK10.*;
 /**
  * The pack's {@code shadow} program over VulkanMod's compiled terrain (spec 2.1 row 1): every layer but the translucent one,
  * of the sections the shadow camera can see, into shadowtex0 (a D32 map of shadowMapResolution) and the shadowcolor buffers
- * the program writes. shadowtex1 is the same map, since no translucent terrain is drawn. Entities, block entities and the
- * hand cast no shadow yet. The program reads the uniforms of the frame with the shadow camera as its model-view and projection.
+ * the program writes. shadowtex1 is the same map, since no translucent terrain is drawn. The entities and block entities the
+ * camera's view drew this frame (PackEntityCapture) cast too, unless shadowEntities or shadowBlockEntities is false; the hand
+ * casts no shadow. The program reads the uniforms of the frame with the shadow camera as its model-view and projection.
  */
 final class PackShadow {
     /** Reads a sampler of the shadow program that is not the block atlas: {view, sampler}, the image moved to a readable layout. */
@@ -50,18 +51,29 @@ final class PackShadow {
     private final int[] samplerBindings;
     private final String[] samplerNames, samplerTypes;
     private long renderPass, framebuffer, set0Layout, set1Layout, layout, pipeline, vert, frag;
+    /** The entities' pipeline (their vertex stage reads PackEntityCapture's vertices) and its vertex buffers; 0 when they cast none. */
+    private long entityPipeline, entityVert;
+    private PackEntityDraw.Buffers entityBuffers;
+    /** The PackEntityCapture kinds that cast (a bit each). */
+    private final int entityKinds;
     private final long atlasSampler;
     private VkGpuBuffer[] ubos;
     private int uboSize;
-    private int lastDraws;
+    private int lastDraws, lastEntityDraws;
 
-    private PackShadow(DeferredFree deferred, PackGlslTranslator.Program program, Map<String, String> settings, int[] blockIds) {
+    private PackShadow(DeferredFree deferred, PackGlslTranslator.Program program, Map<String, String> settings, PackProperties properties,
+                       int[] blockIds) {
         this.blockIds = blockIds;
         this.deferred = deferred;
         this.program = program;
         int res = (int) PackUniforms.parseFloat(settings.get("shadowMapResolution"), 2048);
         this.resolution = Math.max(256, Math.min(8192, res));
         this.shadowDistance = PackUniforms.parseFloat(settings.get("shadowDistance"), 160);
+        // shaders.properties' shadowEntities and shadowBlockEntities (spec 3.2), on unless false
+        int kinds = 0;
+        if (!"false".equalsIgnoreCase(String.valueOf(properties.get("shadowEntities")).strip())) kinds |= 1 << PackEntityCapture.ENTITY;
+        if (!"false".equalsIgnoreCase(String.valueOf(properties.get("shadowBlockEntities")).strip())) kinds |= 1 << PackEntityCapture.BLOCK_ENTITY;
+        this.entityKinds = kinds;
         int[] targets = program.renderTargets();
         int n = 0;
         for (int t : targets) if (t >= 0 && t < MAX_COLOURS) n++;
@@ -84,8 +96,8 @@ final class PackShadow {
     }
 
     /** The shadow pass of a translated {@code shadow} program, or null (with a note) when it cannot run. */
-    static PackShadow create(PackPrograms.Translated translated, Map<String, String> settings, int[] blockIds, DeferredFree deferred,
-                             List<String> notes) {
+    static PackShadow create(PackPrograms.Translated translated, Map<String, String> settings, PackProperties properties, int[] blockIds,
+                             DeferredFree deferred, List<String> notes) {
         PackGlslTranslator.Program p = translated.program();
         String why = unsupported(p);
         if (why != null) {
@@ -94,8 +106,8 @@ final class PackShadow {
         }
         PackShadow shadow = null;
         try {
-            shadow = new PackShadow(deferred, p, settings, blockIds);
-            shadow.build(settings);
+            shadow = new PackShadow(deferred, p, settings, properties, blockIds);
+            shadow.build(settings, notes);
             return shadow;
         } catch (RuntimeException | PackPreprocessor.PackException e) {
             notes.add("shadow left out: " + e.getMessage());
@@ -117,7 +129,7 @@ final class PackShadow {
         return null;
     }
 
-    private void build(Map<String, String> settings) throws PackPreprocessor.PackException {
+    private void build(Map<String, String> settings, List<String> notes) throws PackPreprocessor.PackException {
         int[] formats = new int[this.outputs.length];
         int usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
         for (int i = 0; i < this.outputs.length; i++) {
@@ -150,6 +162,18 @@ final class PackShadow {
         this.vert = module("shadow.vsh", vs, PackGlslTranslator.Stage.VERTEX);
         this.frag = module("shadow.fsh", fs, PackGlslTranslator.Stage.FRAGMENT);
         this.pipeline = PackVk.terrainPipeline(this.renderPass, this.layout, this.vert, this.frag, this.outputs.length);
+        if (this.entityKinds != 0) {
+            try {
+                this.entityVert = module("shadow.entity.vsh", PackTerrainGlsl.entityVertex(this.program.glsl().get(PackGlslTranslator.Stage.VERTEX)),
+                        PackGlslTranslator.Stage.VERTEX);
+                this.entityPipeline = PackVk.geometryPipeline(this.renderPass, this.layout, this.entityVert, this.frag, this.outputs.length,
+                        new int[this.outputs.length][], false, PackVk.ENTITY_INPUT, true);
+                this.entityBuffers = new PackEntityDraw.Buffers(Math.max(VkContext.framesInFlight(), 1) + 1, this.deferred);
+            } catch (RuntimeException | PackPreprocessor.PackException e) {
+                // The terrain still casts
+                notes.add("shadow: entities cast no shadow: " + e.getMessage());
+            }
+        }
         this.uboSize = PackUniforms.size(this.program.uniforms());
         this.ubos = new VkGpuBuffer[Math.max(VkContext.framesInFlight(), 1) + 1];
         for (int i = 0; i < this.ubos.length; i++) this.ubos[i] = PackUniforms.ubo(this.uboSize);
@@ -181,6 +205,16 @@ final class PackShadow {
     /** Terrain draws recorded into the last map. */
     int lastDraws() {
         return this.lastDraws;
+    }
+
+    /** Entity batches recorded into the last map. */
+    int lastEntityDraws() {
+        return this.lastEntityDraws;
+    }
+
+    /** Whether entities cast into the map (PackEntityCapture keeps them for it). */
+    boolean castsEntities() {
+        return this.entityPipeline != 0;
     }
 
     void tick() {
@@ -251,6 +285,18 @@ final class PackShadow {
                 this.lastDraws = PackTerrainDraw.draw(cmd, this.layout, (x, y, z) -> inBox(lightViewProjection, x, y, z), cam[0], cam[1], cam[2], reach);
             }
         }
+        this.lastEntityDraws = 0;
+        PackEntityCapture.Frame entities = this.entityPipeline == 0 ? PackEntityCapture.Frame.EMPTY : PackEntityCapture.frame(VkFrames.serial());
+        if (entities.vertices() > 0) {
+            // Each batch's texture as the atlas samplers', for the program's alpha test; no blending into the map
+            long[] entityViews = views.clone(), entitySamplers = sampler.clone();
+            for (int i = 0; i < this.samplerNames.length; i++) {
+                if (PackTerrainDraw.isAtlas(this.samplerNames[i])) entityViews[i] = 0;
+            }
+            long p = this.entityPipeline;
+            this.lastEntityDraws = PackEntityDraw.draw(cmd, entities, this.entityBuffers, this.entityKinds, new long[]{p, p, p}, this.layout, set0,
+                    this.set1Layout, this.samplerBindings, entityViews, entitySamplers);
+        }
         vkCmdEndRenderPass(cmd);
         this.depth.assumeLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
         this.depth.transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
@@ -307,10 +353,15 @@ final class PackShadow {
         VkImage2D[] colours = this.colours.clone();
         VkGpuBuffer[] ubos = this.ubos;
         long renderPass = this.renderPass, framebuffer = this.framebuffer, set0 = this.set0Layout, set1 = this.set1Layout, layout = this.layout,
-                pipeline = this.pipeline, vert = this.vert, frag = this.frag, sampler = this.atlasSampler;
+                pipeline = this.pipeline, vert = this.vert, frag = this.frag, sampler = this.atlasSampler,
+                entityPipeline = this.entityPipeline, entityVert = this.entityVert;
+        PackEntityDraw.Buffers entityBuffers = this.entityBuffers;
         this.deferred.retire(() -> {
             var device = VkContext.device();
             if (pipeline != 0) vkDestroyPipeline(device, pipeline, null);
+            if (entityPipeline != 0) vkDestroyPipeline(device, entityPipeline, null);
+            if (entityVert != 0) vkDestroyShaderModule(device, entityVert, null);
+            if (entityBuffers != null) entityBuffers.free();
             if (layout != 0) vkDestroyPipelineLayout(device, layout, null);
             if (set0 != 0) vkDestroyDescriptorSetLayout(device, set0, null);
             if (set1 != 0) vkDestroyDescriptorSetLayout(device, set1, null);

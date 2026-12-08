@@ -139,16 +139,29 @@ final class PackVk {
      * unflipped viewport (VulkanMod flips its viewport and keeps counter-clockwise).
      */
     static long terrainPipeline(long renderPass, long layout, long vert, long frag, int attachments, int[][] blends, boolean cullBack) {
+        return geometryPipeline(renderPass, layout, vert, frag, attachments, blends, cullBack, TERRAIN_INPUT, true);
+    }
+
+    /** VulkanMod's compressed terrain vertex. */
+    static final VertexInput TERRAIN_INPUT = new VertexInput(20, new int[]{0, 1, 2, 3},
+            new int[]{VK_FORMAT_R16G16B16A16_SINT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R16G16_UINT, VK_FORMAT_R16G16_SINT}, new int[]{0, 8, 12, 16});
+    /** Vanilla's entity vertex (PackEntityCapture): float3 position, ubyte4 colour, float2 uv0, short2 overlay, short2 light, byte3 normal. */
+    static final VertexInput ENTITY_INPUT = new VertexInput(36, new int[]{0, 1, 2, 3, 4, 5},
+            new int[]{VK_FORMAT_R32G32B32_SFLOAT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R32G32_SFLOAT, VK_FORMAT_R16G16_SINT, VK_FORMAT_R16G16_SINT,
+                    VK_FORMAT_R8G8B8A8_SNORM}, new int[]{0, 12, 16, 24, 28, 32});
+
+    /** As terrainPipeline, for vertices of this input, the depth written or only tested. */
+    static long geometryPipeline(long renderPass, long layout, long vert, long frag, int attachments, int[][] blends, boolean cullBack,
+                                 VertexInput input, boolean writeDepth) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkPipelineShaderStageCreateInfo.Buffer stages = VkPipelineShaderStageCreateInfo.calloc(2, stack);
             stages.get(0).sType$Default().stage(VK_SHADER_STAGE_VERTEX_BIT).module(vert).pName(stack.UTF8("main"));
             stages.get(1).sType$Default().stage(VK_SHADER_STAGE_FRAGMENT_BIT).module(frag).pName(stack.UTF8("main"));
-            VkVertexInputAttributeDescription.Buffer a = VkVertexInputAttributeDescription.calloc(4, stack);
-            int[] formats = {VK_FORMAT_R16G16B16A16_SINT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R16G16_UINT, VK_FORMAT_R16G16_SINT};
-            int[] offsets = {0, 8, 12, 16};
-            for (int i = 0; i < 4; i++) a.get(i).location(i).binding(0).format(formats[i]).offset(offsets[i]);
+            int n = input.locations().length;
+            VkVertexInputAttributeDescription.Buffer a = VkVertexInputAttributeDescription.calloc(n, stack);
+            for (int i = 0; i < n; i++) a.get(i).location(input.locations()[i]).binding(0).format(input.formats()[i]).offset(input.offsets()[i]);
             VkPipelineVertexInputStateCreateInfo vertexInput = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
-                    .pVertexBindingDescriptions(VkVertexInputBindingDescription.calloc(1, stack).binding(0).stride(20)
+                    .pVertexBindingDescriptions(VkVertexInputBindingDescription.calloc(1, stack).binding(0).stride(input.stride())
                             .inputRate(VK_VERTEX_INPUT_RATE_VERTEX))
                     .pVertexAttributeDescriptions(a);
             VkPipelineInputAssemblyStateCreateInfo assembly = VkPipelineInputAssemblyStateCreateInfo.calloc(stack).sType$Default()
@@ -160,7 +173,7 @@ final class PackVk {
             VkPipelineMultisampleStateCreateInfo multisample = VkPipelineMultisampleStateCreateInfo.calloc(stack).sType$Default()
                     .rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
             VkPipelineDepthStencilStateCreateInfo depth = VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default()
-                    .depthTestEnable(true).depthWriteEnable(true).depthCompareOp(VK_COMPARE_OP_LESS_OR_EQUAL);
+                    .depthTestEnable(true).depthWriteEnable(writeDepth).depthCompareOp(VK_COMPARE_OP_LESS_OR_EQUAL);
             VkPipelineColorBlendAttachmentState.Buffer blendAttachments = VkPipelineColorBlendAttachmentState.calloc(Math.max(attachments, 1), stack);
             for (int i = 0; i < attachments; i++) {
                 int[] b = blends[i];
@@ -180,7 +193,7 @@ final class PackVk {
                     .pRasterizationState(raster).pMultisampleState(multisample).pDepthStencilState(depth).pColorBlendState(blend)
                     .pDynamicState(dynamic).layout(layout).renderPass(renderPass).subpass(0);
             LongBuffer p = stack.mallocLong(1);
-            check(vkCreateGraphicsPipelines(VkContext.device(), VK_NULL_HANDLE, info, null, p), "pack terrain pipeline");
+            check(vkCreateGraphicsPipelines(VkContext.device(), VK_NULL_HANDLE, info, null, p), "pack geometry pipeline");
             return p.get(0);
         }
     }
