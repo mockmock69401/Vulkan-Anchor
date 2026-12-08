@@ -185,6 +185,10 @@ final class PackLoader {
         for (PackPrograms.Translated t : translated) {
             PackGlslTranslator.Program p = t.program();
             if (PackPost.unsupported(p) != null) continue;
+            if (p.glsl().containsKey(PackGlslTranslator.Stage.COMPUTE)) {
+                sources.add(new Source(p.name(), p.glsl().get(PackGlslTranslator.Stage.COMPUTE), PackGlslTranslator.Stage.COMPUTE));
+                continue;
+            }
             sources.add(new Source(p.name() + ".vsh", p.glsl().get(PackGlslTranslator.Stage.VERTEX), PackGlslTranslator.Stage.VERTEX));
             sources.add(new Source(p.name() + ".fsh", p.glsl().get(PackGlslTranslator.Stage.FRAGMENT), PackGlslTranslator.Stage.FRAGMENT));
         }

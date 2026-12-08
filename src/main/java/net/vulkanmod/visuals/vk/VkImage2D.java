@@ -5,6 +5,7 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.util.vma.Vma;
 import org.lwjgl.util.vma.VmaAllocationCreateInfo;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.lwjgl.vulkan.VkImageBlit;
 import org.lwjgl.vulkan.VkImageCreateInfo;
 import org.lwjgl.vulkan.VkImageMemoryBarrier;
 import org.lwjgl.vulkan.VkImageViewCreateInfo;
@@ -43,6 +44,57 @@ public final class VkImage2D {
 
     public static VkImage2D create(int format, int width, int height, int levels, int usage) {
         return allocate(format, width, height, 1, levels, usage, VK_IMAGE_ASPECT_COLOR_BIT);
+    }
+
+    /**
+     * A colour image of levels mip levels whose view() is its first level (a framebuffer attachment) and whose sampledView()
+     * holds them all (2026-12-08: shader packs' colortexNMipmapEnabled buffers).
+     */
+    public static VkImage2D createMipmapped(int format, int width, int height, int levels, int usage) {
+        if (levels <= 1) return create(format, width, height, 1, usage);
+        VkImage2D whole = allocate(format, width, height, 1, levels, usage, VK_IMAGE_ASPECT_COLOR_BIT);
+        long first = createView(whole.image, format, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1);
+        return new VkImage2D(whole.image, whole.allocation, first, whole.view, whole.aspect, format, width, height, 1, levels);
+    }
+
+    /**
+     * Fills mip levels 1 and up from level 0 by linear blits (the image made with transfer source and destination usage) and
+     * leaves every level in SHADER_READ_ONLY_OPTIMAL for these stages.
+     */
+    public void generateMips(VkCommandBuffer cmd, int readStages) {
+        if (this.levels <= 1) return;
+        this.transition(cmd, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
+                VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT);
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            VkImageMemoryBarrier.Buffer b = VkImageMemoryBarrier.calloc(1, stack).sType$Default()
+                    .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).image(this.image);
+            int w = this.width, h = this.height;
+            for (int level = 1; level < this.levels; level++) {
+                b.srcAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT).dstAccessMask(VK_ACCESS_TRANSFER_READ_BIT)
+                        .oldLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL).newLayout(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+                b.subresourceRange().set(this.aspect, level - 1, 1, 0, 1);
+                vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, null, null, b);
+                int nw = Math.max(1, w / 2), nh = Math.max(1, h / 2);
+                VkImageBlit.Buffer blit = VkImageBlit.calloc(1, stack);
+                blit.srcSubresource().set(this.aspect, level - 1, 0, 1);
+                blit.srcOffsets(1).set(w, h, 1);
+                blit.dstSubresource().set(this.aspect, level, 0, 1);
+                blit.dstOffsets(1).set(nw, nh, 1);
+                vkCmdBlitImage(cmd, this.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, this.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, blit, VK_FILTER_LINEAR);
+                w = nw;
+                h = nh;
+            }
+            // Every level but the last is a transfer source now; the last is still a destination
+            b.srcAccessMask(VK_ACCESS_TRANSFER_READ_BIT).dstAccessMask(VK_ACCESS_SHADER_READ_BIT)
+                    .oldLayout(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL).newLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            b.subresourceRange().set(this.aspect, 0, this.levels - 1, 0, 1);
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, readStages, 0, null, null, b);
+            b.srcAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT).oldLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+            b.subresourceRange().set(this.aspect, this.levels - 1, 1, 0, 1);
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, readStages, 0, null, null, b);
+        }
+        this.layout.recorded(VkFrames.serial(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
 
     /** A 3D colour image of one mip level, seen through a 3D view. */

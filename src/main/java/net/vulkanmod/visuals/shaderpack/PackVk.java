@@ -50,11 +50,16 @@ final class PackVk {
 
     /** A descriptor set layout of these bindings and types, visible to the vertex and fragment stages. */
     static long setLayout(int[] bindings, int[] types) {
+        return setLayout(bindings, types, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
+    }
+
+    /** As above, visible to these stages. */
+    static long setLayout(int[] bindings, int[] types, int stages) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkDescriptorSetLayoutBinding.Buffer b = VkDescriptorSetLayoutBinding.calloc(Math.max(1, bindings.length), stack);
             for (int i = 0; i < bindings.length; i++) {
                 b.get(i).binding(bindings[i]).descriptorType(types[i]).descriptorCount(1)
-                        .stageFlags(VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
+                        .stageFlags(stages);
             }
             VkDescriptorSetLayoutCreateInfo info = VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default();
             if (bindings.length > 0) info.pBindings(b.limit(bindings.length));
@@ -364,6 +369,41 @@ final class PackVk {
             VkWriteDescriptorSet.Buffer w = VkWriteDescriptorSet.calloc(1, stack).sType$Default().dstSet(set).dstBinding(binding)
                     .descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1).pBufferInfo(info);
             vkUpdateDescriptorSets(VkContext.device(), w, null);
+        }
+    }
+
+    /** Combined image samplers and storage images (types) into a set, each image in its layout. */
+    static void writeDescriptors(long set, int[] bindings, int[] types, long[] views, long[] samplers, int[] layouts) {
+        if (bindings.length == 0) return;
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            VkWriteDescriptorSet.Buffer w = VkWriteDescriptorSet.calloc(bindings.length, stack);
+            for (int i = 0; i < bindings.length; i++) {
+                VkDescriptorImageInfo.Buffer image = VkDescriptorImageInfo.calloc(1, stack).imageView(views[i]).imageLayout(layouts[i]);
+                if (types[i] == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER) image.sampler(samplers[i]);
+                w.get(i).sType$Default().dstSet(set).dstBinding(bindings[i]).descriptorType(types[i]).descriptorCount(1).pImageInfo(image);
+            }
+            vkUpdateDescriptorSets(VkContext.device(), w, null);
+        }
+    }
+
+    /** A compute pipeline of this layout and module. */
+    static long computePipeline(long layout, long module) {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            VkComputePipelineCreateInfo.Buffer info = VkComputePipelineCreateInfo.calloc(1, stack);
+            info.get(0).sType$Default().layout(layout).stage(VkPipelineShaderStageCreateInfo.calloc(stack).sType$Default()
+                    .stage(VK_SHADER_STAGE_COMPUTE_BIT).module(module).pName(stack.UTF8("main")));
+            LongBuffer p = stack.mallocLong(1);
+            check(vkCreateComputePipelines(VkContext.device(), VK_NULL_HANDLE, info, null, p), "pack compute pipeline");
+            return p.get(0);
+        }
+    }
+
+    /** Whether images of this format can be storage images (written by a compute program). */
+    static boolean storable(int format) {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            VkFormatProperties props = VkFormatProperties.calloc(stack);
+            vkGetPhysicalDeviceFormatProperties(net.vulkanmod.vulkan.device.DeviceManager.physicalDevice, format, props);
+            return (props.optimalTilingFeatures() & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) != 0;
         }
     }
 

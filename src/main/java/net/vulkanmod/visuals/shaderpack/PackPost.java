@@ -150,6 +150,16 @@ public final class PackPost {
         int uboOffset, uboSize;
         int[] samplerBindings;
         String[] samplerNames, samplerTypes;
+        /** A compute program (name.csh, name_a.csh...): dispatched instead of drawn, writing colorimgN in place. */
+        boolean compute;
+        /** Per opaque: the colortex a storage image (colorimgN) is, else -1; and its descriptor type. */
+        int[] imageBuffers, descriptorTypes;
+        /** workGroups (x, y, z), or null for workGroupsRender's fraction of the render size over the local size. */
+        int[] groups;
+        float[] renderScale;
+        int[] local;
+        /** The buffers whose mipmaps are made before this pass (its colortexNMipmapEnabled). */
+        int[] mipBuffers = new int[0];
     }
 
     private final DeferredFree deferred;
@@ -157,6 +167,10 @@ public final class PackPost {
     private final List<String> notes;
     private final int[] formats = new int[BUFFERS];
     private final boolean[] used = new boolean[BUFFERS];
+    /** Buffers a compute program writes as an image (colorimgN): made with storage usage. */
+    private final boolean[] storage = new boolean[BUFFERS];
+    /** Buffers some program asks mipmaps of (colortexNMipmapEnabled): made with a full mip chain. */
+    private final boolean[] mipmapped = new boolean[BUFFERS];
     private final boolean[] clear = new boolean[BUFFERS];
     private final float[][] clearColour = new float[BUFFERS][];
     /** size.buffer.<buffer>: {width, height}, each a fraction of the render size or (whole numbers) pixels; null for the render size. */
@@ -206,9 +220,12 @@ public final class PackPost {
     private record Custom(VkImage2D image, long sampler) {
     }
 
-    /** The pass order of spec 2.1: prepare, deferred, composite (each by number), then final. */
+    /**
+     * The pass order of spec 2.1: prepare, deferred, composite (each by number), then final. A compute program (name.csh,
+     * name_a.csh to name_z.csh) has its program's place.
+     */
     static int order(String name) {
-        Matcher m = PROGRAM.matcher(name);
+        Matcher m = PROGRAM.matcher(programBase(name));
         if (!m.matches()) return Integer.MAX_VALUE;
         if (m.group(1) == null) return 3 * 1000;
         int kind = switch (m.group(1)) {
@@ -217,6 +234,33 @@ public final class PackPost {
             default -> 2;
         };
         return kind * 1000 + (m.group(2).isEmpty() ? 0 : Integer.parseInt(m.group(2)) + 1);
+    }
+
+    /** A program's name without a compute file's ".csh" and its "_a" to "_z" suffix. */
+    static String programBase(String name) {
+        String base = name.endsWith(".csh") ? name.substring(0, name.length() - 4) : name;
+        return base.replaceFirst("_[a-z]$", "");
+    }
+
+    /** The order passes run in: by program (order), a program's compute stages first (plain, then _a to _z), then its draw. */
+    static long passKey(String name) {
+        int o = order(name);
+        if (o == Integer.MAX_VALUE) return Long.MAX_VALUE;
+        int within = 40;
+        if (name.endsWith(".csh")) {
+            String base = name.substring(0, name.length() - 4);
+            within = base.matches(".*_[a-z]$") ? base.charAt(base.length() - 1) - 'a' + 1 : 0;
+        }
+        return (long) o * 64 + within;
+    }
+
+    /** The colortex a storage image of a compute program writes (colorimg0 to colorimg15), or -1. */
+    static int storageImage(PackGlslTranslator.Opaque o) {
+        if (!o.type().equals("image2D") && !o.type().equals("uimage2D") && !o.type().equals("iimage2D")) return -1;
+        Matcher m = Pattern.compile("^colorimg(\\d+)$").matcher(o.name());
+        if (!m.matches()) return -1;
+        int b = Integer.parseInt(m.group(1));
+        return b < BUFFERS ? b : -1;
     }
 
     /**
@@ -311,7 +355,7 @@ public final class PackPost {
         this.debugLayout = PackVk.pipelineLayout(this.debugSetLayout);
 
         List<PackPrograms.Translated> sorted = new ArrayList<>(programs);
-        sorted.sort(java.util.Comparator.comparingInt(t -> order(t.program().name())));
+        sorted.sort(java.util.Comparator.comparingLong(t -> passKey(t.program().name())));
         int offset = 0;
         for (PackPrograms.Translated t : sorted) {
             PackGlslTranslator.Program p = t.program();
@@ -324,8 +368,21 @@ public final class PackPost {
             Pass pass = new Pass();
             pass.name = p.name();
             pass.program = p;
-            pass.last = p.name().equals("final");
+            pass.mipBuffers = mipBuffers(t.settings());
             pass.stage = p.name().startsWith("prepare") ? "prepare" : p.name().startsWith("deferred") ? "deferred" : "composite";
+            if (p.glsl().containsKey(PackGlslTranslator.Stage.COMPUTE)) {
+                why = buildCompute(pass, t);
+                if (why != null) {
+                    this.notes.add(p.name() + " left out: " + why);
+                    continue;
+                }
+                pass.uboSize = PackUniforms.size(p.uniforms());
+                pass.uboOffset = offset;
+                offset += (pass.uboSize + UBO_ALIGN - 1) / UBO_ALIGN * UBO_ALIGN;
+                this.passes.add(pass);
+                continue;
+            }
+            pass.last = p.name().equals("final");
             pass.outputs = pass.last ? new int[]{0} : p.renderTargets().length == 0 ? new int[]{0} : p.renderTargets();
             int[] attachmentFormats = new int[pass.outputs.length];
             for (int i = 0; i < pass.outputs.length; i++) {
@@ -377,9 +434,86 @@ public final class PackPost {
                 + String.join(", ", this.passes.stream().map(x -> x.name).toList()) + ")");
     }
 
+    /**
+     * A compute program's pass: its samplers and storage images (colorimgN, the colortex's current image, written in place), and
+     * its dispatch size (spec: workGroups, else workGroupsRender of the render size, 1x1 by default, over its local size). Returns
+     * why it cannot run, or null.
+     */
+    private String buildCompute(Pass pass, PackPrograms.Translated t) throws PackPreprocessor.PackException {
+        PackGlslTranslator.Program p = t.program();
+        pass.compute = true;
+        pass.outputs = new int[0];
+        List<PackGlslTranslator.Opaque> opaques = p.opaques();
+        int n = opaques.size();
+        pass.samplerBindings = new int[n];
+        pass.samplerNames = new String[n];
+        pass.samplerTypes = new String[n];
+        pass.imageBuffers = new int[n];
+        pass.descriptorTypes = new int[n];
+        for (int i = 0; i < n; i++) {
+            PackGlslTranslator.Opaque o = opaques.get(i);
+            pass.samplerBindings[i] = o.binding();
+            pass.samplerNames[i] = o.name();
+            pass.samplerTypes[i] = o.type();
+            int image = storageImage(o);
+            pass.imageBuffers[i] = image;
+            pass.descriptorTypes[i] = image >= 0 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            if (image >= 0 && !PackVk.storable(this.formats[image])) return o.name() + "'s format cannot be written as a storage image here";
+            int buffer = image >= 0 ? image : bufferIndex(o.name());
+            if (buffer >= 0) this.used[buffer] = true;
+        }
+        for (int b : pass.imageBuffers) if (b >= 0) this.storage[b] = true;
+        String glsl = p.glsl().get(PackGlslTranslator.Stage.COMPUTE);
+        pass.local = new int[]{localSize(glsl, "x"), localSize(glsl, "y"), localSize(glsl, "z")};
+        String fixed = t.settings().get("workGroups");
+        if (fixed != null) {
+            Matcher m = Pattern.compile("ivec3\\s*\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)\\s*\\)").matcher(fixed);
+            if (m.find()) pass.groups = new int[]{Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3))};
+        }
+        pass.renderScale = new float[]{1, 1};
+        String scale = t.settings().get("workGroupsRender");
+        if (pass.groups == null && scale != null) {
+            Matcher m = Pattern.compile("vec2\\s*\\(([^,]+),([^)]+)\\)").matcher(scale);
+            if (m.find()) pass.renderScale = new float[]{PackUniforms.parseFloat(m.group(1).strip(), 1), PackUniforms.parseFloat(m.group(2).strip(), 1)};
+        }
+        pass.set0Layout = PackVk.setLayout(new int[]{0}, new int[]{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER}, VK_SHADER_STAGE_COMPUTE_BIT);
+        pass.set1Layout = PackVk.setLayout(pass.samplerBindings, pass.descriptorTypes, VK_SHADER_STAGE_COMPUTE_BIT);
+        pass.layout = PackVk.pipelineLayout(pass.set0Layout, pass.set1Layout);
+        pass.vert = module(p.name(), glsl, PackGlslTranslator.Stage.COMPUTE);
+        pass.pipeline = PackVk.computePipeline(pass.layout, pass.vert);
+        return null;
+    }
+
+    /**
+     * The float buffers a program asks mipmaps of (spec: const bool colortexNMipmapEnabled = true, or an alias's), marked as
+     * mipmapped; Iris and OptiFine make them before the program runs.
+     */
+    private int[] mipBuffers(Map<String, String> settings) {
+        List<Integer> out = new ArrayList<>();
+        for (Map.Entry<String, String> e : settings.entrySet()) {
+            if (!e.getKey().endsWith("MipmapEnabled") || !"true".equals(e.getValue().strip())) continue;
+            int b = bufferIndex(e.getKey().substring(0, e.getKey().length() - "MipmapEnabled".length()));
+            if (b < 0 || PackVk.numeric(this.formats[b]) != PackVk.FLOAT || out.contains(b)) continue;
+            this.mipmapped[b] = true;
+            this.used[b] = true;
+            out.add(b);
+        }
+        return out.stream().mapToInt(Integer::intValue).toArray();
+    }
+
+    private static int localSize(String glsl, String axis) {
+        Matcher m = Pattern.compile("local_size_" + axis + "\\s*=\\s*(\\d+)").matcher(glsl);
+        return m.find() ? Math.max(1, Integer.parseInt(m.group(1))) : 1;
+    }
+
     /** Why a program cannot run as a post pass yet, or null. */
     static String unsupported(PackGlslTranslator.Program p) {
-        if (p.glsl().containsKey(PackGlslTranslator.Stage.COMPUTE)) return "compute passes are not run yet";
+        if (p.glsl().containsKey(PackGlslTranslator.Stage.COMPUTE)) {
+            for (PackGlslTranslator.Opaque o : p.opaques()) {
+                if (!PackPost.sampledType(o.type()) && storageImage(o) < 0) return o.name() + " is a " + o.type() + " this cannot bind yet";
+            }
+            return null;
+        }
         if (p.glsl().containsKey(PackGlslTranslator.Stage.GEOMETRY)) return "geometry stages are not run yet";
         if (!p.glsl().containsKey(PackGlslTranslator.Stage.VERTEX) || !p.glsl().containsKey(PackGlslTranslator.Stage.FRAGMENT)) {
             return "it needs a vertex and a fragment stage";
@@ -629,7 +763,15 @@ public final class PackPost {
             int w = sized(this.bufferSize[b], 0, width), h = sized(this.bufferSize[b], 1, height);
             this.bufferWidth[b] = w;
             this.bufferHeight[b] = h;
-            this.images[b] = new VkImage2D[]{VkImage2D.create(this.formats[b], w, h, 1, usage), VkImage2D.create(this.formats[b], w, h, 1, usage)};
+            int u = this.storage[b] ? usage | VK_IMAGE_USAGE_STORAGE_BIT : usage;
+            if (this.mipmapped[b]) {
+                int levels = 32 - Integer.numberOfLeadingZeros(Math.max(w, h));
+                u |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+                this.images[b] = new VkImage2D[]{VkImage2D.createMipmapped(this.formats[b], w, h, levels, u),
+                        VkImage2D.createMipmapped(this.formats[b], w, h, levels, u)};
+            } else {
+                this.images[b] = new VkImage2D[]{VkImage2D.create(this.formats[b], w, h, 1, u), VkImage2D.create(this.formats[b], w, h, 1, u)};
+            }
             this.main[b] = 0;
         }
         this.depth0 = VkImage2D.create(VK_FORMAT_R32_SFLOAT, width, height, 1, usage);
@@ -796,6 +938,16 @@ public final class PackPost {
                 drawWater(cmd, values);
                 drewWater = true;
             }
+            // The mipmaps the program reads, made from what the buffer holds now
+            for (int b : pass.mipBuffers) {
+                if (this.images[b] != null) this.images[b][this.main[b]].generateMips(cmd, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT
+                        | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+            }
+            if (pass.compute) {
+                dispatch(cmd, pass, mapped, ubo, values);
+                stopped = pass.name.equals(viewAfter);
+                continue;
+            }
             PackUniforms.write(mapped, pass.uboOffset, pass.program.uniforms(), values);
             long[] views = new long[pass.samplerNames.length], samplers = new long[pass.samplerNames.length];
             for (int i = 0; i < pass.samplerNames.length; i++) {
@@ -874,6 +1026,71 @@ public final class PackPost {
         }
         vkCmdDraw(cmd, 4, 1, 0, 0);
         VkContext.invalidatePipelineCache();
+    }
+
+    /**
+     * A compute pass, outside any render pass: its storage images (the colortex's current image) in GENERAL, its samplers as the
+     * post passes read them (a buffer it also writes read in GENERAL), then the dispatch; the images go back to the read layout.
+     */
+    private void dispatch(VkCommandBuffer cmd, Pass pass, ByteBuffer mapped, VkGpuBuffer ubo, Map<String, double[]> values) {
+        PackUniforms.write(mapped, pass.uboOffset, pass.program.uniforms(), values);
+        int n = pass.samplerNames.length;
+        long[] views = new long[n], samplers = new long[n];
+        int[] layouts = new int[n];
+        List<VkImage2D> written = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            int b = pass.imageBuffers[i];
+            if (b < 0 || this.images[b] == null) continue;
+            VkImage2D image = this.images[b][this.main[b]];
+            if (!written.contains(image)) {
+                image.transition(cmd, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
+                                | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                        VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
+                        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+                written.add(image);
+            }
+            views[i] = image.view();
+            layouts[i] = VK_IMAGE_LAYOUT_GENERAL;
+        }
+        for (int i = 0; i < n; i++) {
+            if (pass.imageBuffers[i] >= 0) {
+                if (views[i] == 0) {
+                    // A colorimg of a buffer nothing made: the black dummy cannot be stored to, so the pass is skipped
+                    return;
+                }
+                continue;
+            }
+            String name = pass.samplerNames[i], type = pass.samplerTypes[i];
+            int b = bufferIndex(name);
+            VkImage2D image = b >= 0 && this.images[b] != null ? this.images[b][this.main[b]] : null;
+            if (image != null && written.contains(image)) {
+                views[i] = image.sampledView();
+                samplers[i] = sampler(name, type);
+                layouts[i] = VK_IMAGE_LAYOUT_GENERAL;
+            } else {
+                long[] bound = bind(cmd, pass.stage, name, type, () -> resolve(name, type));
+                views[i] = bound[0];
+                samplers[i] = bound[1];
+                layouts[i] = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            }
+        }
+        long set0 = VkDescriptorRing.INSTANCE.allocate(pass.set0Layout);
+        PackVk.writeUniform(set0, 0, ubo.handle(), pass.uboOffset, pass.uboSize);
+        long set1 = VkDescriptorRing.INSTANCE.allocate(pass.set1Layout);
+        PackVk.writeDescriptors(set1, pass.samplerBindings, pass.descriptorTypes, views, samplers, layouts);
+        int[] groups = pass.groups != null ? pass.groups : new int[]{
+                Math.max(1, (int) Math.ceil(this.width * pass.renderScale[0] / pass.local[0])),
+                Math.max(1, (int) Math.ceil(this.height * pass.renderScale[1] / pass.local[1])), 1};
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pass.pipeline);
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pass.layout, 0, stack.longs(set0, set1), null);
+        }
+        vkCmdDispatch(cmd, groups[0], groups[1], groups[2]);
+        for (VkImage2D image : written) {
+            image.transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
+                    VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                    VK_ACCESS_SHADER_READ_BIT);
+        }
     }
 
     /** The pack's gbuffers_terrain, then its entities and block entities, into the main images of the buffers they write and the terrain's depth. */
@@ -1021,7 +1238,8 @@ public final class PackPost {
 
     private static void clearColour(VkCommandBuffer cmd, VkImage2D image, float[] colour) {
         image.transition(cmd, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT
+                        | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                 VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkClearColorValue value = VkClearColorValue.calloc(stack);
@@ -1038,14 +1256,16 @@ public final class PackPost {
 
     private static void toRead(VkCommandBuffer cmd, VkImage2D image) {
         image.transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
-                VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
-                VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+                VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_WRITE_BIT,
+                VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                VK_ACCESS_SHADER_READ_BIT);
     }
 
     private static void toWrite(VkCommandBuffer cmd, VkImage2D image) {
         image.transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT
+                        | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                 VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
                 VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
     }
