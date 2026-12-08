@@ -88,7 +88,7 @@ class RealPackCompileTest {
         for (String p : ENTITY_PACKS.split(";")) if (Files.exists(Path.of(p))) packs.add(Path.of(p));
         Assumptions.assumeFalse(packs.isEmpty(), "no local pack in " + ENTITY_PACKS);
         List<String> failures = new ArrayList<>();
-        int compiled = 0;
+        int compiled = 0, withEntityColor = 0;
         for (Path packPath : packs) {
             ShaderPack pack = ShaderPack.open(packPath);
             java.util.Map<String, String> macros = PackPreprocessor.standardMacros();
@@ -107,9 +107,13 @@ class RealPackCompileTest {
                 try {
                     PackGlslTranslator.Program p = PackPrograms.translate(pack, files, PackPreprocessor.standardMacros());
                     if (p.glsl().containsKey(PackGlslTranslator.Stage.GEOMETRY)) continue;
-                    String vertex = PackTerrainGlsl.entityVertex(p.glsl().get(PackGlslTranslator.Stage.VERTEX));
+                    int entityColor = files.name().equals("shadow") ? -1 : PackTerrainGlsl.entityColorLocation(p);
+                    if (entityColor >= 0) withEntityColor++;
+                    String vertex = PackTerrainGlsl.entityVertex(p.glsl().get(PackGlslTranslator.Stage.VERTEX), entityColor);
                     assertTrue(vertex.contains("hz_entityDecode();"), label);
                     org.lwjgl.system.MemoryUtil.memFree(PackPrograms.compile(files.name() + ".entity.vsh", vertex, PackGlslTranslator.Stage.VERTEX));
+                    String fragment = PackTerrainGlsl.entityFragment(p.glsl().get(PackGlslTranslator.Stage.FRAGMENT), entityColor);
+                    org.lwjgl.system.MemoryUtil.memFree(PackPrograms.compile(files.name() + ".entity.fsh", fragment, PackGlslTranslator.Stage.FRAGMENT));
                     compiled++;
                 } catch (Exception ex) {
                     String msg = ex.getMessage() == null ? ex.toString() : ex.getMessage();
@@ -117,7 +121,7 @@ class RealPackCompileTest {
                 }
             }
         }
-        System.out.println("entity programs compiled=" + compiled + " failures=" + failures);
+        System.out.println("entity programs compiled=" + compiled + " with entityColor=" + withEntityColor + " failures=" + failures);
         assertTrue(failures.isEmpty(), failures.toString());
         assertTrue(compiled > 0);
     }

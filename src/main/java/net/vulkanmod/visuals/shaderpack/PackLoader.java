@@ -215,12 +215,13 @@ final class PackLoader {
             if (vs == null || fs == null || p.glsl().containsKey(PackGlslTranslator.Stage.GEOMETRY)) continue;
             String base = t == shadow ? "shadow" : p.name();
             if (!entityStages.add(base)) continue;
+            int entityColor = t == shadow ? -1 : PackTerrainGlsl.entityColorLocation(p);
             try {
-                sources.add(new Source(base + ".entity.vsh", PackTerrainGlsl.entityVertex(vs), PackGlslTranslator.Stage.VERTEX));
+                sources.add(new Source(base + ".entity.vsh", PackTerrainGlsl.entityVertex(vs, entityColor), PackGlslTranslator.Stage.VERTEX));
             } catch (PackPreprocessor.PackException e) {
                 // As above
             }
-            if (t != terrain && t != water && t != shadow) sources.add(new Source(base + ".fsh", PackTerrainGlsl.fragment(fs), PackGlslTranslator.Stage.FRAGMENT));
+            if (t != shadow) sources.add(new Source(base + ".entity.fsh", PackTerrainGlsl.entityFragment(fs, entityColor), PackGlslTranslator.Stage.FRAGMENT));
         }
         this.total = all.size() + sources.size();
         Map<String, Object> spirv = new ConcurrentHashMap<>();

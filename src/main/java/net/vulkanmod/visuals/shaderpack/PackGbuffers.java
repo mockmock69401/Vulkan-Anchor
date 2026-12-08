@@ -135,11 +135,16 @@ final class PackGbuffers {
         this.set1Layout = PackVk.setLayout(this.samplerBindings, types);
         this.layout = PackVk.pipelineLayout(PackTerrainGlsl.PUSH_BYTES, this.set0Layout, this.set1Layout);
         String vs = this.program.glsl().get(PackGlslTranslator.Stage.VERTEX);
-        String base = this.program.name() + (this.geometry.entities() ? ".entity" : "");
-        this.vert = module(base + ".vsh", this.geometry.entities() ? PackTerrainGlsl.entityVertex(vs) : PackTerrainGlsl.vertex(vs, this.blockIds),
-                PackGlslTranslator.Stage.VERTEX);
-        this.frag = module(this.program.name() + ".fsh", PackTerrainGlsl.fragment(this.program.glsl().get(PackGlslTranslator.Stage.FRAGMENT)),
-                PackGlslTranslator.Stage.FRAGMENT);
+        String fs = this.program.glsl().get(PackGlslTranslator.Stage.FRAGMENT);
+        if (this.geometry.entities()) {
+            // entityColor from each vertex's overlay coordinate (hurt and creeper flashes)
+            int entityColor = PackTerrainGlsl.entityColorLocation(this.program);
+            this.vert = module(this.program.name() + ".entity.vsh", PackTerrainGlsl.entityVertex(vs, entityColor), PackGlslTranslator.Stage.VERTEX);
+            this.frag = module(this.program.name() + ".entity.fsh", PackTerrainGlsl.entityFragment(fs, entityColor), PackGlslTranslator.Stage.FRAGMENT);
+        } else {
+            this.vert = module(this.program.name() + ".vsh", PackTerrainGlsl.vertex(vs, this.blockIds), PackGlslTranslator.Stage.VERTEX);
+            this.frag = module(this.program.name() + ".fsh", PackTerrainGlsl.fragment(fs), PackGlslTranslator.Stage.FRAGMENT);
+        }
         if (this.geometry.entities()) {
             String[] vanilla = {null, ALPHA_BLEND, ADDITIVE_BLEND};
             for (int mode = 0; mode < 3; mode++) {

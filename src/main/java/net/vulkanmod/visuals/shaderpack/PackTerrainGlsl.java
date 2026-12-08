@@ -117,6 +117,16 @@ final class PackTerrainGlsl {
      * them, mc_Entity -1 (entities have no block ID), mc_midTexCoord the vertex's own UV.
      */
     static String entityVertex(String glsl) throws PackPreprocessor.PackException {
+        return entityVertex(glsl, -1);
+    }
+
+    /**
+     * As above; with entityColorLocation >= 0, entityColor (Iris: the hurt flash's red, the creeper's white flash) is worked out
+     * from the vertex's overlay coordinate as vanilla's overlay texture holds it, and handed to the fragment stage at that location
+     * (entityFragment).
+     */
+    static String entityVertex(String glsl, int entityColorLocation) throws PackPreprocessor.PackException {
+        if (entityColorLocation >= 0) glsl = withEntityColor(glsl, "layout(location = " + entityColorLocation + ") flat out vec4 hz_entityColorV;\n");
         int wrapper = glsl.lastIndexOf(WRAPPER);
         if (wrapper < 0) throw new PackPreprocessor.PackException("the vertex stage has no translated main");
         Map<String, String> inputs = new LinkedHashMap<>();
@@ -130,6 +140,11 @@ final class PackTerrainGlsl {
                 layout(location = 5) in vec4 hz_raw_Normal;
                 """).append(PUSH);
         out.append("void hz_entityDecode() {\n");
+        if (entityColorLocation >= 0) {
+            // OverlayTexture: v below 8 is the hurt red (alpha 0xB2 over the colour: 30% red), u the white flash (u/15 of 75% white)
+            out.append("    hz_entityColorV = hz_raw_UV1.y < 8 ? vec4(1.0, 0.0, 0.0, 0.3)\n");
+            out.append("            : hz_raw_UV1.x > 0 ? vec4(1.0, 1.0, 1.0, float(hz_raw_UV1.x) / 15.0 * 0.75) : vec4(0.0);\n");
+        }
         for (Map.Entry<String, String> e : inputs.entrySet()) {
             String value = switch (e.getKey()) {
                 case "hz_in_Position", "vaPosition" -> "vec4(hz_raw_Position, 1.0)";
@@ -148,6 +163,45 @@ final class PackTerrainGlsl {
         out.append("void main() {\n    hz_entityDecode();\n    hz_main();");
         out.append(glsl, wrapper + WRAPPER.length(), glsl.length());
         return out.toString();
+    }
+
+    /** The translated fragment stage of an entity pass: as fragment, entityColor read from the vertex stage at that location. */
+    static String entityFragment(String glsl, int entityColorLocation) {
+        if (entityColorLocation >= 0) glsl = withEntityColor(glsl, "layout(location = " + entityColorLocation + ") flat in vec4 hz_entityColorV;\n");
+        return fragment(glsl);
+    }
+
+    /**
+     * Where a program's entity passes hand entityColor to the fragment stage: the first varying location past every one its vertex
+     * stage writes (arrays and matrices taking a location per element or column); -1 when the program does not read entityColor or
+     * no location up to 31 is free.
+     */
+    static int entityColorLocation(PackGlslTranslator.Program p) {
+        if (p.uniforms().stream().noneMatch(u -> u.name().equals("entityColor"))) return -1;
+        String vertex = p.glsl().get(PackGlslTranslator.Stage.VERTEX);
+        if (vertex == null) return -1;
+        Matcher m = VARYING.matcher(vertex);
+        int end = 0;
+        while (m.find()) {
+            String type = m.group(2);
+            int per = type.startsWith("mat4") || type.startsWith("dmat") ? 4 : type.startsWith("mat3") ? 3 : type.startsWith("mat2") ? 2 : 1;
+            int count = m.group(3) == null ? 1 : Integer.parseInt(m.group(3));
+            end = Math.max(end, Integer.parseInt(m.group(1)) + per * count);
+        }
+        return end <= 31 ? end : -1;
+    }
+
+    private static final Pattern VARYING = Pattern.compile(
+            "layout\\s*\\(\\s*location\\s*=\\s*(\\d+)\\s*\\)\\s*(?:(?:flat|smooth|noperspective|centroid)\\s+)*out\\s+(\\w+)\\s+\\w+\\s*(?:\\[\\s*(\\d+)\\s*\\])?");
+
+    /** The stage with entityColor reading hz_entityColorV (declared by declaration) from right after the uniform block that holds it. */
+    private static String withEntityColor(String glsl, String declaration) {
+        int block = glsl.indexOf("uniform HzUniforms {");
+        int end = block < 0 ? -1 : glsl.indexOf("};", block);
+        // A stage without uniforms: after its #version line
+        end = end < 0 ? glsl.indexOf('\n') : end + 2;
+        if (end < 0) return glsl;
+        return glsl.substring(0, end) + "\n" + declaration + "#define entityColor hz_entityColorV\n" + glsl.substring(end);
     }
 
     /** A vec4 expression as a value of type. */
