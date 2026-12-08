@@ -172,6 +172,7 @@ public final class VkImage2D {
     public long handle() { return this.image; }
     public long view() { return this.view; }
     public long sampledView() { return this.sampledView; }
+    public int levels() { return this.levels; }
     public int layout() { return this.layout.current(); }
 
     /** Moves every mip level from the tracked layout to newLayout. */

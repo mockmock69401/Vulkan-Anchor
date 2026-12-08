@@ -205,6 +205,8 @@ public final class PackPost {
     private final boolean[] storage = new boolean[BUFFERS];
     /** Buffers some program asks mipmaps of (colortexNMipmapEnabled): made with a full mip chain. */
     private final boolean[] mipmapped = new boolean[BUFFERS];
+    /** The buffers whose mip levels the pass now running sees (its mipBuffers; none outside the post passes). */
+    private int[] mipsShown = new int[0];
     private final boolean[] clear = new boolean[BUFFERS];
     private final float[][] clearColour = new float[BUFFERS][];
     /** size.buffer.<buffer>: {width, height}, each a fraction of the render size or (whole numbers) pixels; null for the render size. */
@@ -1035,9 +1037,11 @@ public final class PackPost {
             if (pass.setup && this.setupDone) continue;
             // OptiFine's order: the translucent terrain after the deferred passes, before the composite ones (spec 2.1)
             if (!drewWater && order(pass.name) >= 2000) {
+                this.mipsShown = new int[0];
                 drawWater(cmd, values);
                 drewWater = true;
             }
+            this.mipsShown = pass.mipBuffers;
             // The mipmaps the program reads, made from what the buffer holds now
             for (int b : pass.mipBuffers) {
                 if (this.images[b] != null) this.images[b][this.main[b]].generateMips(cmd, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT
@@ -1110,6 +1114,7 @@ public final class PackPost {
         }
 
         this.setupDone = true;
+        this.mipsShown = new int[0];
         if (!drewWater) drawWater(cmd, values);
         // Without a final program, colortex0 is what reaches the screen (spec 2.1 row 9)
         VkImage2D source = viewAfter != null ? this.images[viewBuffer][this.main[viewBuffer]]
@@ -1184,7 +1189,7 @@ public final class PackPost {
             int b = bufferIndex(name);
             VkImage2D image = b >= 0 && this.images[b] != null ? this.images[b][this.main[b]] : null;
             if (image != null && written.contains(image)) {
-                views[i] = image.sampledView();
+                views[i] = levelsShown(image, b);
                 samplers[i] = sampler(name, type);
                 layouts[i] = VK_IMAGE_LAYOUT_GENERAL;
             } else {
@@ -1337,7 +1342,18 @@ public final class PackPost {
             custom = null;
         }
         toRead(cmd, image);
-        return new long[]{image.sampledView(), custom != null ? custom.sampler() : sampler(name, type)};
+        return new long[]{custom == null ? levelsShown(image, buffer) : image.sampledView(), custom != null ? custom.sampler() : sampler(name, type)};
+    }
+
+    /**
+     * A mipmapped buffer's view as the pass now running reads it: every level for a program that asked for its mipmaps, else only
+     * its first, as Iris samples it without mipmaps there. Its other levels hold an earlier frame's (or nothing yet), which a
+     * texture() call with steep derivatives would pick: Complementary's scattered black pixels.
+     */
+    private long levelsShown(VkImage2D image, int buffer) {
+        if (image.levels() <= 1 || buffer < 0) return image.sampledView();
+        for (int b : this.mipsShown) if (b == buffer) return image.sampledView();
+        return image.view();
     }
 
     /** The black dummy a sampler type can read: float, unsigned or signed integer. */
