@@ -195,6 +195,7 @@
     "visuals.ScreenshotFsrMixin",
     "visuals.ParticleTagMixin",
     "visuals.ParticleEngineLookMixin",
+    "visuals.ParticleEnginePackMixin",
     "visuals.TextureSheetParticleAccessor",
     "visuals.SpriteContentsAccessor",
     "visuals.CameraStepSmoothMixin"

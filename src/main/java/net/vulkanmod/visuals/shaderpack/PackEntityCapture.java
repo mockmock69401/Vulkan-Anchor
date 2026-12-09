@@ -30,8 +30,26 @@ public final class PackEntityCapture {
     static final int STRIDE = 36;
     /** The most vertices a frame keeps (36 bytes each: 43 MB); a crowd beyond that is drawn in part. */
     static final int MAX_VERTICES = 1_200_000;
-    /** Kinds of batch: an entity's, a block entity's, the hand's (PackHand), and PackSky's sky and sun and moon. */
-    static final int ENTITY = 0, BLOCK_ENTITY = 1, HAND = 2, SKY = 3, SKY_TEXTURED = 4;
+    /**
+     * Kinds of batch: an entity's, a block entity's, the hand's (PackHand), PackSky's sky and sun and moon, the opaque particles
+     * (drawn with the entities, before the deferred passes), the translucent ones, the rain and snow and vanilla's clouds (these three
+     * after the water, as Iris draws them).
+     */
+    public static final int ENTITY = 0, BLOCK_ENTITY = 1, HAND = 2, SKY = 3, SKY_TEXTURED = 4, PARTICLES = 5, PARTICLES_LATE = 6, WEATHER = 7,
+            CLOUDS = 8;
+
+    /**
+     * Where a kept vertex format holds each element, in bytes (-1: it has none): vanilla's entity format, the particles' and the
+     * weather's (position, uv0, colour, light) and the clouds' (position, uv0, colour, normal).
+     */
+    public record Layout(int stride, int position, int colour, int uv0, int overlay, int light, int normal) {
+    }
+
+    public static final Layout ENTITY_LAYOUT = new Layout(36, 0, 12, 16, 24, 28, 32);
+    public static final Layout PARTICLE_LAYOUT = new Layout(28, 0, 20, 12, -1, 24, -1);
+    public static final Layout CLOUD_LAYOUT = new Layout(28, 0, 20, 12, -1, -1, 24);
+    /** The phase of the level render being kept outside the entities' (PARTICLES, WEATHER, CLOUDS), -1 for none. */
+    private static int phase = -1;
     /** How vanilla blends a batch: not, by source alpha, additively (eyes, beams). */
     static final int OPAQUE = 0, ALPHA = 1, ADDITIVE = 2;
 
@@ -125,6 +143,41 @@ public final class PackEntityCapture {
         return open;
     }
 
+    /** Drawer.draw: the layout a draw of this vertex format is kept in while capturing, null when it is not kept. */
+    public static Layout layout(com.mojang.blaze3d.vertex.VertexFormat format) {
+        if (format == com.mojang.blaze3d.vertex.DefaultVertexFormat.NEW_ENTITY) return ENTITY_LAYOUT;
+        if (phase >= 0 && format == com.mojang.blaze3d.vertex.DefaultVertexFormat.PARTICLE) return PARTICLE_LAYOUT;
+        return null;
+    }
+
+    /**
+     * The particles (ParticleEngine.render), the rain and snow (renderSnowAndRain) or vanilla's clouds start: while the running
+     * pack draws them (takes), their draws are kept as that kind and left out of Vulkan Anchor's picture. Needs this frame's camera
+     * rotation (PackRuntime.capture); a frame whose entities were not kept starts its batches here.
+     */
+    public static void openPhase(int kind, boolean takes) {
+        Matrix4fc modelView = PackRuntime.frameModelView();
+        if (!takes || modelView == null) return;
+        long now = net.vulkanmod.visuals.vk.VkFrames.serial();
+        if (serial != now) {
+            vertices = 0;
+            batches = 0;
+            serial = now;
+        }
+        INV_VIEW.set(modelView).invert();
+        phase = kind;
+        open = true;
+        PackEntityCapture.takes = true;
+        blockEntities = false;
+        hand = false;
+    }
+
+    public static void closePhase() {
+        if (phase < 0) return;
+        phase = -1;
+        close();
+    }
+
     /** Drawer.draw, after capture: whether Vulkan Anchor's picture leaves the draw out, the pack drawing it instead. */
     public static boolean takes() {
         return blockEntities ? takesBlock : takes;
@@ -135,13 +188,21 @@ public final class PackEntityCapture {
      * triangles), drawn with the model-view modelView.
      */
     public static void capture(long address, int stride, int vertexCount, boolean quads, Matrix4fc modelView) {
-        if (!open || vertexCount <= 0 || stride < STRIDE) return;
+        capture(address, stride, vertexCount, quads, modelView, ENTITY_LAYOUT, null);
+    }
+
+    /**
+     * As above, for vertices of this layout, their colours multiplied by colour (vanilla's shader colour, the clouds' tint) when
+     * given; an element the layout lacks takes vanilla's neutral value (no overlay, full light, a normal pointing up).
+     */
+    public static void capture(long address, int stride, int vertexCount, boolean quads, Matrix4fc modelView, Layout layout, float[] colour) {
+        if (!open || vertexCount <= 0 || stride < layout.stride()) return;
         VulkanImage texture = VTextureSelector.getBoundTexture(0);
         if (texture == null || texture.getImageView() == 0) {
             seen[2]++;
             return;
         }
-        if (!hand) seen[blockEntities ? 1 : 0]++;
+        if (!hand && phase < 0) seen[blockEntities ? 1 : 0]++;
         if (data == null) data = MemoryUtil.memAlloc(64 * 1024);
         TO_WORLD.set(INV_VIEW).mul(modelView);
         TO_WORLD.get3x3(NORMAL);
@@ -157,17 +218,19 @@ public final class PackEntityCapture {
         Vector3f v = new Vector3f();
         long base = MemoryUtil.memAddress(data);
         int[] order = quads ? new int[]{0, 1, 2, 2, 3, 0} : new int[]{0, 1, 2};
+        boolean entity = layout == ENTITY_LAYOUT;
         for (int p = 0; p < primitives; p++) {
             for (int corner : order) {
                 long src = address + (long) (p * per + corner) * stride;
                 long dst = base + (long) vertices * STRIDE;
-                MemoryUtil.memCopy(src, dst, STRIDE);
+                if (entity) MemoryUtil.memCopy(src, dst, STRIDE);
+                else convert(src, dst, layout, colour);
                 v.set(MemoryUtil.memGetFloat(src), MemoryUtil.memGetFloat(src + 4), MemoryUtil.memGetFloat(src + 8));
                 TO_WORLD.transformPosition(v);
                 MemoryUtil.memPutFloat(dst, v.x);
                 MemoryUtil.memPutFloat(dst + 4, v.y);
                 MemoryUtil.memPutFloat(dst + 8, v.z);
-                v.set(MemoryUtil.memGetByte(src + 32), MemoryUtil.memGetByte(src + 33), MemoryUtil.memGetByte(src + 34));
+                v.set(MemoryUtil.memGetByte(dst + 32), MemoryUtil.memGetByte(dst + 33), MemoryUtil.memGetByte(dst + 34));
                 NORMAL.transform(v);
                 float length = v.length();
                 if (length > 1e-4f) v.mul(127f / length);
@@ -179,8 +242,10 @@ public final class PackEntityCapture {
             }
         }
 
-        int k = hand ? HAND : blockEntities ? BLOCK_ENTITY : ENTITY;
         int b = blendOf(PipelineState.blendInfo);
+        // Iris's mixed particle order: the opaque ones with the entities, the blended ones after the water
+        int k = phase == PARTICLES ? (b == OPAQUE ? PARTICLES : PARTICLES_LATE) : phase >= 0 ? phase
+                : hand ? HAND : blockEntities ? BLOCK_ENTITY : ENTITY;
         long imageView = texture.getImageView(), imageSampler = texture.getSampler();
         // The same texture, kind and blending as the last batch: one draw
         if (batches > 0 && kind[batches - 1] == k && blend[batches - 1] == b && view[batches - 1] == imageView
@@ -204,6 +269,33 @@ public final class PackEntityCapture {
         view[batches] = imageView;
         sampler[batches] = imageSampler;
         batches++;
+    }
+
+    /** One vertex of another layout written in the entity layout at dst. */
+    private static void convert(long src, long dst, Layout layout, float[] colour) {
+        MemoryUtil.memCopy(src + layout.position(), dst, 12);
+        int rgba = MemoryUtil.memGetInt(src + layout.colour());
+        if (colour != null) {
+            int r = Math.round((rgba & 0xff) * colour[0]), g = Math.round((rgba >>> 8 & 0xff) * colour[1]);
+            int bl = Math.round((rgba >>> 16 & 0xff) * colour[2]), a = Math.round((rgba >>> 24 & 0xff) * colour[3]);
+            rgba = Math.min(r, 255) | Math.min(g, 255) << 8 | Math.min(bl, 255) << 16 | Math.min(a, 255) << 24;
+        }
+        MemoryUtil.memPutInt(dst + 12, rgba);
+        MemoryUtil.memCopy(src + layout.uv0(), dst + 16, 8);
+        // vanilla's OverlayTexture.NO_OVERLAY (0, 10)
+        MemoryUtil.memPutShort(dst + 24, (short) 0);
+        MemoryUtil.memPutShort(dst + 26, (short) 10);
+        if (layout.light() >= 0) MemoryUtil.memCopy(src + layout.light(), dst + 28, 4);
+        else {
+            MemoryUtil.memPutShort(dst + 28, (short) 240);
+            MemoryUtil.memPutShort(dst + 30, (short) 240);
+        }
+        if (layout.normal() >= 0) MemoryUtil.memCopy(src + layout.normal(), dst + 32, 3);
+        else {
+            MemoryUtil.memPutByte(dst + 32, (byte) 0);
+            MemoryUtil.memPutByte(dst + 33, (byte) 127);
+            MemoryUtil.memPutByte(dst + 34, (byte) 0);
+        }
     }
 
     private static int blendOf(PipelineState.BlendInfo info) {

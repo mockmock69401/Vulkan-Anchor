@@ -387,6 +387,21 @@ public final class PackRuntime {
         return u == null ? 0 : u.sunPathRotation();
     }
 
+    /** ParticleEnginePackMixin: whether a running pack draws the particles (gbuffers_textured_lit or its fallback). */
+    public static boolean drawsParticles() {
+        return post != null && post.drawsParticles() && active();
+    }
+
+    /** LevelRendererWeatherMixin: whether a running pack draws the rain and snow (gbuffers_weather or its fallback). */
+    public static boolean drawsWeather() {
+        return post != null && post.drawsWeather() && active();
+    }
+
+    /** PackClouds: whether a running pack draws vanilla's clouds (gbuffers_clouds or its fallback). */
+    public static boolean drawsClouds() {
+        return post != null && post.drawsClouds() && active();
+    }
+
     /** PackEntityCapture: whether a running pack's shadow map takes the entities' shadows. */
     static boolean castsEntityShadows() {
         return post != null && post.castsEntityShadows() && active();

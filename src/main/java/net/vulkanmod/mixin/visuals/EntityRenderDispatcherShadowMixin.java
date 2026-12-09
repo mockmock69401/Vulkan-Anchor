@@ -16,7 +16,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class EntityRenderDispatcherShadowMixin {
     @Inject(method = "renderShadow", at = @At("HEAD"), cancellable = true, require = 0)
     private static void visuals$hideBlob(CallbackInfo ci) {
-        if (VanillaBlobShadows.hidden(VkFrames.serial())) ci.cancel();
+        // 2026-12-09: and while a shader pack draws a shadow map, as Iris and OptiFine leave it out then (Arc drew it as black ovals
+        // through gbuffers_entities, whose blend is off)
+        if (VanillaBlobShadows.hidden(VkFrames.serial()) || net.vulkanmod.visuals.shaderpack.PackRuntime.drawsShadowMap()) ci.cancel();
     }
 
     /**

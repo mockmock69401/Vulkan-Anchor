@@ -10,6 +10,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
@@ -39,6 +40,23 @@ public abstract class LevelRendererCloudsMixin {
             RenderSystem.setShaderColor(1, 1, 1, 1 - clear);
             this.visuals$faded = true;
         }
+    }
+
+    /** 2026-12-09: a running shader pack's gbuffers_clouds draws vanilla's clouds (PackClouds keeps the mesh as it is built). */
+    @Redirect(method = "renderClouds", at = @At(value = "INVOKE",
+            target = "Lcom/mojang/blaze3d/vertex/VertexBuffer;upload(Lcom/mojang/blaze3d/vertex/BufferBuilder$RenderedBuffer;)V"), require = 0)
+    private void visuals$keepClouds(com.mojang.blaze3d.vertex.VertexBuffer buffer, com.mojang.blaze3d.vertex.BufferBuilder.RenderedBuffer rendered) {
+        net.vulkanmod.visuals.shaderpack.PackClouds.keep(rendered);
+        buffer.upload(rendered);
+    }
+
+    @Redirect(method = "renderClouds", at = @At(value = "INVOKE",
+            target = "Lcom/mojang/blaze3d/vertex/VertexBuffer;drawWithShader(Lorg/joml/Matrix4f;Lorg/joml/Matrix4f;Lnet/minecraft/client/renderer/ShaderInstance;)V"),
+            require = 0)
+    private void visuals$packClouds(com.mojang.blaze3d.vertex.VertexBuffer buffer, Matrix4f modelView, Matrix4f projection,
+                                    net.minecraft.client.renderer.ShaderInstance shader) {
+        if (net.vulkanmod.visuals.shaderpack.PackClouds.draw(modelView)) return;
+        buffer.drawWithShader(modelView, projection, shader);
     }
 
     @Inject(method = "renderClouds", at = @At("RETURN"))

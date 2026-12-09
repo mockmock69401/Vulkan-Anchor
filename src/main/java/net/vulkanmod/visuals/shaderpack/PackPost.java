@@ -228,6 +228,8 @@ public final class PackPost {
     private VkImage2D depth0, finalImage, shadowDepth, white, black, black3D, blackUint, blackSint, blackUint3D, blackSint3D;
     private PackShadow shadow;
     private PackGbuffers gbuffers, water, entities, blockEntities, hand, sky, skyTextured;
+    /** The particles (opaque with the entities, blended after the water), the rain and snow and vanilla's clouds. */
+    private PackGbuffers particles, particlesLate, weather, clouds;
     private VkImage2D terrainDepth, sceneDepth;
     private long mergePass;
     private int waterFrames;
@@ -255,10 +257,11 @@ public final class PackPost {
     /** The gbuffers programs that draw the level's geometry (each null when the pack has none): spec 2.3's choice with fallbacks. */
     public record Geometry(PackPrograms.Translated terrain, PackPrograms.Translated water, PackPrograms.Translated entities,
                            PackPrograms.Translated block, PackPrograms.Translated hand, PackPrograms.Translated skyBasic,
-                           PackPrograms.Translated skyTextured) {
+                           PackPrograms.Translated skyTextured, PackPrograms.Translated particles, PackPrograms.Translated weather,
+                           PackPrograms.Translated clouds) {
         public Geometry(PackPrograms.Translated terrain, PackPrograms.Translated water, PackPrograms.Translated entities,
                         PackPrograms.Translated block) {
-            this(terrain, water, entities, block, null, null, null);
+            this(terrain, water, entities, block, null, null, null, null, null, null);
         }
     }
 
@@ -369,6 +372,24 @@ public final class PackPost {
                     post.skyTextured = PackGbuffers.create(geometry.skyTextured(), post.formats, properties, PackGbuffers.Geometry.SKY_TEXTURED,
                             blockIds, deferred, notes, post.objects);
                     if (post.skyTextured != null) for (int b : post.skyTextured.outputs()) post.used[b] = true;
+                }
+                // The particles, rain and snow and clouds (Vulkan Anchor's picture leaves them out then)
+                if (geometry.particles() != null) {
+                    post.particles = PackGbuffers.create(geometry.particles(), post.formats, properties, PackGbuffers.Geometry.PARTICLES, blockIds,
+                            deferred, notes, post.objects);
+                    if (post.particles != null) post.particlesLate = PackGbuffers.create(geometry.particles(), post.formats, properties,
+                            PackGbuffers.Geometry.PARTICLES_LATE, blockIds, deferred, notes, post.objects);
+                    if (post.particlesLate == null && post.particles != null) {
+                        post.particles.free();
+                        post.particles = null;
+                    }
+                }
+                if (geometry.weather() != null) post.weather = PackGbuffers.create(geometry.weather(), post.formats, properties,
+                        PackGbuffers.Geometry.WEATHER, blockIds, deferred, notes, post.objects);
+                if (geometry.clouds() != null) post.clouds = PackGbuffers.create(geometry.clouds(), post.formats, properties,
+                        PackGbuffers.Geometry.CLOUDS, blockIds, deferred, notes, post.objects);
+                for (PackGbuffers g : new PackGbuffers[]{post.particles, post.particlesLate, post.weather, post.clouds}) {
+                    if (g != null) for (int b : g.outputs()) post.used[b] = true;
                 }
             }
         } catch (RuntimeException | PackPreprocessor.PackException e) {
@@ -1304,6 +1325,7 @@ public final class PackPost {
         if (this.entities != null) drawGbuffers(cmd, values, this.entities, this.terrainDepth);
         if (this.blockEntities != null) drawGbuffers(cmd, values, this.blockEntities, this.terrainDepth);
         if (this.hand != null) drawGbuffers(cmd, values, this.hand, this.terrainDepth);
+        if (this.particles != null) drawGbuffers(cmd, values, this.particles, this.terrainDepth);
         if (this.gbufferFrames++ == 600) {
             VisualsLog.info("Shader pack gbuffers_terrain: " + this.gbuffers.lastDraws() + " terrain draws"
                     + (this.entities != null ? ", " + this.entities.lastDraws() + " entity batches" : "")
@@ -1334,6 +1356,21 @@ public final class PackPost {
         return this.hand != null;
     }
 
+    /** Whether the pack draws the particles (PackEntityCapture takes them from Vulkan Anchor's picture). */
+    boolean drawsParticles() {
+        return this.particles != null;
+    }
+
+    /** Whether the pack draws the rain and snow. */
+    boolean drawsWeather() {
+        return this.weather != null;
+    }
+
+    /** Whether the pack draws vanilla's clouds (PackClouds). */
+    boolean drawsClouds() {
+        return this.clouds != null;
+    }
+
     /** Whether the pack draws the sky (PackSky, gbuffers_skybasic); Vulkan Anchor's picture then has none. */
     boolean drawsSky() {
         return this.sky != null;
@@ -1342,7 +1379,12 @@ public final class PackPost {
     /** The pack's gbuffers_water over the scene depth, into the main images of the buffers it writes. */
     private void drawWater(VkCommandBuffer cmd, Map<String, double[]> values) {
         drawGbuffers(cmd, values, this.water, this.sceneDepth);
-        if (this.waterFrames++ == 600) VisualsLog.info("Shader pack gbuffers_water: " + this.water.lastDraws() + " translucent draws");
+        // Then, as vanilla and Iris order them, the blended particles, the clouds and the rain and snow
+        for (PackGbuffers g : new PackGbuffers[]{this.particlesLate, this.clouds, this.weather}) if (g != null) drawGbuffers(cmd, values, g, this.sceneDepth);
+        if (this.waterFrames++ == 600) VisualsLog.info("Shader pack gbuffers_water: " + this.water.lastDraws() + " translucent draws"
+                + (this.particlesLate != null ? ", " + this.particles.lastDraws() + " + " + this.particlesLate.lastDraws() + " particle batches" : "")
+                + (this.clouds != null ? ", " + this.clouds.lastDraws() + " cloud batches" : "")
+                + (this.weather != null ? ", " + this.weather.lastDraws() + " weather batches" : ""));
     }
 
     /**
@@ -1362,7 +1404,7 @@ public final class PackPost {
             for (int b : outputs) written |= b == buffer;
             if (written && !type.equals("sampler3D")) return new long[]{blackOf(type).sampledView(), sampler(name, type)};
             return bind(c, "gbuffers", name, type, () -> {
-                if (name.startsWith("depthtex") || name.equals("gdepthtex")) return gbuffers == this.water ? this.depth0 : this.black;
+                if (name.startsWith("depthtex") || name.equals("gdepthtex")) return gbuffers.late() ? this.depth0 : this.black;
                 if (name.startsWith("shadowcolor")) {
                     VkImage2D sc = this.shadow == null ? null : this.shadow.colour(name.equals("shadowcolor1") ? 1 : 0);
                     return sc != null ? sc : this.white;
@@ -1549,7 +1591,13 @@ public final class PackPost {
         this.blockEntities = null;
         if (this.objects != null) this.objects.free();
         this.objects = null;
-        for (PackGbuffers g : new PackGbuffers[]{this.hand, this.sky, this.skyTextured}) if (g != null) g.free();
+        for (PackGbuffers g : new PackGbuffers[]{this.hand, this.sky, this.skyTextured, this.particles, this.particlesLate, this.weather, this.clouds}) {
+            if (g != null) g.free();
+        }
+        this.particles = null;
+        this.particlesLate = null;
+        this.weather = null;
+        this.clouds = null;
         this.hand = null;
         this.sky = null;
         this.skyTextured = null;

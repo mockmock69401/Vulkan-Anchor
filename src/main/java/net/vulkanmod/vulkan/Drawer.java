@@ -93,10 +93,12 @@ public class Drawer {
         }
         //2026-12-08 (shader packs): a running pack's gbuffers_entities and gbuffers_block draw the entities and block entities
         // instead of Vulkan Anchor's picture, which then leaves them out
-        if (net.vulkanmod.visuals.shaderpack.PackEntityCapture.capturing() && vertexFormat == DefaultVertexFormat.NEW_ENTITY
-                && (mode == VertexFormat.Mode.QUADS || mode == VertexFormat.Mode.TRIANGLES)) {
+        // 2026-12-09: and its gbuffers_textured_lit, gbuffers_weather the particles and the rain and snow (PackEntityCapture.openPhase)
+        net.vulkanmod.visuals.shaderpack.PackEntityCapture.Layout packLayout = net.vulkanmod.visuals.shaderpack.PackEntityCapture.capturing()
+                ? net.vulkanmod.visuals.shaderpack.PackEntityCapture.layout(vertexFormat) : null;
+        if (packLayout != null && (mode == VertexFormat.Mode.QUADS || mode == VertexFormat.Mode.TRIANGLES)) {
             net.vulkanmod.visuals.shaderpack.PackEntityCapture.capture(MemoryUtil.memAddress(buffer), vertexFormat.getVertexSize(), vertexCount,
-                    mode == VertexFormat.Mode.QUADS, RenderSystem.getModelViewMatrix());
+                    mode == VertexFormat.Mode.QUADS, RenderSystem.getModelViewMatrix(), packLayout, RenderSystem.getShaderColor());
             if (net.vulkanmod.visuals.shaderpack.PackEntityCapture.takes()) return;
         } else if (net.vulkanmod.visuals.shaderpack.PackEntityCapture.swallows()) {
             // The pack draws the hand: its other draws (glint, a held map) are not drawn over the pack's picture either

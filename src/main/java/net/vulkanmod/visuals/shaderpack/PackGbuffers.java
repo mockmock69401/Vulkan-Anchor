@@ -41,7 +41,7 @@ final class PackGbuffers {
 
     /** What a pass draws. */
     enum Geometry {
-        TERRAIN, WATER, ENTITIES, BLOCK_ENTITIES, HAND, SKY, SKY_TEXTURED;
+        TERRAIN, WATER, ENTITIES, BLOCK_ENTITIES, HAND, SKY, SKY_TEXTURED, PARTICLES, PARTICLES_LATE, WEATHER, CLOUDS;
 
         /** Drawn from batches in vanilla's entity vertex layout (PackEntityCapture's or PackSky's). */
         boolean entities() {
@@ -52,6 +52,11 @@ final class PackGbuffers {
             return this == SKY || this == SKY_TEXTURED;
         }
 
+        /** Drawn after the deferred passes, over the water, as Iris draws the translucent particles, the clouds and the weather. */
+        boolean late() {
+            return this == WATER || this == PARTICLES_LATE || this == WEATHER || this == CLOUDS;
+        }
+
         /** The PackEntityCapture kind of batch it draws. */
         int kind() {
             return switch (this) {
@@ -59,6 +64,10 @@ final class PackGbuffers {
                 case HAND -> PackEntityCapture.HAND;
                 case SKY -> PackEntityCapture.SKY;
                 case SKY_TEXTURED -> PackEntityCapture.SKY_TEXTURED;
+                case PARTICLES -> PackEntityCapture.PARTICLES;
+                case PARTICLES_LATE -> PackEntityCapture.PARTICLES_LATE;
+                case WEATHER -> PackEntityCapture.WEATHER;
+                case CLOUDS -> PackEntityCapture.CLOUDS;
                 default -> PackEntityCapture.ENTITY;
             };
         }
@@ -188,7 +197,7 @@ final class PackGbuffers {
                 // write depth
                 this.blendPipelines[mode] = PackVk.geometryPipeline(this.renderPass, this.layout, this.vert, this.frag, this.outputs.length,
                         blends(properties, formats, whole != null ? whole : vanilla[mode]), false, PackVk.ENTITY_INPUT,
-                        mode != PackEntityCapture.ADDITIVE && !this.geometry.sky());
+                        mode != PackEntityCapture.ADDITIVE && !this.geometry.sky() && this.geometry != Geometry.WEATHER);
             }
             this.vertexBuffers = new PackEntityDraw.Buffers(Math.max(VkContext.framesInFlight(), 1) + 1, this.deferred);
         } else {
@@ -221,6 +230,11 @@ final class PackGbuffers {
 
     int lastDraws() {
         return this.lastDraws;
+    }
+
+    /** Whether it draws after the deferred passes (Geometry.late). */
+    boolean late() {
+        return this.geometry.late();
     }
 
     private void retireFramebuffers() {
