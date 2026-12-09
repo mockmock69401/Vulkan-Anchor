@@ -328,7 +328,8 @@ public final class PackGlslTranslator {
         int[] renderTargets = new int[0];
         for (Map.Entry<Stage, List<Item>> e : parsed.entrySet()) {
             Stage stage = e.getKey();
-            StageOutput so = rewriteStage(stage, e.getValue(), opaques, varyingLocations, attributes, attributeTypes, members.get(stage), notes);
+            StageOutput so = rewriteStage(stage, e.getValue(), opaques, varyingLocations, attributes, attributeTypes, members.get(stage), notes,
+                    parsed.containsKey(Stage.GEOMETRY));
             out.put(stage, so.text);
             if (stage == Stage.FRAGMENT) renderTargets = so.renderTargets;
         }
@@ -347,9 +348,12 @@ public final class PackGlslTranslator {
     private record StageOutput(String text, int[] renderTargets) {
     }
 
+    private static final Pattern EMIT_VERTEX = Pattern.compile("\\bEmitVertex\\s*\\(\\s*\\)");
+    private static final String HZ_EMIT_VERTEX = "void hz_EmitVertex() {\n    gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;\n    EmitVertex();\n}\n";
+
     private static StageOutput rewriteStage(Stage stage, List<Item> items, Map<String, Opaque> opaques, Map<String, Integer> varyingLocations,
                                             Map<String, Integer> attributes, Map<String, String> attributeTypes, List<String> members,
-                                            List<String> notes) {
+                                            List<String> notes, boolean geometryStage) {
         StringBuilder head = new StringBuilder("#version 450\n");
         StringBuilder body = new StringBuilder();
         int nextOutput = 0;
@@ -505,9 +509,15 @@ public final class PackGlslTranslator {
         }
         for (int i : fragData) head.append("layout(location = ").append(i).append(") out vec4 hz_FragData").append(i).append(";\n");
 
-        StringBuilder text = new StringBuilder(head).append(code);
+        // GL's clip depth (-w..w) to Vulkan's (0..w) where the position is final: after the vertex stage, or at each vertex a
+        // geometry stage emits (Arc's vertex stage hands it a shadow view position, which it projects per cascade)
+        if (stage == Stage.GEOMETRY) code = EMIT_VERTEX.matcher(code).replaceAll("hz_EmitVertex()");
+        StringBuilder text = new StringBuilder(head);
+        if (stage == Stage.GEOMETRY) text.append(HZ_EMIT_VERTEX);
+        text.append(code);
         if (stage == Stage.VERTEX) {
-            text.append("\nvoid main() {\n    hz_main();\n    gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;\n}\n");
+            text.append(geometryStage ? "\nvoid main() {\n    hz_main();\n}\n"
+                    : "\nvoid main() {\n    hz_main();\n    gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;\n}\n");
         }
 
         int[] targets;

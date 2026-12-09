@@ -1068,7 +1068,7 @@ public final class PackPost {
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, ingestLayout, 0, stack.longs(ingestSet), null);
             // The game's depth (an infinite far plane) as the pack's projection would have written it (PackUniforms.depthScale)
             double[] scale = values.get("hz_GameDepthScale");
-            vkCmdPushConstants(cmd, ingestLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+            vkCmdPushConstants(cmd, ingestLayout, PackVk.rasterStages(), 0,
                     stack.floats(scale != null ? (float) scale[0] : 1f, 0, 0, 0));
         }
         vkCmdDraw(cmd, 4, 1, 0, 0);

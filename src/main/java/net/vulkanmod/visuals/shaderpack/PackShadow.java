@@ -55,6 +55,8 @@ final class PackShadow {
     private long renderPass, framebuffer, set0Layout, set1Layout, layout, pipeline, vert, frag;
     /** The entities' pipeline (their vertex stage reads PackEntityCapture's vertices) and its vertex buffers; 0 when they cast none. */
     private long entityPipeline, entityVert;
+    /** The pack's geometry stage (Arc projects each triangle into its shadow cascades there), 0 without one. */
+    private long geom;
     private PackEntityDraw.Buffers entityBuffers;
     /** The PackEntityCapture kinds that cast (a bit each). */
     private final int entityKinds;
@@ -126,7 +128,9 @@ final class PackShadow {
     private static String unsupported(PackGlslTranslator.Program p, PackStorage objects) {
         String terrain = PackTerrainDraw.unsupported();
         if (terrain != null) return terrain;
-        if (p.glsl().containsKey(PackGlslTranslator.Stage.GEOMETRY)) return "geometry stages are not run yet";
+        if (p.glsl().containsKey(PackGlslTranslator.Stage.GEOMETRY) && !net.vulkanmod.visuals.vk.VkFeatures.geometryShader()) {
+            return "the GPU runs no geometry stages";
+        }
         if (!p.glsl().containsKey(PackGlslTranslator.Stage.VERTEX) || !p.glsl().containsKey(PackGlslTranslator.Stage.FRAGMENT)) {
             return "it needs a vertex and a fragment stage";
         }
@@ -171,7 +175,7 @@ final class PackShadow {
         // The pack's storage blocks in set 2 (PackStorage)
         if (this.program.buffers().length > 0 && this.objects != null) {
             this.objects.require(this.program.buffers());
-            this.set2Layout = PackStorage.setLayout(this.program.buffers(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
+            this.set2Layout = PackStorage.setLayout(this.program.buffers(), PackVk.rasterStages());
         }
         this.layout = this.set2Layout == 0 ? PackVk.pipelineLayout(PackTerrainGlsl.PUSH_BYTES, this.set0Layout, this.set1Layout)
                 : PackVk.pipelineLayout(PackTerrainGlsl.PUSH_BYTES, this.set0Layout, this.set1Layout, this.set2Layout);
@@ -179,12 +183,15 @@ final class PackShadow {
         String fs = PackTerrainGlsl.fragment(this.program.glsl().get(PackGlslTranslator.Stage.FRAGMENT));
         this.vert = module("shadow.vsh", vs, PackGlslTranslator.Stage.VERTEX);
         this.frag = module("shadow.fsh", fs, PackGlslTranslator.Stage.FRAGMENT);
-        this.pipeline = PackVk.terrainPipeline(this.renderPass, this.layout, this.vert, this.frag, this.outputs.length);
+        String gs = this.program.glsl().get(PackGlslTranslator.Stage.GEOMETRY);
+        if (gs != null) this.geom = module("shadow.gsh", PackTerrainGlsl.geometry(gs), PackGlslTranslator.Stage.GEOMETRY);
+        this.pipeline = PackVk.geometryPipeline(this.renderPass, this.layout, this.vert, this.geom, this.frag, this.outputs.length,
+                new int[this.outputs.length][], false, PackVk.TERRAIN_INPUT, true);
         if (this.entityKinds != 0) {
             try {
                 this.entityVert = module("shadow.entity.vsh", PackTerrainGlsl.entityVertex(this.program.glsl().get(PackGlslTranslator.Stage.VERTEX)),
                         PackGlslTranslator.Stage.VERTEX);
-                this.entityPipeline = PackVk.geometryPipeline(this.renderPass, this.layout, this.entityVert, this.frag, this.outputs.length,
+                this.entityPipeline = PackVk.geometryPipeline(this.renderPass, this.layout, this.entityVert, this.geom, this.frag, this.outputs.length,
                         new int[this.outputs.length][], false, PackVk.ENTITY_INPUT, true);
                 this.entityBuffers = new PackEntityDraw.Buffers(Math.max(VkContext.framesInFlight(), 1) + 1, this.deferred);
             } catch (RuntimeException | PackPreprocessor.PackException e) {
@@ -391,7 +398,7 @@ final class PackShadow {
         long set2 = this.set2Layout;
         long renderPass = this.renderPass, framebuffer = this.framebuffer, set0 = this.set0Layout, set1 = this.set1Layout, layout = this.layout,
                 pipeline = this.pipeline, vert = this.vert, frag = this.frag, sampler = this.atlasSampler,
-                entityPipeline = this.entityPipeline, entityVert = this.entityVert;
+                entityPipeline = this.entityPipeline, entityVert = this.entityVert, geom = this.geom;
         PackEntityDraw.Buffers entityBuffers = this.entityBuffers;
         this.deferred.retire(() -> {
             var device = VkContext.device();
@@ -407,6 +414,7 @@ final class PackShadow {
             if (renderPass != 0) vkDestroyRenderPass(device, renderPass, null);
             if (vert != 0) vkDestroyShaderModule(device, vert, null);
             if (frag != 0) vkDestroyShaderModule(device, frag, null);
+            if (geom != 0) vkDestroyShaderModule(device, geom, null);
             depth.free();
             for (VkImage2D c : colours) if (c != null) c.free();
             if (ubos != null) for (VkGpuBuffer b : ubos) if (b != null) b.free();

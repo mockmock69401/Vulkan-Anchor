@@ -244,6 +244,9 @@ public abstract class DeviceManager {
             if (VkFeatures.depthBounds()) {
                 deviceFeatures.features().depthBounds(true);
             }
+            if (VkFeatures.geometryShader()) {
+                deviceFeatures.features().geometryShader(true);
+            }
             //Reforged sets it only when its own indirect draws are on; the visuals' LOD terrain shader needs it for gl_BaseInstance
             if (visualsPlan.shaderDrawParameters()) {
                 deviceVulkan11Features.shaderDrawParameters(true);
@@ -516,6 +519,8 @@ public abstract class DeviceManager {
         //The LOD composite's depth bounds test, only with a LOD renderer; without the feature it falls back to the depth test alone
         boolean lodRenderer = DhPresence.drawsLods();
         VkFeatures.setDepthBounds(VkFeatures.enablesDepthBounds(f2.features().depthBounds(), lodRenderer));
+        //Shader packs' geometry stages (Arc draws its shadow map through one), wherever the GPU has them
+        VkFeatures.setGeometryShader(f2.features().geometryShader());
         VisualsLog.info("Vulkan device features: drawIndirectCount=" + plan.drawIndirectCount()
                 + " shaderInt64=" + plan.shaderInt64() + " drawIndirectFirstInstance=" + plan.drawIndirectFirstInstance()
                 + " multiDrawIndirect=" + plan.multiDrawIndirect() + " fragmentStoresAndAtomics=" + plan.fragmentStoresAndAtomics()

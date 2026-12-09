@@ -4,6 +4,7 @@ package net.vulkanmod.visuals.vk;
 public final class VkFeatures {
     private static volatile VkFeaturePlan plan;
     private static volatile boolean depthBounds;
+    private static volatile boolean geometryShader;
 
     private VkFeatures() {
     }
@@ -27,6 +28,15 @@ public final class VkFeatures {
 
     public static void setDepthBounds(boolean enabled) {
         depthBounds = enabled;
+    }
+
+    /** Whether the geometryShader feature was enabled on the device (shader packs' geometry stages: Arc's shadow pass). */
+    public static boolean geometryShader() {
+        return geometryShader;
+    }
+
+    public static void setGeometryShader(boolean enabled) {
+        geometryShader = enabled;
     }
 
     public static void set(VkFeaturePlan applied) {

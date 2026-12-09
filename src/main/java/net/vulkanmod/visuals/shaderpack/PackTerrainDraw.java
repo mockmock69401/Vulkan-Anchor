@@ -91,7 +91,7 @@ final class PackTerrainDraw {
                     if ((long) first + count > quadIndices) continue;
                     push.put(0, (float) (origin.x + POS_OFFSET - camX)).put(1, (float) (origin.y + POS_OFFSET - camY))
                             .put(2, (float) (origin.z + POS_OFFSET - camZ)).put(3, stageAndCutout(type));
-                    vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, push);
+                    vkCmdPushConstants(cmd, layout, PackVk.rasterStages(), 0, push);
                     vertexBuffer.put(0, vertices.getId());
                     vkCmdBindVertexBuffers(cmd, 0, vertexBuffer, vertexOffset);
                     vkCmdDrawIndexed(cmd, count, 1, first, p.vertexOffset(), p.baseInstance());
@@ -156,7 +156,7 @@ final class PackTerrainDraw {
                 Vector3i origin = area.getPosition();
                 push.put(0, (float) (origin.x + POS_OFFSET - camX)).put(1, (float) (origin.y + POS_OFFSET - camY))
                         .put(2, (float) (origin.z + POS_OFFSET - camZ)).put(3, stageAndCutout(TerrainRenderType.TRANSLUCENT));
-                vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, push);
+                vkCmdPushConstants(cmd, layout, PackVk.rasterStages(), 0, push);
                 buffer.put(0, vertices.getId());
                 vkCmdBindVertexBuffers(cmd, 0, buffer, offset);
                 vkCmdBindIndexBuffer(cmd, indices.getId(), 0, VK_INDEX_TYPE_UINT16);

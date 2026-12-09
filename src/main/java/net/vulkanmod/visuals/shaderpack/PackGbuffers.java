@@ -166,7 +166,7 @@ final class PackGbuffers {
         // The pack's storage blocks in set 2 (PackStorage)
         if (this.program.buffers().length > 0 && this.objects != null) {
             this.objects.require(this.program.buffers());
-            this.set2Layout = PackStorage.setLayout(this.program.buffers(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
+            this.set2Layout = PackStorage.setLayout(this.program.buffers(), PackVk.rasterStages());
         }
         this.layout = this.set2Layout == 0 ? PackVk.pipelineLayout(PackTerrainGlsl.PUSH_BYTES, this.set0Layout, this.set1Layout)
                 : PackVk.pipelineLayout(PackTerrainGlsl.PUSH_BYTES, this.set0Layout, this.set1Layout, this.set2Layout);

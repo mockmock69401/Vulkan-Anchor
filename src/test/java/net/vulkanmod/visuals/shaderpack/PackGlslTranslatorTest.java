@@ -97,6 +97,39 @@ class PackGlslTranslatorTest {
     }
 
     @Test
+    void geometryStageMovesDepthAtEachEmittedVertex() throws Exception {
+        // Arc's shadow program: the vertex stage hands a view position on, the geometry stage projects it
+        String vsh = """
+                #version 430 compatibility
+                out vec3 vPos;
+                void main() { vPos = gl_Vertex.xyz; gl_Position = gl_ModelViewMatrix * gl_Vertex; }
+                """;
+        String gsh = """
+                #version 430 compatibility
+                layout(triangles) in;
+                layout(triangle_strip, max_vertices = 3) out;
+                in vec3 vPos[3];
+                out vec3 gPos;
+                uniform mat4 shadowProjection;
+                void main() {
+                    for (int v = 0; v < 3; v++) { gPos = vPos[v]; gl_Position = shadowProjection * gl_in[v].gl_Position; EmitVertex(); }
+                    EndPrimitive();
+                }
+                """;
+        String fsh = """
+                #version 430 compatibility
+                in vec3 gPos;
+                void main() { gl_FragData[0] = vec4(gPos, 1.0); }
+                """;
+        PackGlslTranslator.Program p = PackGlslTranslator.translate("shadow", Map.of(PackGlslTranslator.Stage.VERTEX, vsh,
+                PackGlslTranslator.Stage.GEOMETRY, gsh, PackGlslTranslator.Stage.FRAGMENT, fsh));
+        String v = p.glsl().get(PackGlslTranslator.Stage.VERTEX), g = p.glsl().get(PackGlslTranslator.Stage.GEOMETRY);
+        assertFalse(v.contains("gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5"), v);
+        assertTrue(g.contains("hz_EmitVertex();") && g.contains("void hz_EmitVertex()"), g);
+        for (var e : p.glsl().entrySet()) org.lwjgl.system.MemoryUtil.memFree(PackPrograms.compile("shadow." + e.getKey().extension, e.getValue(), e.getKey()));
+    }
+
+    @Test
     void oldStylePackCompiles() throws Exception {
         ShaderPack pack = ShaderPack.of("test", FILES);
         Map<String, String> macros = PackPreprocessor.standardMacros();

@@ -253,9 +253,12 @@ public final class PackPrograms {
             if (Shaderc.shaderc_result_get_compilation_status(result) != Shaderc.shaderc_compilation_status_success) {
                 throw new PackPreprocessor.PackException(name + ": " + Shaderc.shaderc_result_get_error_message(result));
             }
-            ByteBuffer words = Shaderc.shaderc_result_get_bytes(result);
-            ByteBuffer copy = org.lwjgl.system.MemoryUtil.memAlloc(words.remaining());
-            copy.put(words).flip();
+            ByteBuffer bytes = Shaderc.shaderc_result_get_bytes(result).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            int[] words = new int[bytes.remaining() / 4];
+            bytes.asIntBuffer().get(words);
+            words = PackSpirv.zeroUndefined(words);
+            ByteBuffer copy = org.lwjgl.system.MemoryUtil.memAlloc(words.length * 4);
+            copy.order(java.nio.ByteOrder.LITTLE_ENDIAN).asIntBuffer().put(words);
             return copy;
         } finally {
             if (result != 0L) Shaderc.shaderc_result_release(result);

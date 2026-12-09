@@ -66,7 +66,7 @@ final class PackEntityDraw {
         long boundPipeline = 0, boundView = -1, boundSampler = -1;
         try (MemoryStack stack = MemoryStack.stackPush()) {
             vkCmdBindVertexBuffers(cmd, 0, stack.longs(buffer.handle()), stack.longs(0));
-            vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, stack.floats(0, 0, 0, CUTOUT));
+            vkCmdPushConstants(cmd, layout, PackVk.rasterStages(), 0, stack.floats(0, 0, 0, CUTOUT));
             long[] batchViews = views.clone(), batchSamplers = samplers.clone();
             for (int b = 0; b < frame.batches(); b++) {
                 if ((kinds & (1 << frame.kind()[b])) == 0) continue;

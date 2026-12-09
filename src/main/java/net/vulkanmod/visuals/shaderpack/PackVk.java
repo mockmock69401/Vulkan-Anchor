@@ -48,9 +48,18 @@ final class PackVk {
         }
     }
 
-    /** A descriptor set layout of these bindings and types, visible to the vertex and fragment stages. */
+    /**
+     * The stages a pack's sets and push constants are visible to: vertex, fragment and, where the device has them, geometry (a
+     * pack's geometry stage reads the same uniforms, samplers and push constant; pushes name these same stages, as Vulkan asks).
+     */
+    static int rasterStages() {
+        return VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT
+                | (net.vulkanmod.visuals.vk.VkFeatures.geometryShader() ? VK_SHADER_STAGE_GEOMETRY_BIT : 0);
+    }
+
+    /** A descriptor set layout of these bindings and types, visible to the raster stages. */
     static long setLayout(int[] bindings, int[] types) {
-        return setLayout(bindings, types, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
+        return setLayout(bindings, types, rasterStages());
     }
 
     /** As above, visible to these stages. */
@@ -78,11 +87,11 @@ final class PackVk {
         }
     }
 
-    /** A pipeline layout of these sets and one push constant range of pushBytes, visible to the vertex and fragment stages. */
+    /** A pipeline layout of these sets and one push constant range of pushBytes, visible to the raster stages. */
     static long pipelineLayout(int pushBytes, long... setLayouts) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkPushConstantRange.Buffer push = VkPushConstantRange.calloc(1, stack)
-                    .stageFlags(VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT).offset(0).size(pushBytes);
+                    .stageFlags(rasterStages()).offset(0).size(pushBytes);
             LongBuffer p = stack.mallocLong(1);
             check(vkCreatePipelineLayout(VkContext.device(), VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
                     .pSetLayouts(stack.longs(setLayouts)).pPushConstantRanges(push), null, p), "pack pipeline layout");
@@ -130,15 +139,7 @@ final class PackVk {
 
     /**
      * A pipeline drawing VulkanMod's compressed terrain (20 bytes: short4 position, ubyte4 colour, ushort2 uv0, short2 flags at
-     * locations 0 to 3) as indexed triangles, depth tested and written, no culling, no blending, for {@code attachments}
-     * colour attachments.
-     */
-    static long terrainPipeline(long renderPass, long layout, long vert, long frag, int attachments) {
-        return terrainPipeline(renderPass, layout, vert, frag, attachments, new int[attachments][], false);
-    }
-
-    /**
-     * As above, each colour attachment blending by its {src, dst, srcAlpha, dstAlpha} VkBlendFactors (null: no blending);
+     * locations 0 to 3) as indexed triangles, depth tested and written, each colour attachment blending by its {src, dst, srcAlpha, dstAlpha} VkBlendFactors (null: no blending);
      * {@link #blendFactors} reads them from a pack's blend setting. With cullBack the faces turned away from the camera are not
      * drawn, as vanilla's terrain: GL's counter-clockwise front is clockwise here, the pack's passes keeping GL's rows under an
      * unflipped viewport (VulkanMod flips its viewport and keeps counter-clockwise).
@@ -158,10 +159,17 @@ final class PackVk {
     /** As terrainPipeline, for vertices of this input, the depth written or only tested. */
     static long geometryPipeline(long renderPass, long layout, long vert, long frag, int attachments, int[][] blends, boolean cullBack,
                                  VertexInput input, boolean writeDepth) {
+        return geometryPipeline(renderPass, layout, vert, 0, frag, attachments, blends, cullBack, input, writeDepth);
+    }
+
+    /** As above, with the pack's geometry stage between the vertex and fragment ones (geom 0: none). */
+    static long geometryPipeline(long renderPass, long layout, long vert, long geom, long frag, int attachments, int[][] blends,
+                                 boolean cullBack, VertexInput input, boolean writeDepth) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            VkPipelineShaderStageCreateInfo.Buffer stages = VkPipelineShaderStageCreateInfo.calloc(2, stack);
+            VkPipelineShaderStageCreateInfo.Buffer stages = VkPipelineShaderStageCreateInfo.calloc(geom != 0 ? 3 : 2, stack);
             stages.get(0).sType$Default().stage(VK_SHADER_STAGE_VERTEX_BIT).module(vert).pName(stack.UTF8("main"));
             stages.get(1).sType$Default().stage(VK_SHADER_STAGE_FRAGMENT_BIT).module(frag).pName(stack.UTF8("main"));
+            if (geom != 0) stages.get(2).sType$Default().stage(VK_SHADER_STAGE_GEOMETRY_BIT).module(geom).pName(stack.UTF8("main"));
             int n = input.locations().length;
             VkVertexInputAttributeDescription.Buffer a = VkVertexInputAttributeDescription.calloc(n, stack);
             for (int i = 0; i < n; i++) a.get(i).location(input.locations()[i]).binding(0).format(input.formats()[i]).offset(input.offsets()[i]);

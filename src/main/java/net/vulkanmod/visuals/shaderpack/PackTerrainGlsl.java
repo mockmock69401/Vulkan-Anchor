@@ -253,6 +253,15 @@ final class PackTerrainGlsl {
         };
     }
 
+    /**
+     * The translated geometry stage of a terrain program, renderStage read from the push constant as the other stages read it
+     * (Arc's shadow geometry stage keeps the terrain layers' triangles apart from the entities').
+     */
+    static String geometry(String glsl) {
+        String pushed = pushAfterUniforms(glsl);
+        return pushed != null ? pushed : glsl;
+    }
+
     /** The translated fragment stage, discarding below the layer's alpha cutout what it writes to location 0. */
     static String fragment(String glsl) {
         // The push constant's fraction is the cutout, its whole part the render stage
