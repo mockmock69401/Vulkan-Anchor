@@ -216,7 +216,8 @@ final class PackLoader {
             if (t == null) continue;
             PackGlslTranslator.Program p = t.program();
             String vs = p.glsl().get(PackGlslTranslator.Stage.VERTEX), fs = p.glsl().get(PackGlslTranslator.Stage.FRAGMENT);
-            if (vs == null || fs == null || p.glsl().containsKey(PackGlslTranslator.Stage.GEOMETRY)) continue;
+            String gs = p.glsl().get(PackGlslTranslator.Stage.GEOMETRY);
+            if (vs == null || fs == null) continue;
             String base = t == shadow ? "shadow" : p.name();
             try {
                 sources.add(new Source(base + ".vsh", PackTerrainGlsl.vertex(vs, ids), PackGlslTranslator.Stage.VERTEX));
@@ -224,6 +225,7 @@ final class PackLoader {
                 // The render thread meets it again and leaves the program out with a note
             }
             sources.add(new Source(base + ".fsh", PackTerrainGlsl.fragment(fs), PackGlslTranslator.Stage.FRAGMENT));
+            if (gs != null) sources.add(new Source(base + ".gsh", PackTerrainGlsl.geometry(gs), PackGlslTranslator.Stage.GEOMETRY));
         }
         // The entity programs' vertex stages read the captured entity vertices instead (and the shadow's, for entity shadows)
         java.util.Set<String> entityStages = new java.util.HashSet<>();
@@ -231,7 +233,8 @@ final class PackLoader {
             if (t == null) continue;
             PackGlslTranslator.Program p = t.program();
             String vs = p.glsl().get(PackGlslTranslator.Stage.VERTEX), fs = p.glsl().get(PackGlslTranslator.Stage.FRAGMENT);
-            if (vs == null || fs == null || p.glsl().containsKey(PackGlslTranslator.Stage.GEOMETRY)) continue;
+            String gs = p.glsl().get(PackGlslTranslator.Stage.GEOMETRY);
+            if (vs == null || fs == null) continue;
             String base = t == shadow ? "shadow" : p.name();
             if (!entityStages.add(base)) continue;
             int entityColor = t == shadow ? -1 : PackTerrainGlsl.entityColorLocation(p);
@@ -241,6 +244,9 @@ final class PackLoader {
                 // As above
             }
             if (t != shadow) sources.add(new Source(base + ".entity.fsh", PackTerrainGlsl.entityFragment(fs, entityColor), PackGlslTranslator.Stage.FRAGMENT));
+            if (t != shadow && gs != null) {
+                sources.add(new Source(base + ".entity.gsh", PackTerrainGlsl.entityGeometry(gs, entityColor), PackGlslTranslator.Stage.GEOMETRY));
+            }
         }
         this.total = all.size() + sources.size();
         Map<String, Object> spirv = new ConcurrentHashMap<>();

@@ -130,6 +130,58 @@ class PackGlslTranslatorTest {
     }
 
     @Test
+    void gbuffersGeometryStageCarriesEntityColor() throws Exception {
+        // A gbuffers program with a geometry stage between its vertex and fragment ones, reading entityColor in the fragment stage
+        String vsh = """
+                #version 430 compatibility
+                out vec2 vUv;
+                out vec4 vColor;
+                void main() { vUv = gl_MultiTexCoord0.xy; vColor = gl_Color; gl_Position = ftransform(); }
+                """;
+        String gsh = """
+                #version 430 compatibility
+                layout(triangles) in;
+                layout(triangle_strip, max_vertices = 3) out;
+                in vec2 vUv[3];
+                in vec4 vColor[3];
+                out vec2 uv;
+                out vec4 color;
+                void main() {
+                    for (int v = 0; v < 3; v++) { uv = vUv[v]; color = vColor[v]; gl_Position = gl_in[v].gl_Position; EmitVertex(); }
+                    EndPrimitive();
+                }
+                """;
+        String fsh = """
+                #version 430 compatibility
+                uniform sampler2D gtexture;
+                uniform vec4 entityColor;
+                in vec2 uv;
+                in vec4 color;
+                void main() { vec4 c = texture(gtexture, uv) * color; gl_FragData[0] = vec4(mix(c.rgb, entityColor.rgb, entityColor.a), c.a); }
+                """;
+        PackGlslTranslator.Program p = PackGlslTranslator.translate("gbuffers_entities", Map.of(PackGlslTranslator.Stage.VERTEX, vsh,
+                PackGlslTranslator.Stage.GEOMETRY, gsh, PackGlslTranslator.Stage.FRAGMENT, fsh));
+        int location = PackTerrainGlsl.entityColorLocation(p);
+        assertTrue(location >= 2, "past the vertex and geometry outputs: " + location);
+        String v = PackTerrainGlsl.entityVertex(p.glsl().get(PackGlslTranslator.Stage.VERTEX), location);
+        String g = PackTerrainGlsl.entityGeometry(p.glsl().get(PackGlslTranslator.Stage.GEOMETRY), location);
+        String f = PackTerrainGlsl.entityFragment(p.glsl().get(PackGlslTranslator.Stage.FRAGMENT), location);
+        assertTrue(g.contains("layout(location = " + location + ") flat in vec4 hz_entityColorG[];")
+                && g.contains("layout(location = " + location + ") flat out vec4 hz_entityColorV;"), g);
+        assertTrue(g.contains("hz_entityColorV = hz_entityColorG[0];\n    gl_Position.z"), "set before each emitted vertex: " + g);
+        org.lwjgl.system.MemoryUtil.memFree(PackPrograms.compile("e.vsh", v, PackGlslTranslator.Stage.VERTEX));
+        org.lwjgl.system.MemoryUtil.memFree(PackPrograms.compile("e.gsh", g, PackGlslTranslator.Stage.GEOMETRY));
+        org.lwjgl.system.MemoryUtil.memFree(PackPrograms.compile("e.fsh", f, PackGlslTranslator.Stage.FRAGMENT));
+        // The terrain's stages
+        org.lwjgl.system.MemoryUtil.memFree(PackPrograms.compile("t.vsh", PackTerrainGlsl.vertex(p.glsl().get(PackGlslTranslator.Stage.VERTEX), new int[]{0}),
+                PackGlslTranslator.Stage.VERTEX));
+        org.lwjgl.system.MemoryUtil.memFree(PackPrograms.compile("t.gsh", PackTerrainGlsl.geometry(p.glsl().get(PackGlslTranslator.Stage.GEOMETRY)),
+                PackGlslTranslator.Stage.GEOMETRY));
+        org.lwjgl.system.MemoryUtil.memFree(PackPrograms.compile("t.fsh", PackTerrainGlsl.fragment(p.glsl().get(PackGlslTranslator.Stage.FRAGMENT)),
+                PackGlslTranslator.Stage.FRAGMENT));
+    }
+
+    @Test
     void oldStylePackCompiles() throws Exception {
         ShaderPack pack = ShaderPack.of("test", FILES);
         Map<String, String> macros = PackPreprocessor.standardMacros();

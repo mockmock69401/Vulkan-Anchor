@@ -85,6 +85,8 @@ final class PackGbuffers {
     private PackStorage.Image[] storageImages = new PackStorage.Image[0];
     private final long atlasSampler;
     private long renderPass, set0Layout, set1Layout, layout, pipeline, vert, frag;
+    /** The pack's geometry stage, 0 without one. */
+    private long geom;
     /** The entity passes' pipelines by PackEntityCapture blending (OPAQUE, ALPHA, ADDITIVE). */
     private final long[] blendPipelines = new long[3];
     /** The entity passes' vertices. */
@@ -126,7 +128,9 @@ final class PackGbuffers {
                                int[] blockIds, DeferredFree deferred, List<String> notes, PackStorage objects) {
         PackGlslTranslator.Program p = translated.program();
         String why = geometry.entities() ? null : PackTerrainDraw.unsupported();
-        if (why == null && p.glsl().containsKey(PackGlslTranslator.Stage.GEOMETRY)) why = "geometry stages are not run yet";
+        if (why == null && p.glsl().containsKey(PackGlslTranslator.Stage.GEOMETRY) && !net.vulkanmod.visuals.vk.VkFeatures.geometryShader()) {
+            why = "the GPU runs no geometry stages";
+        }
         if (why == null && (!p.glsl().containsKey(PackGlslTranslator.Stage.VERTEX) || !p.glsl().containsKey(PackGlslTranslator.Stage.FRAGMENT))) {
             why = "it needs a vertex and a fragment stage";
         }
@@ -181,28 +185,34 @@ final class PackGbuffers {
                 : PackVk.pipelineLayout(PackTerrainGlsl.PUSH_BYTES, this.set0Layout, this.set1Layout, this.set2Layout);
         String vs = this.program.glsl().get(PackGlslTranslator.Stage.VERTEX);
         String fs = this.program.glsl().get(PackGlslTranslator.Stage.FRAGMENT);
+        // 2026-12-09: the pack's geometry stage between them, as in the shadow pass (PackShadow)
+        String gs = this.program.glsl().get(PackGlslTranslator.Stage.GEOMETRY);
         if (this.geometry.entities()) {
             // entityColor from each vertex's overlay coordinate (hurt and creeper flashes)
             int entityColor = PackTerrainGlsl.entityColorLocation(this.program);
             this.vert = module(this.program.name() + ".entity.vsh", PackTerrainGlsl.entityVertex(vs, entityColor), PackGlslTranslator.Stage.VERTEX);
             this.frag = module(this.program.name() + ".entity.fsh", PackTerrainGlsl.entityFragment(fs, entityColor), PackGlslTranslator.Stage.FRAGMENT);
+            if (gs != null) {
+                this.geom = module(this.program.name() + ".entity.gsh", PackTerrainGlsl.entityGeometry(gs, entityColor), PackGlslTranslator.Stage.GEOMETRY);
+            }
         } else {
             this.vert = module(this.program.name() + ".vsh", PackTerrainGlsl.vertex(vs, this.blockIds), PackGlslTranslator.Stage.VERTEX);
             this.frag = module(this.program.name() + ".fsh", PackTerrainGlsl.fragment(fs), PackGlslTranslator.Stage.FRAGMENT);
+            if (gs != null) this.geom = module(this.program.name() + ".gsh", PackTerrainGlsl.geometry(gs), PackGlslTranslator.Stage.GEOMETRY);
         }
         if (this.geometry.entities()) {
             String[] vanilla = {null, ALPHA_BLEND, ADDITIVE_BLEND};
             for (int mode = 0; mode < 3; mode++) {
                 // shaders.properties' blending for the program, else vanilla's for the batch; additive batches and the sky do not
                 // write depth
-                this.blendPipelines[mode] = PackVk.geometryPipeline(this.renderPass, this.layout, this.vert, this.frag, this.outputs.length,
+                this.blendPipelines[mode] = PackVk.geometryPipeline(this.renderPass, this.layout, this.vert, this.geom, this.frag, this.outputs.length,
                         blends(properties, formats, whole != null ? whole : vanilla[mode]), false, PackVk.ENTITY_INPUT,
                         mode != PackEntityCapture.ADDITIVE && !this.geometry.sky() && this.geometry != Geometry.WEATHER);
             }
             this.vertexBuffers = new PackEntityDraw.Buffers(Math.max(VkContext.framesInFlight(), 1) + 1, this.deferred);
         } else {
-            this.pipeline = PackVk.terrainPipeline(this.renderPass, this.layout, this.vert, this.frag, this.outputs.length,
-                    blends(properties, formats, whole), true);
+            this.pipeline = PackVk.geometryPipeline(this.renderPass, this.layout, this.vert, this.geom, this.frag, this.outputs.length,
+                    blends(properties, formats, whole), true, PackVk.TERRAIN_INPUT, true);
         }
         this.uboSize = PackUniforms.size(this.program.uniforms());
         this.ubos = new VkGpuBuffer[Math.max(VkContext.framesInFlight(), 1) + 1];
@@ -370,7 +380,7 @@ final class PackGbuffers {
         long[] blendPipelines = this.blendPipelines.clone();
         long set2 = this.set2Layout;
         long renderPass = this.renderPass, set0 = this.set0Layout, set1 = this.set1Layout, layout = this.layout,
-                pipeline = this.pipeline, vert = this.vert, frag = this.frag, sampler = this.atlasSampler;
+                pipeline = this.pipeline, vert = this.vert, frag = this.frag, geom = this.geom, sampler = this.atlasSampler;
         this.deferred.retire(() -> {
             var device = VkContext.device();
             if (pipeline != 0) vkDestroyPipeline(device, pipeline, null);
@@ -383,6 +393,7 @@ final class PackGbuffers {
             if (renderPass != 0) vkDestroyRenderPass(device, renderPass, null);
             if (vert != 0) vkDestroyShaderModule(device, vert, null);
             if (frag != 0) vkDestroyShaderModule(device, frag, null);
+            if (geom != 0) vkDestroyShaderModule(device, geom, null);
             if (ubos != null) for (VkGpuBuffer b : ubos) if (b != null) b.free();
             VkSamplers.free(sampler);
         }, VkFrames.serial());

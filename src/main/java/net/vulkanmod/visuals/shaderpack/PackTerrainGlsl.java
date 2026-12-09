@@ -220,13 +220,17 @@ final class PackTerrainGlsl {
         if (p.uniforms().stream().noneMatch(u -> u.name().equals("entityColor"))) return -1;
         String vertex = p.glsl().get(PackGlslTranslator.Stage.VERTEX);
         if (vertex == null) return -1;
-        Matcher m = VARYING.matcher(vertex);
         int end = 0;
-        while (m.find()) {
-            String type = m.group(2);
-            int per = type.startsWith("mat4") || type.startsWith("dmat") ? 4 : type.startsWith("mat3") ? 3 : type.startsWith("mat2") ? 2 : 1;
-            int count = m.group(3) == null ? 1 : Integer.parseInt(m.group(3));
-            end = Math.max(end, Integer.parseInt(m.group(1)) + per * count);
+        // and past the geometry stage's outputs, when it has one
+        for (String stage : new String[]{vertex, p.glsl().get(PackGlslTranslator.Stage.GEOMETRY)}) {
+            if (stage == null) continue;
+            Matcher m = VARYING.matcher(stage);
+            while (m.find()) {
+                String type = m.group(2);
+                int per = type.startsWith("mat4") || type.startsWith("dmat") ? 4 : type.startsWith("mat3") ? 3 : type.startsWith("mat2") ? 2 : 1;
+                int count = m.group(3) == null ? 1 : Integer.parseInt(m.group(3));
+                end = Math.max(end, Integer.parseInt(m.group(1)) + per * count);
+            }
         }
         return end <= 31 ? end : -1;
     }
@@ -261,6 +265,23 @@ final class PackTerrainGlsl {
         String pushed = pushAfterUniforms(glsl);
         return pushed != null ? pushed : glsl;
     }
+
+    /**
+     * The translated geometry stage of an entity pass: as geometry, entityColor handed on from the vertex stage to the fragment
+     * stage at entityColorLocation (entityVertex, entityFragment), the first vertex's value given to each vertex it emits (the value
+     * is the same for a whole draw).
+     */
+    static String entityGeometry(String glsl, int entityColorLocation) {
+        glsl = geometry(glsl);
+        if (entityColorLocation < 0) return glsl;
+        glsl = withEntityColor(glsl, "layout(location = " + entityColorLocation + ") flat in vec4 hz_entityColorG[];\n"
+                + "layout(location = " + entityColorLocation + ") flat out vec4 hz_entityColorV;\n");
+        // An output is undefined after EmitVertex: set before each one
+        return glsl.replace(EMIT, EMIT + "    hz_entityColorV = hz_entityColorG[0];\n");
+    }
+
+    /** The head of the translator's EmitVertex wrapper (PackGlslTranslator). */
+    private static final String EMIT = "void hz_EmitVertex() {\n";
 
     /** The translated fragment stage, discarding below the layer's alpha cutout what it writes to location 0. */
     static String fragment(String glsl) {
