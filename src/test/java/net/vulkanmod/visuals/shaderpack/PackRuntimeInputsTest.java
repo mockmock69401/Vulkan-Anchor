@@ -18,6 +18,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** What the runtime reads before it touches Vulkan: custom uniforms, pass order and, for a local Complementary, its settings. */
 class PackRuntimeInputsTest {
     @Test
+    void biomeCategoriesHaveIrisValues() {
+        // packs compare biome_category with these numbers' names (Noble: CAT_DESERT, CAT_MESA, CAT_SAVANNA; Arc: CAT_SWAMP)
+        assertEquals(19, PackUniforms.CATEGORIES.size());
+        assertEquals(0, PackUniforms.CATEGORIES.indexOf("NONE"));
+        assertEquals(3, PackUniforms.CATEGORIES.indexOf("JUNGLE"));
+        assertEquals(4, PackUniforms.CATEGORIES.indexOf("MESA"));
+        assertEquals(6, PackUniforms.CATEGORIES.indexOf("SAVANNA"));
+        assertEquals(12, PackUniforms.CATEGORIES.indexOf("DESERT"));
+        assertEquals(14, PackUniforms.CATEGORIES.indexOf("SWAMP"));
+        assertEquals(18, PackUniforms.CATEGORIES.indexOf("UNDERGROUND"));
+    }
+
+    @Test
     void customUniformsEvaluate() {
         Map<String, String> props = new LinkedHashMap<>();
         props.put("uniform.float.framemod8", "frameCounter % 8");

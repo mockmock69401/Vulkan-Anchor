@@ -11,12 +11,14 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.BiomeTags;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.common.Tags;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Vector4f;
@@ -242,12 +244,6 @@ public final class PackUniforms {
     }
 
     /**
-     * Iris's biome uniforms: {@code biome} is the camera's biome's ID in the level's biome registry, {@code biome_precipitation}
-     * what falls there (0 none, 1 rain, 2 snow), {@code temperature} its base temperature. Custom uniforms compare them with
-     * {@code BIOME_<NAME>} (every registered biome by its path, a vanilla one before a modded one of the same path) and
-     * {@code PPT_NONE}, {@code PPT_RAIN}, {@code PPT_SNOW}.
-     */
-    /**
      * Iris's player uniforms (packs read them under IS_IRIS): health, hunger, armour and air as fractions of their maximum, -1 outside
      * survival and adventure as Iris gives them (Bliss takes a health of 0 for death and paints the screen red), and the state flags.
      */
@@ -276,6 +272,14 @@ public final class PackUniforms {
         put("playerBodyVector", body.x, body.y, body.z);
     }
 
+    /**
+     * Iris's biome uniforms: {@code biome} is the camera's biome's ID in the level's biome registry, {@code biome_precipitation}
+     * what falls there (0 none, 1 rain, 2 snow), {@code biome_category} its old OptiFine category ({@link #category}),
+     * {@code temperature} its base temperature and {@code rainfall} its downfall. Custom uniforms compare them with
+     * {@code BIOME_<NAME>} (every registered biome by its path, a vanilla one before a modded one of the same path),
+     * {@code PPT_NONE}, {@code PPT_RAIN}, {@code PPT_SNOW} and {@code CAT_<CATEGORY>} (Noble, Photon and Arc pick their
+     * sandstorms, dry skies and water colours by category).
+     */
     private void biomes(ClientLevel level, BlockPos eye) {
         Registry<Biome> registry = level.registryAccess().registryOrThrow(Registries.BIOME);
         if (registry != this.biomeNamesFor) {
@@ -283,6 +287,7 @@ public final class PackUniforms {
             this.biomeNames.put("PPT_NONE", new double[]{0});
             this.biomeNames.put("PPT_RAIN", new double[]{1});
             this.biomeNames.put("PPT_SNOW", new double[]{2});
+            for (int i = 0; i < CATEGORIES.size(); i++) this.biomeNames.put("CAT_" + CATEGORIES.get(i), new double[]{i});
             for (Biome b : registry) {
                 ResourceLocation key = registry.getKey(b);
                 if (key == null) continue;
@@ -301,10 +306,44 @@ public final class PackUniforms {
             case RAIN -> 1;
             case SNOW -> 2;
         });
+        put("biome_category", category(here));
         put("temperature", biome.getBaseTemperature());
+        put("rainfall", biome.getModifiedClimateSettings().downfall());
     }
 
-    /** A point a hundred blocks away on the sun's (y > 0) or moon's (y < 0) path, in view space (OptiFine's celestial angle). */
+    /** Iris's biome categories, in the order of their values (CAT_NONE 0 ... CAT_UNDERGROUND 18). */
+    static final List<String> CATEGORIES = List.of("NONE", "TAIGA", "EXTREME_HILLS", "JUNGLE", "MESA", "PLAINS", "SAVANNA", "ICY",
+            "THE_END", "BEACH", "FOREST", "OCEAN", "DESERT", "RIVER", "SWAMP", "MUSHROOM", "NETHER", "MOUNTAIN", "UNDERGROUND");
+
+    /**
+     * A biome's category (an index of {@link #CATEGORIES}) from its tags, vanilla's and Forge's, so modded biomes tagged like
+     * vanilla ones get theirs too. The tags are asked most particular first: a snowy taiga is a taiga, a windswept forest
+     * extreme hills, a snowy plain icy.
+     */
+    static int category(Holder<Biome> b) {
+        String name;
+        if (b.is(BiomeTags.IS_NETHER)) name = "NETHER";
+        else if (b.is(BiomeTags.IS_END)) name = "THE_END";
+        else if (b.is(Tags.Biomes.IS_MUSHROOM)) name = "MUSHROOM";
+        else if (b.is(BiomeTags.IS_OCEAN)) name = "OCEAN";
+        else if (b.is(BiomeTags.IS_RIVER)) name = "RIVER";
+        else if (b.is(BiomeTags.IS_BEACH)) name = "BEACH";
+        else if (b.is(BiomeTags.IS_BADLANDS)) name = "MESA";
+        else if (b.is(BiomeTags.IS_JUNGLE)) name = "JUNGLE";
+        else if (b.is(BiomeTags.IS_SAVANNA)) name = "SAVANNA";
+        else if (b.is(BiomeTags.IS_TAIGA)) name = "TAIGA";
+        else if (b.is(Tags.Biomes.IS_SWAMP)) name = "SWAMP";
+        else if (b.is(Tags.Biomes.IS_DESERT)) name = "DESERT";
+        else if (b.is(Tags.Biomes.IS_UNDERGROUND)) name = "UNDERGROUND";
+        else if (b.is(BiomeTags.IS_HILL)) name = "EXTREME_HILLS";
+        else if (b.is(BiomeTags.IS_MOUNTAIN)) name = "MOUNTAIN";
+        else if (b.is(BiomeTags.IS_FOREST)) name = "FOREST";
+        else if (b.is(Tags.Biomes.IS_SNOWY)) name = "ICY";
+        else if (b.is(Tags.Biomes.IS_PLAINS)) name = "PLAINS";
+        else name = "NONE";
+        return CATEGORIES.indexOf(name);
+    }
+
     /**
      * 2026-12-07 (the user: Complementary's water reflections slid about while walking): the level's projection split into a plain
      * perspective and what vanilla put after it (GameRenderer.renderLevel: the hurt tilt, the view bobbing and nausea, P T Rz Rx),
@@ -351,6 +390,7 @@ public final class PackUniforms {
         return Float.isFinite(k) && k > 0 ? k : 1;
     }
 
+    /** A point a hundred blocks away on the sun's (y > 0) or moon's (y < 0) path, in view space (OptiFine's celestial angle). */
     private Vector4f celestial(Matrix4fc modelView, float skyAngle, float y) {
         Matrix4f m = new Matrix4f(modelView).rotateY((float) Math.toRadians(-90)).rotateZ((float) Math.toRadians(this.sunPathRotation))
                 .rotateX((float) Math.toRadians(skyAngle * 360.0f));
