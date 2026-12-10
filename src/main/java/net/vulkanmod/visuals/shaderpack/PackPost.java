@@ -269,10 +269,11 @@ public final class PackPost {
     public record Geometry(PackPrograms.Translated terrain, PackPrograms.Translated water, PackPrograms.Translated entities,
                            PackPrograms.Translated block, PackPrograms.Translated hand, PackPrograms.Translated skyBasic,
                            PackPrograms.Translated skyTextured, PackPrograms.Translated particles, PackPrograms.Translated weather,
-                           PackPrograms.Translated clouds, PackPrograms.Translated dhTerrain, PackPrograms.Translated dhWater) {
+                           PackPrograms.Translated clouds, PackPrograms.Translated dhTerrain, PackPrograms.Translated dhWater,
+                           PackPrograms.Translated dhShadow) {
         public Geometry(PackPrograms.Translated terrain, PackPrograms.Translated water, PackPrograms.Translated entities,
                         PackPrograms.Translated block) {
-            this(terrain, water, entities, block, null, null, null, null, null, null, null, null);
+            this(terrain, water, entities, block, null, null, null, null, null, null, null, null, null);
         }
     }
 
@@ -345,7 +346,8 @@ public final class PackPost {
         try {
             post.objects = PackStorage.parse(properties, deferred, notes);
             post.build(pack, programs, settings, properties);
-            if (shadow != null) post.shadow = PackShadow.create(shadow, settings, properties, blockIds, deferred, notes, post.objects);
+            if (shadow != null) post.shadow = PackShadow.create(shadow, geometry.dhShadow(), settings, properties, blockIds, deferred, notes,
+                    post.objects);
             if (terrain != null) {
                 post.gbuffers = PackGbuffers.create(terrain, post.formats, properties, PackGbuffers.Geometry.TERRAIN, blockIds, deferred, notes, post.objects);
                 if (post.gbuffers != null) for (int b : post.gbuffers.outputs()) post.used[b] = true;
@@ -1489,7 +1491,7 @@ public final class PackPost {
         // Once, when the world around has had time to load
         if (this.shadowFrames++ == 600) {
             VisualsLog.info("Shader pack shadow map " + this.shadow.resolution() + "x" + this.shadow.resolution() + ": " + this.shadow.lastDraws()
-                    + " terrain draws, " + this.shadow.lastEntityDraws() + " entity batches");
+                    + " terrain draws, " + this.shadow.lastEntityDraws() + " entity batches, " + this.shadow.lastLodDraws() + " LOD draws");
         }
     }
 

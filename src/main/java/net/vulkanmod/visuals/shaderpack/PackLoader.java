@@ -151,6 +151,9 @@ final class PackLoader {
         PackPrograms.Files dhTerrainFiles = dhPrograms.stream().filter(f -> f.name().equals("dh_terrain")).findFirst().orElse(null);
         PackPrograms.Files dhWaterFiles = dhTerrainFiles == null ? null
                 : dhPrograms.stream().filter(f -> f.name().equals("dh_water")).findFirst().orElse(null);
+        // Iris's dhShadow.enabled (on unless false): the LODs cast into the pack's shadow map with its dh_shadow
+        PackPrograms.Files dhShadowFiles = dhTerrainFiles == null || "false".equalsIgnoreCase(String.valueOf(properties.get("dhShadow.enabled")).strip())
+                ? null : dhPrograms.stream().filter(f -> f.name().equals("dh_shadow")).findFirst().orElse(null);
         List<PackPrograms.Files> rest = new ArrayList<>();
         for (PackPrograms.Files f : enabled) {
             if (f.name().equals("shadow") || PackPost.order(f.name()) != Integer.MAX_VALUE) rest.add(f);
@@ -158,7 +161,7 @@ final class PackLoader {
         // The geometry programs first, each once (gbuffers_block may fall back to the terrain's)
         List<PackPrograms.Files> geometry = new ArrayList<>();
         for (PackPrograms.Files f : new PackPrograms.Files[]{terrainFiles, waterFiles, entityFiles, blockFiles, handFiles, skyFiles, skyTexturedFiles,
-                particleFiles, weatherFiles, cloudFiles, dhTerrainFiles, dhWaterFiles}) {
+                particleFiles, weatherFiles, cloudFiles, dhTerrainFiles, dhWaterFiles, dhShadowFiles}) {
             if (f != null && geometry.stream().noneMatch(g -> g.name().equals(f.name()))) geometry.add(f);
         }
         List<PackPrograms.Files> all = new ArrayList<>(geometry);
@@ -198,6 +201,7 @@ final class PackLoader {
         PackPrograms.Translated clouds = cloudFiles == null ? null : byName.get(cloudFiles.name());
         PackPrograms.Translated dhTerrain = dhTerrainFiles == null ? null : byName.get(dhTerrainFiles.name());
         PackPrograms.Translated dhWater = dhWaterFiles == null ? null : byName.get(dhWaterFiles.name());
+        PackPrograms.Translated dhShadow = dhShadowFiles == null ? null : byName.get(dhShadowFiles.name());
         PackPrograms.Translated shadow = null;
         for (PackPrograms.Translated t : byName.values()) t.settings().forEach(settings::putIfAbsent);
         PackBlockIds blockIds = PackBlockIds.load(pack, macros, notes);
@@ -244,7 +248,7 @@ final class PackLoader {
             if (gs != null) sources.add(new Source(base + ".gsh", PackTerrainGlsl.geometry(gs), PackGlslTranslator.Stage.GEOMETRY));
         }
         // The DH programs' vertex stages read DH's LOD vertices
-        for (PackPrograms.Translated t : new PackPrograms.Translated[]{dhTerrain, dhWater}) {
+        for (PackPrograms.Translated t : new PackPrograms.Translated[]{dhTerrain, dhWater, dhShadow}) {
             if (t == null) continue;
             PackGlslTranslator.Program p = t.program();
             String vs = p.glsl().get(PackGlslTranslator.Stage.VERTEX), fs = p.glsl().get(PackGlslTranslator.Stage.FRAGMENT);
@@ -299,7 +303,7 @@ final class PackLoader {
         int[] misses = new int[1];
         PackPrograms.Translated shadowT = shadow;
         PackPost.Geometry programs = new PackPost.Geometry(terrain, water, entities, block, hand, skyBasic, skyTextured, particles, weather, clouds,
-                dhTerrain, dhWater);
+                dhTerrain, dhWater, dhShadow);
         PackPost post = PackPrograms.withCache(spirv, () -> PackPost.create(pack, translated, shadowT, programs, blockIds.idTable(),
                 settings, properties, this.deferred, notes), misses);
         long buildMillis = (System.nanoTime() - buildStart) / 1_000_000;

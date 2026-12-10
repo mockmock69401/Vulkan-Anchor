@@ -125,8 +125,10 @@ class DhTranslucentOrderTest {
     void drawAllIsTheOnlyDrawingAndOnlyRecordOffscreenCallsIt() throws Exception {
         assertTrue(Bytecode.calls(EXTENSION, "drawAll").contains("VK10.vkCmdDrawIndexed"));
         for (MethodNode m : Bytecode.read(EXTENSION).methods) {
-            //2026-12-10: drawForPack records the LODs inside a shader pack's dh_terrain and dh_water passes (PackGbuffers)
-            if (m.name.equals("recordOffscreen") || m.name.equals("drawAll") || m.name.equals("drawCasters") || m.name.equals("drawForPack")) continue;
+            //2026-12-10: drawForPack records the LODs inside a shader pack's dh_terrain and dh_water passes (PackGbuffers), and
+            // drawForPackShadow inside its shadow pass with dh_shadow (PackShadow)
+            if (m.name.equals("recordOffscreen") || m.name.equals("drawAll") || m.name.equals("drawCasters") || m.name.equals("drawForPack")
+                    || m.name.equals("drawForPackShadow")) continue;
             for (AbstractInsnNode insn : m.instructions) {
                 if (insn instanceof MethodInsnNode c) {
                     assertFalse(Bytecode.name(c).equals("DhExtension.drawAll"), m.name + " draws");

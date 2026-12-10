@@ -42,11 +42,14 @@ public final class PackPrograms {
         return out;
     }
 
-    /** 2026-12-10: the pack's Distant Horizons programs Iris draws DH's LODs with (dh_terrain, dh_water) that shaders.properties leaves enabled. */
+    /**
+     * 2026-12-10: the pack's Distant Horizons programs Iris draws DH's LODs with (dh_terrain, dh_water, and dh_shadow into the shadow
+     * map) that shaders.properties leaves enabled.
+     */
     public static List<Files> dhPrograms(ShaderPack pack, String folder, PackProperties properties, Map<String, String> macros) {
         List<Files> out = new ArrayList<>();
         for (Files f : list(pack, folder)) {
-            if (!f.name().equals("dh_terrain") && !f.name().equals("dh_water")) continue;
+            if (!f.name().equals("dh_terrain") && !f.name().equals("dh_water") && !f.name().equals("dh_shadow")) continue;
             if (!properties.programEnabled(folder, f.name(), macros)) continue;
             out.add(f);
         }
@@ -62,6 +65,26 @@ public final class PackPrograms {
         if (!text.startsWith("#version")) return declaration + text;
         int line = text.indexOf('\n');
         return line < 0 ? text + "\n" + declaration : text.substring(0, line + 1) + declaration + text.substring(line + 1);
+    }
+
+    /**
+     * 2026-12-10 (Noble's DH_TEXTURES): newer Iris gives a DH program dh_hasTexture() and dh_sampleTexture() for LODs DH draws
+     * with block textures. Distant Horizons gives no textures here, so a stage that calls them and does not define them gets
+     * dh_hasTexture() false, and the pack its own untextured LOD colour.
+     */
+    static String withDhTextureStubs(String text) {
+        if (!java.util.regex.Pattern.compile("\\bdh_hasTexture\\s*\\(").matcher(text).find()
+                || java.util.regex.Pattern.compile("\\bbool\\s+dh_hasTexture\\s*\\(").matcher(text).find()) return text;
+        String stubs = "bool dh_hasTexture() { return false; }\nvec4 dh_sampleTexture() { return vec4(1.0); }\n";
+        // After the #version and #extension lines, before any code that may call them
+        int at = 0;
+        for (String line : text.split("\n", -1)) {
+            String t = line.strip();
+            if (!(t.startsWith("#version") || t.startsWith("#extension") || t.isEmpty())) break;
+            at += line.length() + 1;
+        }
+        at = Math.min(at, text.length());
+        return text.substring(0, at) + stubs + text.substring(at);
     }
 
     /**
@@ -109,7 +132,8 @@ public final class PackPrograms {
             // Buffer settings from block comments (PackPreprocessor.commentsToPragmas)
             java.util.regex.Matcher k = CONST_PRAGMA.matcher(r.text());
             while (k.find()) settings.putIfAbsent(k.group(1), k.group(2));
-            String text = files.name().startsWith("dh_") && e.getKey() == PackGlslTranslator.Stage.VERTEX ? withDhMaterialId(r.text()) : r.text();
+            String text = !files.name().startsWith("dh_") ? r.text()
+                    : e.getKey() == PackGlslTranslator.Stage.VERTEX ? withDhMaterialId(r.text()) : withDhTextureStubs(r.text());
             pre.put(e.getKey(), PackGlslTranslator.renameReserved(text, r.version()));
         }
         return new Translated(PackGlslTranslator.translate(files.name(), pre), settings);

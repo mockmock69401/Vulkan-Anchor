@@ -68,6 +68,124 @@ final class PackShadow {
     /** The pack's buffer objects and their set 2 layout (0 when the program declares no storage block). */
     private PackStorage objects;
     private long set2Layout;
+    /** 2026-12-10: the pack's dh_shadow, drawing Distant Horizons' opaque LODs into the map after the terrain; null without one. */
+    private Lods lods;
+    private int lastLodDraws;
+
+    /** Iris's dh_shadow pass: its own sets and pipeline in the shadow pass's render pass, DH's LOD vertices in. */
+    static final class Lods {
+        final PackGlslTranslator.Program program;
+        final int[] samplerBindings;
+        final String[] samplerNames, samplerTypes;
+        long set0Layout, set1Layout, layout, vert, frag, pipeline;
+        VkGpuBuffer[] ubos;
+        int uboSize;
+
+        Lods(PackGlslTranslator.Program program) {
+            this.program = program;
+            List<PackGlslTranslator.Opaque> opaques = program.opaques();
+            this.samplerBindings = new int[opaques.size()];
+            this.samplerNames = new String[opaques.size()];
+            this.samplerTypes = new String[opaques.size()];
+            for (int i = 0; i < opaques.size(); i++) {
+                this.samplerBindings[i] = opaques.get(i).binding();
+                this.samplerNames[i] = opaques.get(i).name();
+                this.samplerTypes[i] = opaques.get(i).type();
+            }
+        }
+
+        /** Why it cannot run in this map, or null. */
+        static String unsupported(PackGlslTranslator.Program p, int[] outputs) {
+            if (!p.glsl().containsKey(PackGlslTranslator.Stage.VERTEX) || !p.glsl().containsKey(PackGlslTranslator.Stage.FRAGMENT)) {
+                return "it needs a vertex and a fragment stage";
+            }
+            if (p.glsl().containsKey(PackGlslTranslator.Stage.GEOMETRY)) return "it has a geometry stage";
+            if (p.buffers().length > 0) return "it uses storage buffers";
+            for (PackGlslTranslator.Opaque o : p.opaques()) if (!PackPost.sampledType(o.type())) return o.name() + " is a " + o.type();
+            return writes(p.renderTargets(), outputs) < 0 ? "it writes shadowcolors " + java.util.Arrays.toString(p.renderTargets())
+                    + ", the shadow program " + java.util.Arrays.toString(outputs) : null;
+        }
+
+        /**
+         * How many of the shadow pass's attachments (outputs, the shadow program's shadowcolors) the program's render targets write:
+         * its output i goes to attachment i, so they must be the first of outputs in order (Noble's dh_shadow writes shadowcolor0 of
+         * the shadow program's 0 and 1; the rest are kept, as Iris's own draw buffers for dh_shadow leave them); -1 when they are not.
+         */
+        static int writes(int[] targets, int[] outputs) {
+            int n = 0;
+            for (int t : targets) {
+                if (t < 0 || t >= MAX_COLOURS) continue;
+                if (n >= outputs.length || outputs[n] != t) return -1;
+                n++;
+            }
+            return n;
+        }
+
+        void build(long renderPass, int[] outputs) throws PackPreprocessor.PackException {
+            int attachments = outputs.length;
+            int[][] blends = new int[attachments][];
+            for (int i = writes(this.program.renderTargets(), outputs); i < attachments; i++) blends[i] = PackVk.KEEP;
+            this.set0Layout = PackVk.setLayout(new int[]{0}, new int[]{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER});
+            int[] types = new int[this.samplerBindings.length];
+            java.util.Arrays.fill(types, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
+            this.set1Layout = PackVk.setLayout(this.samplerBindings, types);
+            this.layout = PackVk.pipelineLayout(PackTerrainGlsl.PUSH_BYTES, this.set0Layout, this.set1Layout);
+            this.vert = module(this.program.name() + ".dh.vsh", PackTerrainGlsl.dhVertex(this.program.glsl().get(PackGlslTranslator.Stage.VERTEX)),
+                    PackGlslTranslator.Stage.VERTEX);
+            this.frag = module(this.program.name() + ".fsh", PackTerrainGlsl.fragment(this.program.glsl().get(PackGlslTranslator.Stage.FRAGMENT)),
+                    PackGlslTranslator.Stage.FRAGMENT);
+            this.pipeline = PackVk.geometryPipeline(renderPass, this.layout, this.vert, 0, this.frag, attachments, blends, false,
+                    PackVk.DH_INPUT, true);
+            this.uboSize = PackUniforms.size(this.program.uniforms());
+            this.ubos = new VkGpuBuffer[Math.max(VkContext.framesInFlight(), 1) + 1];
+            for (int i = 0; i < this.ubos.length; i++) this.ubos[i] = PackUniforms.ubo(this.uboSize);
+        }
+
+        /** Inside the shadow pass: DH's opaque LODs in the light's box; returns the draws. */
+        int draw(VkCommandBuffer cmd, Map<String, double[]> v, Samplers samplers, long atlas, long atlasSampler, Matrix4f lightViewProjection,
+                 double[] cam) {
+            net.vulkanmod.visuals.dh.DhFrameCapture.Frame frame = net.vulkanmod.visuals.dh.DhExtension.INSTANCE.packFrame(VkFrames.serial());
+            if (frame == null) return 0;
+            VkGpuBuffer ubo = this.ubos[Math.floorMod(VkFrames.recordingSlot(), this.ubos.length)];
+            PackUniforms.write(ubo.mapped(), 0, this.program.uniforms(), v);
+            long[] views = new long[this.samplerNames.length], sampler = new long[this.samplerNames.length];
+            for (int i = 0; i < this.samplerNames.length; i++) {
+                if (atlas != 0 && PackTerrainDraw.isAtlas(this.samplerNames[i])) {
+                    views[i] = atlas;
+                    sampler[i] = atlasSampler;
+                } else {
+                    long[] bound = samplers.bind(cmd, this.samplerNames[i], this.samplerTypes[i]);
+                    views[i] = bound[0];
+                    sampler[i] = bound[1];
+                }
+            }
+            long set0 = VkDescriptorRing.INSTANCE.allocate(this.set0Layout);
+            PackVk.writeUniform(set0, 0, ubo.handle(), 0, this.uboSize);
+            long set1 = VkDescriptorRing.INSTANCE.allocate(this.set1Layout);
+            PackVk.writeSamplers(set1, this.samplerBindings, views, sampler);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.pipeline);
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.layout, 0, stack.longs(set0, set1), null);
+            }
+            return net.vulkanmod.visuals.dh.DhExtension.INSTANCE.drawForPackShadow(cmd, frame, this.layout, PackVk.rasterStages(), cam[0], cam[1], cam[2],
+                    lightViewProjection);
+        }
+
+        void free(DeferredFree deferred) {
+            long set0 = this.set0Layout, set1 = this.set1Layout, layout = this.layout, vert = this.vert, frag = this.frag, pipeline = this.pipeline;
+            VkGpuBuffer[] ubos = this.ubos;
+            deferred.retire(() -> {
+                var device = VkContext.device();
+                if (pipeline != 0) vkDestroyPipeline(device, pipeline, null);
+                if (layout != 0) vkDestroyPipelineLayout(device, layout, null);
+                if (set0 != 0) vkDestroyDescriptorSetLayout(device, set0, null);
+                if (set1 != 0) vkDestroyDescriptorSetLayout(device, set1, null);
+                if (vert != 0) vkDestroyShaderModule(device, vert, null);
+                if (frag != 0) vkDestroyShaderModule(device, frag, null);
+                if (ubos != null) for (VkGpuBuffer b : ubos) if (b != null) b.free();
+            }, VkFrames.serial());
+        }
+    }
 
     private PackShadow(DeferredFree deferred, PackGlslTranslator.Program program, Map<String, String> settings, PackProperties properties,
                        int[] blockIds) {
@@ -104,8 +222,8 @@ final class PackShadow {
     }
 
     /** The shadow pass of a translated {@code shadow} program, or null (with a note) when it cannot run. */
-    static PackShadow create(PackPrograms.Translated translated, Map<String, String> settings, PackProperties properties, int[] blockIds,
-                             DeferredFree deferred, List<String> notes, PackStorage objects) {
+    static PackShadow create(PackPrograms.Translated translated, PackPrograms.Translated dhShadow, Map<String, String> settings,
+                             PackProperties properties, int[] blockIds, DeferredFree deferred, List<String> notes, PackStorage objects) {
         PackGlslTranslator.Program p = translated.program();
         String why = unsupported(p, objects);
         if (why != null) {
@@ -117,6 +235,7 @@ final class PackShadow {
             shadow = new PackShadow(deferred, p, settings, properties, blockIds);
             shadow.objects = objects;
             shadow.build(settings, notes);
+            if (dhShadow != null) shadow.buildLods(dhShadow.program(), notes);
             return shadow;
         } catch (RuntimeException | PackPreprocessor.PackException e) {
             notes.add("shadow left out: " + e.getMessage());
@@ -202,6 +321,28 @@ final class PackShadow {
         this.uboSize = PackUniforms.size(this.program.uniforms());
         this.ubos = new VkGpuBuffer[Math.max(VkContext.framesInFlight(), 1) + 1];
         for (int i = 0; i < this.ubos.length; i++) this.ubos[i] = PackUniforms.ubo(this.uboSize);
+    }
+
+    /** dh_shadow's pass, or a note why the LODs cast nothing (the terrain still casts). */
+    private void buildLods(PackGlslTranslator.Program p, List<String> notes) {
+        String why = Lods.unsupported(p, this.outputs);
+        if (why != null) {
+            notes.add("dh_shadow left out: " + why);
+            return;
+        }
+        Lods l = new Lods(p);
+        try {
+            l.build(this.renderPass, this.outputs);
+            this.lods = l;
+        } catch (RuntimeException | PackPreprocessor.PackException e) {
+            notes.add("dh_shadow left out: " + e.getMessage());
+            l.free(this.deferred);
+        }
+    }
+
+    /** Distant Horizons' LOD draws recorded into the last map. */
+    int lastLodDraws() {
+        return this.lastLodDraws;
     }
 
     private static long module(String name, String source, PackGlslTranslator.Stage stage) throws PackPreprocessor.PackException {
@@ -321,6 +462,18 @@ final class PackShadow {
                 this.lastDraws = PackTerrainDraw.draw(cmd, this.layout, (x, y, z) -> inBox(lightViewProjection, x, y, z), cam[0], cam[1], cam[2], reach);
             }
         }
+        this.lastLodDraws = 0;
+        double[] lodCam = values.get("cameraPosition");
+        if (this.lods != null && lodCam != null) {
+            this.lastLodDraws = this.lods.draw(cmd, v, samplers, atlas, this.atlasSampler, new Matrix4f(projection).mul(view), lodCam);
+            // The LOD pass's own layout disturbs the shadow program's storage set; the entities bind sets 0 and 1 themselves
+            if (this.set2Layout != 0) {
+                try (MemoryStack stack = MemoryStack.stackPush()) {
+                    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.layout, 2,
+                            stack.longs(this.objects.set(this.set2Layout, this.program.buffers())), null);
+                }
+            }
+        }
         this.lastEntityDraws = 0;
         PackEntityCapture.Frame entities = this.entityPipeline == 0 ? PackEntityCapture.Frame.EMPTY : PackEntityCapture.frame(VkFrames.serial());
         if (entities.vertices() > 0) {
@@ -400,6 +553,8 @@ final class PackShadow {
                 pipeline = this.pipeline, vert = this.vert, frag = this.frag, sampler = this.atlasSampler,
                 entityPipeline = this.entityPipeline, entityVert = this.entityVert, geom = this.geom;
         PackEntityDraw.Buffers entityBuffers = this.entityBuffers;
+        if (this.lods != null) this.lods.free(this.deferred);
+        this.lods = null;
         this.deferred.retire(() -> {
             var device = VkContext.device();
             if (pipeline != 0) vkDestroyPipeline(device, pipeline, null);

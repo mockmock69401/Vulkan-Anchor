@@ -130,18 +130,19 @@ class RealPackCompileTest {
     }
 
     /**
-     * 2026-12-10: the packs' Distant Horizons programs (dh_terrain, dh_water), with Iris's DH macros and dhMaterialId declared, compile
-     * with their vertex stage reading DH's LOD vertices (PackTerrainGlsl.dhVertex).
+     * 2026-12-10: the packs' Distant Horizons programs (dh_terrain, dh_water, dh_shadow: Noble's and Bliss's), with Iris's DH macros and
+     * dhMaterialId declared, compile with their vertex stage reading DH's LOD vertices (PackTerrainGlsl.dhVertex).
      */
     @Test
     void dhProgramsCompileOverLodVertices() throws Exception {
         List<Path> packs = new ArrayList<>();
-        for (String p : (ENTITY_PACKS + ";F:/minecraft/nightfall-anchor/shaderpacks/ComplementaryReimagined_r5.7.1.zip").split(";")) {
+        for (String p : (ENTITY_PACKS + ";F:/minecraft/nightfall-anchor/shaderpacks/ComplementaryReimagined_r5.7.1.zip"
+                + ";F:/minecraft/ref-oculus/shaderpacks/Noble_v1.9.9.zip;F:/minecraft/maptest-sodium/shaderpacks/Bliss_v2.1.2_(Chocapic13_Shaders_edit).zip").split(";")) {
             if (Files.exists(Path.of(p))) packs.add(Path.of(p));
         }
         Assumptions.assumeFalse(packs.isEmpty(), "no local pack in " + ENTITY_PACKS);
         List<String> failures = new ArrayList<>();
-        int compiled = 0;
+        int compiled = 0, shadows = 0;
         for (Path packPath : packs) {
             ShaderPack pack = ShaderPack.open(packPath);
             java.util.Map<String, String> standard = PackPreprocessor.standardMacros();
@@ -159,13 +160,14 @@ class RealPackCompileTest {
                     String fragment = PackTerrainGlsl.fragment(p.glsl().get(PackGlslTranslator.Stage.FRAGMENT));
                     org.lwjgl.system.MemoryUtil.memFree(PackPrograms.compile(files.name() + ".fsh", fragment, PackGlslTranslator.Stage.FRAGMENT));
                     compiled++;
+                    if (files.name().equals("dh_shadow")) shadows++;
                 } catch (Exception ex) {
                     String msg = ex.getMessage() == null ? ex.toString() : ex.getMessage();
                     failures.add(label + ": " + msg.lines().limit(6).reduce((a, b) -> a + " | " + b).orElse(""));
                 }
             }
         }
-        System.out.println("DH programs compiled=" + compiled + " failures=" + failures);
+        System.out.println("DH programs compiled=" + compiled + " (" + shadows + " dh_shadow) failures=" + failures);
         assertTrue(failures.isEmpty(), failures.toString());
         assertTrue(compiled > 0);
     }

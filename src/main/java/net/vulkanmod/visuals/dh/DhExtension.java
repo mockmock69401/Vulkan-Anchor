@@ -30,6 +30,7 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.material.FogType;
 import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkCommandBuffer;
 
@@ -221,6 +222,51 @@ public final class DhExtension implements VisualsExtension {
             }
         }
         return drawn;
+    }
+
+    /**
+     * 2026-12-10 (Iris's dh_shadow): inside the pack's shadow pass, records f's opaque draws whose box reaches the light's square
+     * (lightViewProjection, the pack's shadow projection times its shadow model view, positions relative to the camera at camX, camY,
+     * camZ), each pushing its corner minus the camera as drawForPack does. Only x and y are tested: a caster toward the sun past the
+     * box's near plane is clipped by the pass itself, and a pack's distortion only pushes points outward. Returns how many.
+     */
+    public int drawForPackShadow(VkCommandBuffer cmd, DhFrameCapture.Frame f, long layout, int pushStages, double camX, double camY, double camZ,
+                                 Matrix4fc lightViewProjection) {
+        long indices = this.quads.handle();
+        if (indices == 0 || f.opaque().isEmpty()) return 0;
+        vkCmdBindIndexBuffer(cmd, indices, 0, VK_INDEX_TYPE_UINT32);
+        int capacity = this.quads.capacityQuads(), drawn = 0;
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            LongBuffer vertices = stack.mallocLong(1);
+            LongBuffer offsets = stack.longs(0);
+            java.nio.FloatBuffer push = stack.mallocFloat(4);
+            for (DhFrameCapture.Draw d : f.opaque()) {
+                long handle = d.buffer().handle();
+                int n = drawableQuads(d.buffer().quadCount(), capacity);
+                if (handle == 0 || n == 0) continue;
+                if (DhCulling.box(d, camX, camY, camZ, this.box) && !inLightSquare(lightViewProjection, this.box)) continue;
+                push.put(0, (float) (d.originX() - camX)).put(1, (float) (d.originY() - camY)).put(2, (float) (d.originZ() - camZ)).put(3, 0);
+                vkCmdPushConstants(cmd, layout, pushStages, 0, push);
+                vertices.put(0, handle);
+                vkCmdBindVertexBuffers(cmd, 0, vertices, offsets);
+                vkCmdDrawIndexed(cmd, QuadIndexBuffer.indexCount(n), 1, 0, 0, 0);
+                drawn++;
+            }
+        }
+        return drawn;
+    }
+
+    /** Whether box reaches -1..1 on x and y of the orthographic m: false only when all eight corners are past the same side. */
+    static boolean inLightSquare(Matrix4fc m, float[] box) {
+        int all = 0xF;
+        for (int i = 0; i < 8; i++) {
+            float x = (i & 1) == 0 ? box[0] : box[3], y = (i & 2) == 0 ? box[1] : box[4], z = (i & 4) == 0 ? box[2] : box[5];
+            float cx = m.m00() * x + m.m10() * y + m.m20() * z + m.m30();
+            float cy = m.m01() * x + m.m11() * y + m.m21() * z + m.m31();
+            all &= (cx < -1 ? 1 : 0) | (cx > 1 ? 2 : 0) | (cy < -1 ? 4 : 0) | (cy > 1 ? 8 : 0);
+            if (all == 0) return true;
+        }
+        return false;
     }
 
     private DhExtension() {

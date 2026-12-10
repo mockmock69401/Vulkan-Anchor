@@ -159,6 +159,12 @@ final class PackVk {
             new int[]{VK_FORMAT_R32G32B32_SFLOAT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R32G32_SFLOAT, VK_FORMAT_R16G16_SINT, VK_FORMAT_R16G16_SINT,
                     VK_FORMAT_R8G8B8A8_SNORM}, new int[]{0, 12, 16, 24, 28, 32});
 
+    /**
+     * 2026-12-10: a geometryPipeline blends entry that leaves its attachment as it is (write mask 0), for a program that writes fewer
+     * buffers than the pass holds (Iris gives dh_shadow its own draw buffers in the shadow framebuffer).
+     */
+    static final int[] KEEP = new int[0];
+
     /** As terrainPipeline, for vertices of this input, the depth written or only tested. */
     static long geometryPipeline(long renderPass, long layout, long vert, long frag, int attachments, int[][] blends, boolean cullBack,
                                  VertexInput input, boolean writeDepth) {
@@ -193,6 +199,10 @@ final class PackVk {
             VkPipelineColorBlendAttachmentState.Buffer blendAttachments = VkPipelineColorBlendAttachmentState.calloc(Math.max(attachments, 1), stack);
             for (int i = 0; i < attachments; i++) {
                 int[] b = blends[i];
+                if (b == KEEP) {
+                    blendAttachments.get(i).blendEnable(false).colorWriteMask(0);
+                    continue;
+                }
                 blendAttachments.get(i).blendEnable(b != null).colorWriteMask(VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT
                         | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT);
                 if (b != null) {
