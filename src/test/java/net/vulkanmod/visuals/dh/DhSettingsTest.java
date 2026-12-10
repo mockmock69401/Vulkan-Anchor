@@ -88,6 +88,9 @@ class DhSettingsTest {
         assertTrue(DhExtension.drawsLods(true, false));
         assertFalse(DhExtension.drawsLods(false, false));
         assertFalse(DhExtension.drawsLods(true, true));
+        //2026-12-10: not under a shader pack drawing the terrain (the composite would cover the pack's terrain)
+        assertTrue(DhExtension.drawsLods(true, false, false));
+        assertFalse(DhExtension.drawsLods(true, false, true));
         assertTrue(DhExtension.providesInputs(true, 5, 5));
         assertFalse(DhExtension.providesInputs(false, 5, 5), "dhLods off: postInputs is null");
         assertFalse(DhExtension.providesInputs(true, 4, 5), "no frame drawn for this serial");

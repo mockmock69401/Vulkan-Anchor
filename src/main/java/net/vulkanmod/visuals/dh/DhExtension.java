@@ -10,6 +10,7 @@ import net.vulkanmod.visuals.lod.LodCompositeUniforms;
 import net.vulkanmod.visuals.lod.LodTarget;
 import net.vulkanmod.visuals.VisualsLog;
 import net.vulkanmod.visuals.config.VisualsConfig;
+import net.vulkanmod.visuals.shaderpack.PackRuntime;
 import net.vulkanmod.visuals.render.PostProcessSettings;
 import net.vulkanmod.visuals.render.ShadowMath;
 import net.vulkanmod.visuals.render.FogParameters;
@@ -178,6 +179,16 @@ public final class DhExtension implements VisualsExtension {
         return dhLodsSetting && !disabled;
     }
 
+    /**
+     * 2026-12-10 (the user: a wall of Nightfall's sanctum vanished for a moment under Complementary): not while a shader pack draws
+     * the terrain. Vulkan Anchor's picture has no terrain then, so LodComposite's depth bounds, which keep LOD off every pixel vanilla
+     * drew, let it through everywhere: PackPost's merge laid the LODs (the far palace, DH's water as sheets in front of the camera)
+     * over the pack's terrain wherever their coarse surface was nearer.
+     */
+    static boolean drawsLods(boolean dhLodsSetting, boolean disabled, boolean packDrawsTerrain) {
+        return drawsLods(dhLodsSetting, disabled) && !packDrawsTerrain;
+    }
+
     /** The opaque LODs cast into the cascades only when they are drawn and the shadow setting is on. */
     static boolean castsShadows(boolean dhLodsSetting, boolean dhShadowsSetting, boolean disabled) {
         return drawsLods(dhLodsSetting, disabled) && dhShadowsSetting;
@@ -264,7 +275,7 @@ public final class DhExtension implements VisualsExtension {
             this.casterFrame = null;
             this.casterLevel = level;
         }
-        boolean lods = drawsLods(VisualsConfig.get().dhLods, DhRegistration.disabled());
+        boolean lods = drawsLods(VisualsConfig.get().dhLods, DhRegistration.disabled(), PackRuntime.drawsOpaqueTerrain());
         this.vanillaFog.update(lods);
         if (!lods) {
             //Setting off or drawing failed: nothing is drawn or kept for the casters; DH's frame of this serial is taken and dropped
@@ -317,7 +328,7 @@ public final class DhExtension implements VisualsExtension {
         this.flushedSerial = ctx.serial();
         DhFrameCapture.Frame f = this.frame;
         this.frame = null;
-        if (f == null || f.serial() != ctx.serial() || !drawsLods(VisualsConfig.get().dhLods, DhRegistration.disabled())) return;
+        if (f == null || f.serial() != ctx.serial() || !drawsLods(VisualsConfig.get().dhLods, DhRegistration.disabled(), PackRuntime.drawsOpaqueTerrain())) return;
         try {
             this.target.beginPass(cmd);
             this.drawAll(cmd, ctx, f, f.opaque(), this.program, this.loose, this.target.clearPass());
