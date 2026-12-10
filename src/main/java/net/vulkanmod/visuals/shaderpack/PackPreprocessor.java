@@ -57,6 +57,19 @@ public final class PackPreprocessor {
      */
     static volatile boolean irisMode = true;
 
+    /**
+     * 2026-12-10: Iris's Distant Horizons macros, given to packs while DH's LODs are drawn: DISTANT_HORIZONS, and DH_BLOCK_<material>
+     * with DH's block material ids (EDhApiBlockMaterial's), which dh_terrain reads from dhMaterialId.
+     */
+    public static Map<String, String> distantHorizonsMacros() {
+        Map<String, String> m = new LinkedHashMap<>();
+        m.put("DISTANT_HORIZONS", "");
+        String[] materials = {"UNKNOWN", "LEAVES", "STONE", "WOOD", "METAL", "DIRT", "LAVA", "DEEPSLATE", "SNOW", "SAND", "TERRACOTTA",
+                "NETHER_STONE", "WATER", "GRASS", "AIR", "ILLUMINATED"};
+        for (int i = 0; i < materials.length; i++) m.put("DH_BLOCK_" + materials[i], Integer.toString(i));
+        return m;
+    }
+
     /** The standard macros (spec 1.5.1) for Minecraft 1.20.1 on this system; the caller adds option macros. */
     public static Map<String, String> standardMacros() {
         Map<String, String> m = new LinkedHashMap<>();

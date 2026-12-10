@@ -195,7 +195,20 @@ public final class PackRuntime {
         Minecraft mc = Minecraft.getInstance();
         String name = pick();
         if (name == null || mc.level == null) return null;
-        return name + "|" + mc.level.dimension().location();
+        // 2026-12-10: "|dh" while DH's LODs are drawn: the pack is loaded again with its DH programs when the LODs are turned on or off
+        return name + "|" + mc.level.dimension().location() + (distantHorizons() ? DH_KEY : "");
+    }
+
+    /** The key suffix of a pack loaded with its Distant Horizons programs (PackLoader). */
+    static final String DH_KEY = "|dh";
+
+    /** Whether DH's LODs are drawn (DH present with its render API, the LOD setting on). */
+    private static boolean distantHorizons() {
+        try {
+            return net.vulkanmod.visuals.dh.DhPresence.drawsLods() && net.vulkanmod.visuals.config.VisualsConfig.get().dhLods;
+        } catch (RuntimeException | LinkageError e) {
+            return false;
+        }
     }
 
     /**
@@ -281,7 +294,7 @@ public final class PackRuntime {
         } catch (java.util.concurrent.CancellationException cancelled) {
             // Picked away from while it loaded
         } catch (Exception e) {
-            VisualsLog.error("Shader pack " + name + " could not load for " + l.key.substring(l.key.indexOf('|') + 1), e);
+            VisualsLog.error("Shader pack " + name + " could not load for " + l.key.substring(l.key.indexOf('|') + 1).replace(DH_KEY, ""), e);
             unload();
             failedKey = l.key;
             lastNotes = List.copyOf(notes);
@@ -349,6 +362,14 @@ public final class PackRuntime {
      */
     public static boolean drawsOpaqueTerrain() {
         return post != null && post.drawsTerrain() && active();
+    }
+
+    /**
+     * DhExtension: a pack whose dh_terrain draws Distant Horizons' LODs is running (DhExtension keeps DH's frames for it instead of
+     * drawing them into Vulkan Anchor's picture).
+     */
+    public static boolean drawsLodTerrain() {
+        return post != null && post.drawsLodTerrain() && active();
     }
 
     /**

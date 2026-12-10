@@ -151,6 +151,9 @@ final class PackVk {
     /** VulkanMod's compressed terrain vertex. */
     static final VertexInput TERRAIN_INPUT = new VertexInput(20, new int[]{0, 1, 2, 3},
             new int[]{VK_FORMAT_R16G16B16A16_SINT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R16G16_UINT, VK_FORMAT_R16G16_SINT}, new int[]{0, 8, 12, 16});
+    /** Distant Horizons' LOD vertex (DhVertexFormat): u16 x, y, z, meta; u8 r, g, b, a; u8 material, normal. */
+    static final VertexInput DH_INPUT = new VertexInput(16, new int[]{0, 1, 2},
+            new int[]{VK_FORMAT_R16G16B16A16_UINT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8_UINT}, new int[]{0, 8, 12});
     /** Vanilla's entity vertex (PackEntityCapture): float3 position, ubyte4 colour, float2 uv0, short2 overlay, short2 light, byte3 normal. */
     static final VertexInput ENTITY_INPUT = new VertexInput(36, new int[]{0, 1, 2, 3, 4, 5},
             new int[]{VK_FORMAT_R32G32B32_SFLOAT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R32G32_SFLOAT, VK_FORMAT_R16G16_SINT, VK_FORMAT_R16G16_SINT,

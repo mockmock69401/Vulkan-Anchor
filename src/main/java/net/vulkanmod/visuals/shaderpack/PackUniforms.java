@@ -47,6 +47,9 @@ public final class PackUniforms {
     private double wetness;
     private double[] eyeBrightnessSmooth;
     private Matrix4f previousModelView, previousProjection;
+    /** 2026-12-10: the last LOD frame's near and far planes, and DH's projection of the frame before (Iris's dhPreviousProjection). */
+    private float dhNear, dhFar;
+    private Matrix4f previousDhProjection;
     private Vec3 previousCamera;
     /** The names custom uniforms may compare {@code biome} and {@code biome_precipitation} with, for the level's biome registry. */
     private final Map<String, double[]> biomeNames = new HashMap<>();
@@ -135,6 +138,7 @@ public final class PackUniforms {
         putMatrix("gbufferPreviousProjection", this.previousProjection);
         this.previousModelView = mv;
         this.previousProjection = proj;
+        putDistantHorizons(split[0]);
 
         if (level != null) {
             long dayTime = level.getDayTime();
@@ -373,6 +377,53 @@ public final class PackUniforms {
      * and every sky direction came out turned round (Noble sampled its atmosphere below the horizon). This is the GL perspective
      * with its far plane at far, its near plane and the rest kept; anything else is returned as it is.
      */
+    /**
+     * 2026-12-10: Iris's Distant Horizons uniforms while the pack draws DH's LODs (PackRuntime.drawsLodTerrain): DH's projection (the
+     * game's, bobbing left out as for gbufferProjection, with the near and far planes of DH's frame, GL's depth range) and its
+     * inverse and last frame's, the planes, and DH's render distance in blocks.
+     */
+    private void putDistantHorizons(Matrix4fc projection) {
+        if (!PackRuntime.drawsLodTerrain()) {
+            this.previousDhProjection = null;
+            return;
+        }
+        float near = this.dhNear, far = this.dhFar, lodBlocks;
+        try {
+            net.vulkanmod.visuals.dh.DhFrameCapture.Frame f = net.vulkanmod.visuals.dh.DhExtension.INSTANCE.packFrame(
+                    net.vulkanmod.visuals.vk.VkFrames.serial());
+            if (f != null && f.far() > f.near() && f.near() > 0) {
+                near = f.near();
+                far = f.far();
+            }
+            lodBlocks = net.vulkanmod.visuals.dh.DhExtension.lodBlocks(far);
+        } catch (RuntimeException | LinkageError e) {
+            return;
+        }
+        if (!(far > near && near > 0)) {
+            // No LOD frame yet: DH's planes as its projection would have them
+            near = 1;
+            far = Math.max(lodBlocks, 512) * 1.5f;
+        }
+        this.dhNear = near;
+        this.dhFar = far;
+        Matrix4f dh = withPlanes(projection, near, far);
+        if (this.previousDhProjection == null) this.previousDhProjection = new Matrix4f(dh);
+        putMatrix("dhProjection", dh);
+        putMatrix("dhProjectionInverse", new Matrix4f(dh).invert());
+        putMatrix("dhPreviousProjection", this.previousDhProjection);
+        put("dhNearPlane", near);
+        put("dhFarPlane", far);
+        put("dhRenderDistance", lodBlocks);
+        this.previousDhProjection = dh;
+    }
+
+    /** A GL perspective projection with these near and far planes instead of its own (unchanged when it is not one). */
+    static Matrix4f withPlanes(Matrix4fc projection, float near, float far) {
+        Matrix4f m = new Matrix4f(projection);
+        if (m.m23() != -1 || m.m33() != 0 || m.m03() != 0 || m.m13() != 0 || !(near > 0) || !(far > near)) return m;
+        return m.m22(-(far + near) / (far - near)).m32(-2 * far * near / (far - near));
+    }
+
     static Matrix4f withFar(Matrix4fc projection, float far) {
         Matrix4f m = new Matrix4f(projection);
         if (m.m23() != -1 || m.m33() != 0 || m.m03() != 0 || m.m13() != 0) return m;

@@ -110,6 +110,62 @@ final class PackTerrainGlsl {
     }
 
     /**
+     * 2026-12-10: the translated vertex stage of a pack's dh_terrain or dh_water, reading Distant Horizons' 16-byte LOD vertex
+     * (DhVertexFormat) at locations 0 to 2, the container's corner minus the camera in the push constant's xyz: the position with
+     * DH's micro offset (as its own terrain.vert closes the seams between quads), DH's colour, the light as vanilla's lightmap
+     * coordinate (0..240), the face's normal and dhMaterialId (DH's block material), as Iris hands them to these programs. There
+     * is no texture coordinate (DH draws colours).
+     */
+    static String dhVertex(String glsl) throws PackPreprocessor.PackException {
+        int wrapper = glsl.lastIndexOf(WRAPPER);
+        if (wrapper < 0) throw new PackPreprocessor.PackException("the vertex stage has no translated main");
+        Map<String, String> inputs = new LinkedHashMap<>();
+        StringBuilder out = globals(glsl, wrapper, inputs);
+        String pushed = pushAfterUniforms(out.toString());
+        if (pushed != null) out = new StringBuilder(pushed);
+        out.append("""
+                layout(location = 0) in uvec4 hz_dhPosition;
+                layout(location = 1) in vec4 hz_dhColour;
+                layout(location = 2) in uvec2 hz_dhFace;
+                """);
+        if (pushed == null) out.append(PUSH);
+        out.append("void hz_dhDecode() {\n");
+        out.append("    uint hz_meta = hz_dhPosition.w;\n");
+        out.append("    vec3 hz_pos = vec3(hz_dhPosition.xyz) + hz_terrainArea.xyz;\n");
+        out.append("    uint hz_micro = (hz_meta >> 8u) & 0x3Fu;\n");
+        out.append("    float hz_mx = (hz_micro & 1u) != 0u ? ").append(net.vulkanmod.visuals.dh.DhVertexFormat.MICRO_OFFSET).append(" : 0.0;\n");
+        out.append("    float hz_mz = (hz_micro & 16u) != 0u ? ").append(net.vulkanmod.visuals.dh.DhVertexFormat.MICRO_OFFSET).append(" : 0.0;\n");
+        out.append("    hz_pos.x += (hz_micro & 2u) != 0u ? -hz_mx : hz_mx;\n");
+        out.append("    hz_pos.z += (hz_micro & 32u) != 0u ? -hz_mz : hz_mz;\n");
+        // The meta's low byte: sky light in the low nibble, block light in the high one
+        out.append("    uint hz_lights = hz_meta & 0xFFu;\n");
+        out.append("    vec2 hz_lm = vec2(float(hz_lights >> 4u), float(hz_lights & 15u)) * 16.0;\n");
+        // DH's face index: down, up, north, south, west, east
+        out.append("    uint hz_face = hz_dhFace.y;\n");
+        out.append("    vec3 hz_n = hz_face == 0u ? vec3(0.0, -1.0, 0.0) : hz_face == 2u ? vec3(0.0, 0.0, -1.0) : hz_face == 3u ? vec3(0.0, 0.0, 1.0)\n");
+        out.append("            : hz_face == 4u ? vec3(-1.0, 0.0, 0.0) : hz_face == 5u ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);\n");
+        for (Map.Entry<String, String> e : inputs.entrySet()) {
+            String value = switch (e.getKey()) {
+                case "hz_in_Position", "vaPosition" -> "vec4(hz_pos, 1.0)";
+                case "hz_in_Color", "vaColor" -> "hz_dhColour";
+                case "hz_in_UV0", "vaUV0", "mc_midTexCoord" -> "vec4(0.0, 0.0, 0.0, 1.0)";
+                case "hz_in_UV1", "vaUV1" -> "vec4(0.0, 10.0, 0.0, 1.0)";
+                case "hz_in_UV2", "vaUV2" -> "vec4(hz_lm, 0.0, 1.0)";
+                case "hz_in_Normal", "vaNormal" -> "vec4(hz_n, 0.0)";
+                case "dhMaterialId" -> "vec4(float(hz_dhFace.x), 0.0, 0.0, 0.0)";
+                case "mc_Entity" -> "vec4(-1.0, 0.0, 0.0, 0.0)";
+                case "at_tangent" -> "vec4(1.0, 0.0, 0.0, 1.0)";
+                default -> "vec4(0.0)";
+            };
+            out.append("    ").append(e.getKey()).append(" = ").append(convert(e.getValue(), value)).append(";\n");
+        }
+        out.append("}\n");
+        out.append("void main() {\n    hz_dhDecode();\n    hz_main();");
+        out.append(glsl, wrapper + WRAPPER.length(), glsl.length());
+        return out.toString();
+    }
+
+    /**
      * 2026-12-08: gl_VertexID counted from the section's first vertex, as Iris's draws give it (Complementary voxelizes once per
      * quad, on gl_VertexID % 4 == 0): VulkanMod draws each section at a vertex offset, which gl_VertexIndex includes.
      */

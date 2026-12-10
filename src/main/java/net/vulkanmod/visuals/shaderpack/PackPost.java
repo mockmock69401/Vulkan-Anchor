@@ -14,6 +14,7 @@ import org.lwjgl.vulkan.VkBufferImageCopy;
 import org.lwjgl.vulkan.VkClearColorValue;
 import org.lwjgl.vulkan.VkClearDepthStencilValue;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.lwjgl.vulkan.VkImageCopy;
 import org.lwjgl.vulkan.VkImageSubresourceRange;
 
 import java.nio.ByteBuffer;
@@ -73,13 +74,16 @@ public final class PackPost {
      * (WorldRenderer.renderSectionLayer, PackRuntime.drawsOpaqueTerrain): 2026-12-07 (the user: Complementary's flowers showed
      * swaying and still at once), its plants, still or in its own wind, came through wherever the pack's wind had moved them away.
      * The colour blends by alpha into colortex0; the nearer depth goes to depthtex1's image and to the scene depth, which
-     * gbuffers_water then draws over (depthtex0).
+     * gbuffers_water then draws over (depthtex0). 2026-12-10: where the pack's dh_terrain drew a LOD (its own depth, binding 3, below
+     * 1) and the pack's terrain did not, Vulkan Anchor's sky does not cover it; anything else of its picture there is nearer (LODs
+     * lie past the render distance). The depth stays the terrain's (1), as Iris keeps the LODs out of depthtex.
      */
     private static final String MERGE_FRAG = """
             #version 450
             layout(set = 0, binding = 0) uniform sampler2D mainColour;
             layout(set = 0, binding = 1) uniform sampler2D mainDepth;
             layout(set = 0, binding = 2) uniform sampler2D terrainDepth;
+            layout(set = 0, binding = 3) uniform sampler2D lodDepth;
             layout(location = 0) out COLOUR_TYPE colour;
             layout(location = 1) out float depth;
             layout(push_constant) uniform Push { float gameDepthScale; };
@@ -89,7 +93,8 @@ public final class PackPost {
                 ivec2 src = ivec2(p.x, size.y - 1 - p.y);
                 float game = min(texelFetch(mainDepth, src, 0).r * gameDepthScale, 1.0);
                 float terrain = texelFetch(terrainDepth, p, 0).r;
-                bool fromGame = terrain >= 1.0 || game < terrain;
+                float lod = texelFetch(lodDepth, p, 0).r;
+                bool fromGame = terrain >= 1.0 ? lod >= 1.0 || game < 1.0 : game < terrain;
                 colour = COLOUR(vec4(texelFetch(mainColour, src, 0).rgb, fromGame ? 1.0 : 0.0));
                 depth = fromGame ? game : terrain;
                 gl_FragDepth = depth;
@@ -105,6 +110,7 @@ public final class PackPost {
             layout(set = 0, binding = 0) uniform sampler2D mainColour;
             layout(set = 0, binding = 1) uniform sampler2D mainDepth;
             layout(set = 0, binding = 2) uniform sampler2D terrainDepth;
+            layout(set = 0, binding = 3) uniform sampler2D lodDepth;
             layout(location = 0) out COLOUR_TYPE colour;
             layout(location = 1) out float depth;
             layout(push_constant) uniform Push { float gameDepthScale; };
@@ -230,7 +236,12 @@ public final class PackPost {
     private PackGbuffers gbuffers, water, entities, blockEntities, hand, sky, skyTextured;
     /** The particles (opaque with the entities, blended after the water), the rain and snow and vanilla's clouds. */
     private PackGbuffers particles, particlesLate, weather, clouds;
-    private VkImage2D terrainDepth, sceneDepth;
+    /**
+     * 2026-12-10: Iris's DH programs, drawing Distant Horizons' LODs (DhExtension.drawForPack): dh_terrain into the LODs' own depth
+     * (dhDepthTex1), dh_water into a copy of it (dhDepthTex, dhDepthTex0).
+     */
+    private PackGbuffers dhTerrain, dhWater;
+    private VkImage2D terrainDepth, sceneDepth, lodDepth1, lodDepth0;
     private long mergePass;
     private int waterFrames;
     private int gbufferFrames;
@@ -258,10 +269,10 @@ public final class PackPost {
     public record Geometry(PackPrograms.Translated terrain, PackPrograms.Translated water, PackPrograms.Translated entities,
                            PackPrograms.Translated block, PackPrograms.Translated hand, PackPrograms.Translated skyBasic,
                            PackPrograms.Translated skyTextured, PackPrograms.Translated particles, PackPrograms.Translated weather,
-                           PackPrograms.Translated clouds) {
+                           PackPrograms.Translated clouds, PackPrograms.Translated dhTerrain, PackPrograms.Translated dhWater) {
         public Geometry(PackPrograms.Translated terrain, PackPrograms.Translated water, PackPrograms.Translated entities,
                         PackPrograms.Translated block) {
-            this(terrain, water, entities, block, null, null, null, null, null, null);
+            this(terrain, water, entities, block, null, null, null, null, null, null, null, null);
         }
     }
 
@@ -388,7 +399,14 @@ public final class PackPost {
                         PackGbuffers.Geometry.WEATHER, blockIds, deferred, notes, post.objects);
                 if (geometry.clouds() != null) post.clouds = PackGbuffers.create(geometry.clouds(), post.formats, properties,
                         PackGbuffers.Geometry.CLOUDS, blockIds, deferred, notes, post.objects);
-                for (PackGbuffers g : new PackGbuffers[]{post.particles, post.particlesLate, post.weather, post.clouds}) {
+                // Distant Horizons' LODs, when the loader made the pack's DH programs (DH present, its LODs on)
+                if (geometry.dhTerrain() != null) {
+                    post.dhTerrain = PackGbuffers.create(geometry.dhTerrain(), post.formats, properties, PackGbuffers.Geometry.DH_TERRAIN,
+                            blockIds, deferred, notes, post.objects);
+                    if (post.dhTerrain != null && geometry.dhWater() != null) post.dhWater = PackGbuffers.create(geometry.dhWater(), post.formats,
+                            properties, PackGbuffers.Geometry.DH_WATER, blockIds, deferred, notes, post.objects);
+                }
+                for (PackGbuffers g : new PackGbuffers[]{post.particles, post.particlesLate, post.weather, post.clouds, post.dhTerrain, post.dhWater}) {
                     if (g != null) for (int b : g.outputs()) post.used[b] = true;
                 }
             }
@@ -437,8 +455,8 @@ public final class PackPost {
         this.blitLayout = PackVk.pipelineLayout(this.blitSetLayout);
         this.debugFrag = module("pack_shadow_debug.frag", SHADOW_DEBUG_FRAG, PackGlslTranslator.Stage.FRAGMENT);
         this.mergeFrag = module("pack_merge.frag", colourOutput(MERGE_FRAG, numeric0), PackGlslTranslator.Stage.FRAGMENT);
-        this.mergeSetLayout = PackVk.setLayout(new int[]{0, 1, 2}, new int[]{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER});
+        this.mergeSetLayout = PackVk.setLayout(new int[]{0, 1, 2, 3}, new int[]{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER});
         this.mergeLayout = PackVk.pipelineLayout(16, this.mergeSetLayout);
         this.mergePass = PackVk.clearingRenderPass(new int[]{this.formats[0], VK_FORMAT_R32_SFLOAT}, VK_FORMAT_D32_SFLOAT, false, true);
         this.mergePipeline = PackVk.pipeline(this.mergePass, this.mergeLayout, this.fullscreenVert, this.mergeFrag, 2, null,
@@ -936,6 +954,10 @@ public final class PackPost {
             int depthUsage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
             this.terrainDepth = VkImage2D.createDepth(VK_FORMAT_D32_SFLOAT, width, height, depthUsage);
             this.sceneDepth = VkImage2D.createDepth(VK_FORMAT_D32_SFLOAT, width, height, depthUsage);
+            if (this.dhTerrain != null) {
+                this.lodDepth1 = VkImage2D.createDepth(VK_FORMAT_D32_SFLOAT, width, height, depthUsage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+                this.lodDepth0 = VkImage2D.createDepth(VK_FORMAT_D32_SFLOAT, width, height, depthUsage | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+            }
         }
         this.finalImage = VkImage2D.create(VK_FORMAT_R8G8B8A8_UNORM, width, height, 1, usage);
         this.width = width;
@@ -956,8 +978,12 @@ public final class PackPost {
         if (this.depth0 != null) old.add(this.depth0);
         if (this.terrainDepth != null) old.add(this.terrainDepth);
         if (this.sceneDepth != null) old.add(this.sceneDepth);
+        if (this.lodDepth1 != null) old.add(this.lodDepth1);
+        if (this.lodDepth0 != null) old.add(this.lodDepth0);
         this.terrainDepth = null;
         this.sceneDepth = null;
+        this.lodDepth1 = null;
+        this.lodDepth0 = null;
         if (this.finalImage != null) old.add(this.finalImage);
         this.depth0 = null;
         this.finalImage = null;
@@ -1060,8 +1086,11 @@ public final class PackPost {
         if (this.gbuffers != null) {
             drawTerrain(cmd, values);
             ingestSet = VkDescriptorRing.INSTANCE.allocate(this.mergeSetLayout);
-            PackVk.writeSamplers(ingestSet, new int[]{0, 1, 2}, new long[]{VkContext.mainColourView(target), this.mainDepthView,
-                    this.terrainDepth.sampledView()}, new long[]{this.nearestClamp, this.nearestClamp, this.nearestClamp});
+            VkImage2D lodDepth = this.lodDepth1 != null ? this.lodDepth1 : this.white;
+            toRead(cmd, lodDepth);
+            PackVk.writeSamplers(ingestSet, new int[]{0, 1, 2, 3}, new long[]{VkContext.mainColourView(target), this.mainDepthView,
+                    this.terrainDepth.sampledView(), lodDepth.sampledView()}, new long[]{this.nearestClamp, this.nearestClamp, this.nearestClamp,
+                    this.nearestClamp});
             ingestPipeline = this.sky != null ? this.mergeSkyPipeline : this.mergePipeline;
             ingestLayout = this.mergeLayout;
         } else {
@@ -1321,6 +1350,8 @@ public final class PackPost {
     private void drawTerrain(VkCommandBuffer cmd, Map<String, double[]> values) {
         if (this.sky != null) drawGbuffers(cmd, values, this.sky, this.terrainDepth);
         if (this.skyTextured != null) drawGbuffers(cmd, values, this.skyTextured, this.terrainDepth);
+        // Distant Horizons' LODs under the terrain (Iris draws them first, into their own depth); the terrain then covers them where it draws
+        if (this.dhTerrain != null) drawGbuffers(cmd, values, this.dhTerrain, this.lodDepth1);
         drawGbuffers(cmd, values, this.gbuffers, this.terrainDepth);
         if (this.entities != null) drawGbuffers(cmd, values, this.entities, this.terrainDepth);
         if (this.blockEntities != null) drawGbuffers(cmd, values, this.blockEntities, this.terrainDepth);
@@ -1378,13 +1409,43 @@ public final class PackPost {
 
     /** The pack's gbuffers_water over the scene depth, into the main images of the buffers it writes. */
     private void drawWater(VkCommandBuffer cmd, Map<String, double[]> values) {
+        // The LODs' water first, over a copy of their opaque depth (dhDepthTex0 then holds it), where the pack's dh_water keeps it
+        if (this.lodDepth0 != null) {
+            copyDepth(cmd, this.lodDepth1, this.lodDepth0);
+            if (this.dhWater != null) drawGbuffers(cmd, values, this.dhWater, this.lodDepth0);
+        }
         drawGbuffers(cmd, values, this.water, this.sceneDepth);
         // Then, as vanilla and Iris order them, the blended particles, the clouds and the rain and snow
         for (PackGbuffers g : new PackGbuffers[]{this.particlesLate, this.clouds, this.weather}) if (g != null) drawGbuffers(cmd, values, g, this.sceneDepth);
         if (this.waterFrames++ == 600) VisualsLog.info("Shader pack gbuffers_water: " + this.water.lastDraws() + " translucent draws"
                 + (this.particlesLate != null ? ", " + this.particles.lastDraws() + " + " + this.particlesLate.lastDraws() + " particle batches" : "")
                 + (this.clouds != null ? ", " + this.clouds.lastDraws() + " cloud batches" : "")
-                + (this.weather != null ? ", " + this.weather.lastDraws() + " weather batches" : ""));
+                + (this.weather != null ? ", " + this.weather.lastDraws() + " weather batches" : "")
+                + (this.dhTerrain != null ? ", " + this.dhTerrain.lastDraws() + " + " + (this.dhWater != null ? this.dhWater.lastDraws() : 0) + " LOD draws" : ""));
+    }
+
+    /** Whether the pack draws Distant Horizons' LODs (its dh_terrain was made). */
+    boolean drawsLodTerrain() {
+        return this.dhTerrain != null;
+    }
+
+    /** from's depth into to's (same size and format), both left readable by fragment shaders. */
+    private static void copyDepth(VkCommandBuffer cmd, VkImage2D from, VkImage2D to) {
+        from.transition(cmd, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+        to.transition(cmd, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            VkImageCopy.Buffer region = VkImageCopy.calloc(1, stack);
+            region.get(0).srcSubresource().set(VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1);
+            region.get(0).dstSubresource().set(VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1);
+            region.get(0).extent().set(from.width, from.height, 1);
+            vkCmdCopyImage(cmd, from.handle(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, to.handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, region);
+        }
+        from.transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+        to.transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT, VK_ACCESS_SHADER_READ_BIT);
     }
 
     /**
@@ -1405,6 +1466,8 @@ public final class PackPost {
             if (written && !type.equals("sampler3D")) return new long[]{blackOf(type).sampledView(), sampler(name, type)};
             return bind(c, "gbuffers", name, type, () -> {
                 if (name.startsWith("depthtex") || name.equals("gdepthtex")) return gbuffers.late() ? this.depth0 : this.black;
+                // The LODs' opaque depth, not the one a DH pass may be drawing into
+                if (name.startsWith("dhDepthTex")) return gbuffers.late() && this.lodDepth1 != null ? this.lodDepth1 : this.white;
                 if (name.startsWith("shadowcolor")) {
                     VkImage2D sc = this.shadow == null ? null : this.shadow.colour(name.equals("shadowcolor1") ? 1 : 0);
                     return sc != null ? sc : this.white;
@@ -1501,6 +1564,9 @@ public final class PackPost {
         return switch (name) {
             case "depthtex0", "gdepthtex" -> this.sceneDepth != null ? this.sceneDepth : this.depth0;
             case "depthtex1", "depthtex2" -> this.depth0;
+            // Iris's DH depths: with the LODs' water, and without it; nothing (1) without the LODs
+            case "dhDepthTex", "dhDepthTex0" -> this.lodDepth0 != null ? this.lodDepth0 : this.white;
+            case "dhDepthTex1" -> this.lodDepth1 != null ? this.lodDepth1 : this.white;
             case "shadowtex0", "shadowtex1", "shadow", "watershadow" -> shadowMap;
             case "shadowcolor0", "shadowcolor", "shadowcolor1" -> {
                 VkImage2D c = this.shadow == null ? null : this.shadow.colour(name.equals("shadowcolor1") ? 1 : 0);
@@ -1515,7 +1581,7 @@ public final class PackPost {
         if (type.equals("sampler2DShadow")) return this.shadowCompare;
         // Integer texels cannot be filtered
         if (PackVk.numeric(type) != PackVk.FLOAT) return this.nearestClamp;
-        if (name.startsWith("depthtex") || name.startsWith("shadowtex") || name.equals("gdepthtex")) return this.nearestClamp;
+        if (name.startsWith("depthtex") || name.startsWith("shadowtex") || name.equals("gdepthtex") || name.startsWith("dhDepthTex")) return this.nearestClamp;
         return this.linearClamp;
     }
 
@@ -1569,6 +1635,8 @@ public final class PackPost {
         if (this.shadow != null) this.shadow.tick();
         if (this.terrainDepth != null) this.terrainDepth.tick();
         if (this.sceneDepth != null) this.sceneDepth.tick();
+        if (this.lodDepth1 != null) this.lodDepth1.tick();
+        if (this.lodDepth0 != null) this.lodDepth0.tick();
         if (this.white != null) {
             this.white.tick();
             this.black.tick();
@@ -1591,9 +1659,12 @@ public final class PackPost {
         this.blockEntities = null;
         if (this.objects != null) this.objects.free();
         this.objects = null;
-        for (PackGbuffers g : new PackGbuffers[]{this.hand, this.sky, this.skyTextured, this.particles, this.particlesLate, this.weather, this.clouds}) {
+        for (PackGbuffers g : new PackGbuffers[]{this.hand, this.sky, this.skyTextured, this.particles, this.particlesLate, this.weather, this.clouds,
+                this.dhTerrain, this.dhWater}) {
             if (g != null) g.free();
         }
+        this.dhTerrain = null;
+        this.dhWater = null;
         this.particles = null;
         this.particlesLate = null;
         this.weather = null;

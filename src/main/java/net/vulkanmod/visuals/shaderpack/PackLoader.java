@@ -59,10 +59,17 @@ final class PackLoader {
     /** The pack's Vulkan objects once made, until the render thread takes them (take) or the load is cancelled; guarded by this. */
     private PackPost made;
 
+    /**
+     * 2026-12-10: whether DH's LODs are drawn (the key's "|dh", PackRuntime.key): the pack then gets Iris's DH macros and its
+     * dh_terrain and dh_water programs are made.
+     */
+    private final boolean distantHorizons;
+
     private PackLoader(String key, int stamp, Path packFolder, DeferredFree deferred) {
         this.key = key;
         this.stamp = stamp;
         this.deferred = deferred;
+        this.distantHorizons = key.endsWith(PackRuntime.DH_KEY);
         this.future = LOADS.submit(() -> this.prepare(packFolder));
     }
 
@@ -113,12 +120,14 @@ final class PackLoader {
         long start = System.nanoTime();
         String name = this.key.substring(0, this.key.indexOf('|'));
         String dimension = this.key.substring(this.key.indexOf('|') + 1);
+        if (this.distantHorizons) dimension = dimension.substring(0, dimension.length() - PackRuntime.DH_KEY.length());
         List<String> notes = new ArrayList<>();
         ShaderPack original = ShaderPack.open(packFolder.resolve(name));
         PackOptions options = PackOptions.scan(original);
         Map<String, String> chosen = PackOptionFile.read(PackOptionFile.of(packFolder, name));
         ShaderPack pack = original.withOptions(options, chosen);
         Map<String, String> standard = PackPreprocessor.standardMacros();
+        if (this.distantHorizons) standard.putAll(PackPreprocessor.distantHorizonsMacros());
         Map<String, String> macros = new LinkedHashMap<>(standard);
         macros.putAll(options.macros(chosen));
         PackProperties properties = PackProperties.parse(pack.read("shaders.properties").orElse(""), macros);
@@ -137,6 +146,11 @@ final class PackLoader {
         PackPrograms.Files weatherFiles = first(enabled, WEATHER_FALLBACKS);
         PackPrograms.Files cloudFiles = first(enabled, CLOUD_FALLBACKS);
         PackPrograms.Files waterFiles = enabled.stream().filter(f -> f.name().equals("gbuffers_water")).findFirst().orElse(null);
+        // Iris's DH programs (no fallbacks: without dh_terrain the LODs are left out)
+        List<PackPrograms.Files> dhPrograms = this.distantHorizons ? PackPrograms.dhPrograms(pack, folder, properties, macros) : List.of();
+        PackPrograms.Files dhTerrainFiles = dhPrograms.stream().filter(f -> f.name().equals("dh_terrain")).findFirst().orElse(null);
+        PackPrograms.Files dhWaterFiles = dhTerrainFiles == null ? null
+                : dhPrograms.stream().filter(f -> f.name().equals("dh_water")).findFirst().orElse(null);
         List<PackPrograms.Files> rest = new ArrayList<>();
         for (PackPrograms.Files f : enabled) {
             if (f.name().equals("shadow") || PackPost.order(f.name()) != Integer.MAX_VALUE) rest.add(f);
@@ -144,7 +158,7 @@ final class PackLoader {
         // The geometry programs first, each once (gbuffers_block may fall back to the terrain's)
         List<PackPrograms.Files> geometry = new ArrayList<>();
         for (PackPrograms.Files f : new PackPrograms.Files[]{terrainFiles, waterFiles, entityFiles, blockFiles, handFiles, skyFiles, skyTexturedFiles,
-                particleFiles, weatherFiles, cloudFiles}) {
+                particleFiles, weatherFiles, cloudFiles, dhTerrainFiles, dhWaterFiles}) {
             if (f != null && geometry.stream().noneMatch(g -> g.name().equals(f.name()))) geometry.add(f);
         }
         List<PackPrograms.Files> all = new ArrayList<>(geometry);
@@ -182,6 +196,8 @@ final class PackLoader {
         PackPrograms.Translated particles = particleFiles == null ? null : byName.get(particleFiles.name());
         PackPrograms.Translated weather = weatherFiles == null ? null : byName.get(weatherFiles.name());
         PackPrograms.Translated clouds = cloudFiles == null ? null : byName.get(cloudFiles.name());
+        PackPrograms.Translated dhTerrain = dhTerrainFiles == null ? null : byName.get(dhTerrainFiles.name());
+        PackPrograms.Translated dhWater = dhWaterFiles == null ? null : byName.get(dhWaterFiles.name());
         PackPrograms.Translated shadow = null;
         for (PackPrograms.Translated t : byName.values()) t.settings().forEach(settings::putIfAbsent);
         PackBlockIds blockIds = PackBlockIds.load(pack, macros, notes);
@@ -227,6 +243,19 @@ final class PackLoader {
             sources.add(new Source(base + ".fsh", PackTerrainGlsl.fragment(fs), PackGlslTranslator.Stage.FRAGMENT));
             if (gs != null) sources.add(new Source(base + ".gsh", PackTerrainGlsl.geometry(gs), PackGlslTranslator.Stage.GEOMETRY));
         }
+        // The DH programs' vertex stages read DH's LOD vertices
+        for (PackPrograms.Translated t : new PackPrograms.Translated[]{dhTerrain, dhWater}) {
+            if (t == null) continue;
+            PackGlslTranslator.Program p = t.program();
+            String vs = p.glsl().get(PackGlslTranslator.Stage.VERTEX), fs = p.glsl().get(PackGlslTranslator.Stage.FRAGMENT);
+            if (vs == null || fs == null) continue;
+            try {
+                sources.add(new Source(p.name() + ".dh.vsh", PackTerrainGlsl.dhVertex(vs), PackGlslTranslator.Stage.VERTEX));
+            } catch (PackPreprocessor.PackException e) {
+                // As above
+            }
+            sources.add(new Source(p.name() + ".fsh", PackTerrainGlsl.fragment(fs), PackGlslTranslator.Stage.FRAGMENT));
+        }
         // The entity programs' vertex stages read the captured entity vertices instead (and the shadow's, for entity shadows)
         java.util.Set<String> entityStages = new java.util.HashSet<>();
         for (PackPrograms.Translated t : new PackPrograms.Translated[]{entities, block, hand, skyBasic, skyTextured, particles, weather, clouds, shadow}) {
@@ -269,7 +298,8 @@ final class PackLoader {
         long buildStart = System.nanoTime();
         int[] misses = new int[1];
         PackPrograms.Translated shadowT = shadow;
-        PackPost.Geometry programs = new PackPost.Geometry(terrain, water, entities, block, hand, skyBasic, skyTextured, particles, weather, clouds);
+        PackPost.Geometry programs = new PackPost.Geometry(terrain, water, entities, block, hand, skyBasic, skyTextured, particles, weather, clouds,
+                dhTerrain, dhWater);
         PackPost post = PackPrograms.withCache(spirv, () -> PackPost.create(pack, translated, shadowT, programs, blockIds.idTable(),
                 settings, properties, this.deferred, notes), misses);
         long buildMillis = (System.nanoTime() - buildStart) / 1_000_000;

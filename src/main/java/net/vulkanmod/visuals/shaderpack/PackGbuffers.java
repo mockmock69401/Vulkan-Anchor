@@ -41,11 +41,18 @@ final class PackGbuffers {
 
     /** What a pass draws. */
     enum Geometry {
-        TERRAIN, WATER, ENTITIES, BLOCK_ENTITIES, HAND, SKY, SKY_TEXTURED, PARTICLES, PARTICLES_LATE, WEATHER, CLOUDS;
+        TERRAIN, WATER, ENTITIES, BLOCK_ENTITIES, HAND, SKY, SKY_TEXTURED, PARTICLES, PARTICLES_LATE, WEATHER, CLOUDS,
+        /** 2026-12-10: Distant Horizons' LODs, opaque (dh_terrain) and translucent (dh_water), in DH's vertex (DhExtension.drawForPack). */
+        DH_TERRAIN, DH_WATER;
 
         /** Drawn from batches in vanilla's entity vertex layout (PackEntityCapture's or PackSky's). */
         boolean entities() {
-            return this != TERRAIN && this != WATER;
+            return this != TERRAIN && this != WATER && !this.lods();
+        }
+
+        /** Drawn from DH's LOD buffers. */
+        boolean lods() {
+            return this == DH_TERRAIN || this == DH_WATER;
         }
 
         boolean sky() {
@@ -54,7 +61,7 @@ final class PackGbuffers {
 
         /** Drawn after the deferred passes, over the water, as Iris draws the translucent particles, the clouds and the weather. */
         boolean late() {
-            return this == WATER || this == PARTICLES_LATE || this == WEATHER || this == CLOUDS;
+            return this == WATER || this == PARTICLES_LATE || this == WEATHER || this == CLOUDS || this == DH_WATER;
         }
 
         /** The PackEntityCapture kind of batch it draws. */
@@ -104,7 +111,7 @@ final class PackGbuffers {
         this.deferred = deferred;
         this.program = program;
         this.geometry = geometry;
-        this.translucent = geometry == Geometry.WATER;
+        this.translucent = geometry == Geometry.WATER || geometry == Geometry.DH_WATER;
         this.blockIds = blockIds;
         int[] targets = program.renderTargets().length == 0 ? new int[]{0} : program.renderTargets();
         this.outputs = java.util.Arrays.stream(targets).filter(t -> t >= 0 && t < PackPost.BUFFERS).toArray();
@@ -127,7 +134,7 @@ final class PackGbuffers {
     static PackGbuffers create(PackPrograms.Translated translated, int[] bufferFormats, PackProperties properties, Geometry geometry,
                                int[] blockIds, DeferredFree deferred, List<String> notes, PackStorage objects) {
         PackGlslTranslator.Program p = translated.program();
-        String why = geometry.entities() ? null : PackTerrainDraw.unsupported();
+        String why = geometry.entities() || geometry.lods() ? null : PackTerrainDraw.unsupported();
         if (why == null && p.glsl().containsKey(PackGlslTranslator.Stage.GEOMETRY) && !net.vulkanmod.visuals.vk.VkFeatures.geometryShader()) {
             why = "the GPU runs no geometry stages";
         }
@@ -166,7 +173,7 @@ final class PackGbuffers {
         for (int i = 0; i < this.outputs.length; i++) formats[i] = bufferFormats[this.outputs[i]];
         // The terrain clears the depth; the water and the entities draw over it; the sky, drawn first, writes none and tests
         // against a cleared one
-        this.renderPass = PackVk.clearingRenderPass(formats, VK_FORMAT_D32_SFLOAT, false, this.geometry == Geometry.TERRAIN || this.geometry.sky());
+        this.renderPass = PackVk.clearingRenderPass(formats, VK_FORMAT_D32_SFLOAT, false, this.geometry == Geometry.TERRAIN || this.geometry == Geometry.DH_TERRAIN || this.geometry.sky());
         int[] types = new int[this.samplerBindings.length];
         // The image.NAME uniforms the program writes (Complementary's voxels in the shadow pass) are storage images
         this.storageImages = new PackStorage.Image[types.length];
@@ -195,6 +202,10 @@ final class PackGbuffers {
             if (gs != null) {
                 this.geom = module(this.program.name() + ".entity.gsh", PackTerrainGlsl.entityGeometry(gs, entityColor), PackGlslTranslator.Stage.GEOMETRY);
             }
+        } else if (this.geometry.lods()) {
+            this.vert = module(this.program.name() + ".dh.vsh", PackTerrainGlsl.dhVertex(vs), PackGlslTranslator.Stage.VERTEX);
+            this.frag = module(this.program.name() + ".fsh", PackTerrainGlsl.fragment(fs), PackGlslTranslator.Stage.FRAGMENT);
+            if (gs != null) this.geom = module(this.program.name() + ".gsh", PackTerrainGlsl.geometry(gs), PackGlslTranslator.Stage.GEOMETRY);
         } else {
             this.vert = module(this.program.name() + ".vsh", PackTerrainGlsl.vertex(vs, this.blockIds), PackGlslTranslator.Stage.VERTEX);
             this.frag = module(this.program.name() + ".fsh", PackTerrainGlsl.fragment(fs), PackGlslTranslator.Stage.FRAGMENT);
@@ -210,6 +221,10 @@ final class PackGbuffers {
                         mode != PackEntityCapture.ADDITIVE && !this.geometry.sky() && this.geometry != Geometry.WEATHER);
             }
             this.vertexBuffers = new PackEntityDraw.Buffers(Math.max(VkContext.framesInFlight(), 1) + 1, this.deferred);
+        } else if (this.geometry.lods()) {
+            // DH's LODs are closed, but their faces' winding under the pack's viewport is not checked: both sides drawn
+            this.pipeline = PackVk.geometryPipeline(this.renderPass, this.layout, this.vert, this.geom, this.frag, this.outputs.length,
+                    blends(properties, formats, whole), false, PackVk.DH_INPUT, true);
         } else {
             this.pipeline = PackVk.geometryPipeline(this.renderPass, this.layout, this.vert, this.geom, this.frag, this.outputs.length,
                     blends(properties, formats, whole), true, PackVk.TERRAIN_INPUT, true);
@@ -273,6 +288,10 @@ final class PackGbuffers {
             // The hand is kept in its own view space and drawn with its own projection (PackHand)
             view = new Matrix4f();
             projection = new Matrix4f(PackEntityCapture.handProjection());
+        }
+        if (this.geometry.lods() && values.get("dhProjection") != null) {
+            // Iris's DH programs draw with DH's projection (its near and far planes)
+            projection = PackUniforms.matrix(values.get("dhProjection"));
         }
         PackTerrainDraw.cameraMatrices(v, view, projection);
         VkGpuBuffer ubo = this.ubos[Math.floorMod(VkFrames.recordingSlot(), this.ubos.length)];
@@ -341,6 +360,16 @@ final class PackGbuffers {
         double[] cam = values.get("cameraPosition");
         if (entities != null) {
             this.lastDraws = drawEntities(cmd, entities, set0, views, sampler);
+        } else if (this.geometry.lods()) {
+            net.vulkanmod.visuals.dh.DhFrameCapture.Frame lods = net.vulkanmod.visuals.dh.DhExtension.INSTANCE.packFrame(VkFrames.serial());
+            if (lods != null && cam != null) {
+                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.pipeline);
+                try (MemoryStack stack = MemoryStack.stackPush()) {
+                    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.layout, 0, stack.longs(set0, set1), null);
+                }
+                this.lastDraws = net.vulkanmod.visuals.dh.DhExtension.INSTANCE.drawForPack(cmd, lods, this.geometry == Geometry.DH_TERRAIN,
+                        this.layout, PackVk.rasterStages(), cam[0], cam[1], cam[2]);
+            }
         } else if (atlas != 0 && cam != null) {
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.pipeline);
             try (MemoryStack stack = MemoryStack.stackPush()) {

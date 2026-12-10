@@ -42,6 +42,28 @@ public final class PackPrograms {
         return out;
     }
 
+    /** 2026-12-10: the pack's Distant Horizons programs Iris draws DH's LODs with (dh_terrain, dh_water) that shaders.properties leaves enabled. */
+    public static List<Files> dhPrograms(ShaderPack pack, String folder, PackProperties properties, Map<String, String> macros) {
+        List<Files> out = new ArrayList<>();
+        for (Files f : list(pack, folder)) {
+            if (!f.name().equals("dh_terrain") && !f.name().equals("dh_water")) continue;
+            if (!properties.programEnabled(folder, f.name(), macros)) continue;
+            out.add(f);
+        }
+        return out;
+    }
+
+    /**
+     * Iris declares dhMaterialId (DH's block material id, an int attribute) in a DH program's vertex stage itself; packs use it
+     * undeclared. Declared right after the #version line.
+     */
+    static String withDhMaterialId(String text) {
+        String declaration = "in int dhMaterialId;\n";
+        if (!text.startsWith("#version")) return declaration + text;
+        int line = text.indexOf('\n');
+        return line < 0 ? text + "\n" + declaration : text.substring(0, line + 1) + declaration + text.substring(line + 1);
+    }
+
     /**
      * The programs in a dimension folder: every name with a vertex or fragment file (with a geometry file beside them where
      * there is one), and every compute file as a program of its own.
@@ -87,7 +109,8 @@ public final class PackPrograms {
             // Buffer settings from block comments (PackPreprocessor.commentsToPragmas)
             java.util.regex.Matcher k = CONST_PRAGMA.matcher(r.text());
             while (k.find()) settings.putIfAbsent(k.group(1), k.group(2));
-            pre.put(e.getKey(), PackGlslTranslator.renameReserved(r.text(), r.version()));
+            String text = files.name().startsWith("dh_") && e.getKey() == PackGlslTranslator.Stage.VERTEX ? withDhMaterialId(r.text()) : r.text();
+            pre.put(e.getKey(), PackGlslTranslator.renameReserved(text, r.version()));
         }
         return new Translated(PackGlslTranslator.translate(files.name(), pre), settings);
     }

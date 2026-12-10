@@ -155,6 +155,73 @@ public final class DhExtension implements VisualsExtension {
     private final PassCounts pass = new PassCounts(), lastOpaque = new PassCounts(), lastTranslucent = new PassCounts();
     /** A draw's box, for the culling (render thread). */
     private final float[] box = new float[6];
+    /** 2026-12-10: the latest frame DH gave while a shader pack draws the LODs (drawsForPack), and the level it was given in. */
+    private DhFrameCapture.Frame packFrame;
+    private Object packLevel;
+
+    /** Keeps f for the pack: the shared index buffer grown to its largest buffer. */
+    private void keepForPack(DhFrameCapture.Frame f) {
+        try {
+            this.ensureResources();
+            int most = 0;
+            for (DhFrameCapture.Draw d : f.opaque()) most = Math.max(most, d.buffer().quadCount());
+            for (DhFrameCapture.Draw d : f.transparent()) most = Math.max(most, d.buffer().quadCount());
+            if (most > 0 && !this.ensureQuads(most)) return;
+            this.packFrame = f;
+        } catch (RuntimeException | LinkageError e) {
+            this.packFrame = null;
+            this.fail("keeping the LOD frame for the shader pack failed", e);
+        }
+    }
+
+    /**
+     * The LOD frame a shader pack draws in frame serial: the one kept for it when this frame's copies are recorded (recordOffscreen
+     * flushes them before the pack's passes) and it is at most CASTER_REUSE_FRAMES old, else null.
+     */
+    public DhFrameCapture.Frame packFrame(long serial) {
+        DhFrameCapture.Frame f = this.packFrame;
+        if (f == null || this.flushedSerial != serial || serial - f.serial() > CASTER_REUSE_FRAMES || this.quads == null) return null;
+        return f;
+    }
+
+    /** DH's LOD distance in blocks for a frame of this far plane (Iris's dhRenderDistance). */
+    public static float lodBlocks(float far) {
+        return lodChunks(far) * 16f;
+    }
+
+    /**
+     * Inside a pass of the pack's: records f's opaque or transparent draws that can show (DhCulling.mainView), in DH's order, with the
+     * shared quad indices; each pushes its corner minus the camera as the first vec4 of the push constants (w 0) to pushStages of
+     * layout. Returns how many.
+     */
+    public int drawForPack(VkCommandBuffer cmd, DhFrameCapture.Frame f, boolean opaque, long layout, int pushStages,
+                           double camX, double camY, double camZ) {
+        List<DhFrameCapture.Draw> draws = opaque ? f.opaque() : f.transparent();
+        long indices = this.quads.handle();
+        if (indices == 0 || draws.isEmpty()) return 0;
+        Matrix4f viewProjection = DhCulling.viewProjection(f);
+        float discard = discardDistance(f.near());
+        vkCmdBindIndexBuffer(cmd, indices, 0, VK_INDEX_TYPE_UINT32);
+        int capacity = this.quads.capacityQuads(), drawn = 0;
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            LongBuffer vertices = stack.mallocLong(1);
+            LongBuffer offsets = stack.longs(0);
+            java.nio.FloatBuffer push = stack.mallocFloat(4);
+            for (DhFrameCapture.Draw d : draws) {
+                long handle = d.buffer().handle();
+                int n = drawableQuads(d.buffer().quadCount(), capacity);
+                if (handle == 0 || n == 0) continue;
+                if (DhCulling.mainView(d, viewProjection, camX, camY, camZ, discard, this.box) != DhCulling.DRAWN) continue;
+                push.put(0, (float) (d.originX() - camX)).put(1, (float) (d.originY() - camY)).put(2, (float) (d.originZ() - camZ)).put(3, 0);
+                vkCmdPushConstants(cmd, layout, pushStages, 0, push);
+                vertices.put(0, handle);
+                vkCmdBindVertexBuffers(cmd, 0, vertices, offsets);
+                vkCmdDrawIndexed(cmd, QuadIndexBuffer.indexCount(n), 1, 0, 0, 0);
+                drawn++;
+            }
+        }
+        return drawn;
+    }
 
     private DhExtension() {
     }
@@ -187,6 +254,14 @@ public final class DhExtension implements VisualsExtension {
      */
     static boolean drawsLods(boolean dhLodsSetting, boolean disabled, boolean packDrawsTerrain) {
         return drawsLods(dhLodsSetting, disabled) && !packDrawsTerrain;
+    }
+
+    /**
+     * 2026-12-10: while a shader pack draws the terrain, the LODs are its to draw when it has a dh_terrain program (Iris's DH
+     * support: PackPost draws DH's buffers with dh_terrain and dh_water), from the frames prepare keeps for it.
+     */
+    static boolean drawsForPack(boolean dhLodsSetting, boolean disabled, boolean packDrawsTerrain, boolean packDrawsLods) {
+        return drawsLods(dhLodsSetting, disabled) && packDrawsTerrain && packDrawsLods;
     }
 
     /** The opaque LODs cast into the cascades only when they are drawn and the shadow setting is on. */
@@ -275,17 +350,27 @@ public final class DhExtension implements VisualsExtension {
             this.casterFrame = null;
             this.casterLevel = level;
         }
-        boolean lods = drawsLods(VisualsConfig.get().dhLods, DhRegistration.disabled(), PackRuntime.drawsOpaqueTerrain());
-        this.vanillaFog.update(lods);
+        boolean setting = VisualsConfig.get().dhLods, disabled = DhRegistration.disabled(), packTerrain = PackRuntime.drawsOpaqueTerrain();
+        boolean lods = drawsLods(setting, disabled, packTerrain);
+        boolean forPack = drawsForPack(setting, disabled, packTerrain, PackRuntime.drawsLodTerrain());
+        this.vanillaFog.update(lods || forPack);
+        if (level != this.packLevel) {
+            this.packFrame = null;
+            this.packLevel = level;
+        }
         if (!lods) {
-            //Setting off or drawing failed: nothing is drawn or kept for the casters; DH's frame of this serial is taken and dropped
+            //Setting off or drawing failed: nothing is drawn or kept for the casters; DH's frame of this serial is taken and dropped,
+            // or kept for a shader pack's dh_ programs
             this.casterFrame = null;
             this.drawnSerial = Long.MIN_VALUE;
             this.lastOpaque.clear();
             this.lastTranslucent.clear();
-            DhFrameCapture.INSTANCE.take(ctx.serial());
+            DhFrameCapture.Frame taken = DhFrameCapture.INSTANCE.take(ctx.serial());
+            if (!forPack) this.packFrame = null;
+            else if (taken != null) this.keepForPack(taken);
             return;
         }
+        this.packFrame = null;
         DhFrameCapture.Frame f = DhFrameCapture.INSTANCE.take(ctx.serial());
         //No frame from DH: the casters keep the latest one (casterSource)
         if (f == null) {
