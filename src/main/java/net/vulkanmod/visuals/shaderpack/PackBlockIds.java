@@ -90,8 +90,26 @@ public final class PackBlockIds {
         rebuildPending = true;
         mc.execute(() -> {
             rebuildPending = false;
-            if (mc.level != null) mc.levelRenderer.allChanged();
+            if (mc.level != null) rebuildEverySection(mc);
         });
+    }
+
+    /**
+     * 2026-12-10 (the user: in Nightfall's halls grey squares hung in the air for a while after a pack was turned on or off): every
+     * section is built again in place, its old build drawn until the new one replaces it. allChanged dropped every build at once,
+     * so the view had holes until VulkanMod had built it all again, which took half a minute and more in Nightfall's sanctum, and
+     * the edge cover (VkEdgeCover) stood stone in each hole: under a leaf ceiling the surface is the floor, so its columns came out
+     * as squares a block or two high. For those seconds a section shows its old build: the pack's bits read by Vulkan Anchor's
+     * terrain shader as wind marks, or the pack's terrain without its block IDs. allChanged when there is no grid yet.
+     */
+    static void rebuildEverySection(Minecraft mc) {
+        net.vulkanmod.render.chunk.WorldRenderer world = net.vulkanmod.render.chunk.WorldRenderer.getInstance();
+        net.vulkanmod.render.chunk.SectionGrid grid = world == null ? null : world.getSectionGrid();
+        if (grid == null || grid.sections == null) {
+            mc.levelRenderer.allChanged();
+            return;
+        }
+        for (net.vulkanmod.render.chunk.RenderSection s : grid.sections) if (s != null) s.setDirty(false);
     }
 
     /** The table of a pack's block.properties under these macros; an empty one when it has none. */

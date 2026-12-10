@@ -330,6 +330,27 @@ public final class VkEdgeCover {
         return this.quadCount;
     }
 
+    /** F3: the nearest faces with quads, each with why the section across is a hole (debug). */
+    public String describeNearest(int n) {
+        net.minecraft.world.phys.Vec3 cam = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+        net.vulkanmod.render.chunk.ChunkStatusMap map = net.vulkanmod.render.chunk.ChunkStatusMap.INSTANCE;
+        java.util.List<Map.Entry<EdgeCover.Face, Built>> withQuads = new java.util.ArrayList<>();
+        for (Map.Entry<EdgeCover.Face, Built> e : this.built.entrySet()) if (e.getValue().quads().length > 0) withQuads.add(e);
+        withQuads.sort(java.util.Comparator.comparingDouble(e -> Math.hypot(e.getKey().sx() * 16 + 8 - cam.x, e.getKey().sz() * 16 + 8 - cam.z)));
+        StringBuilder out = new StringBuilder(withQuads.size() + " faces with quads, camera " + (int) cam.x + " " + (int) cam.y + " " + (int) cam.z + ":");
+        for (int i = 0; i < Math.min(n, withQuads.size()); i++) {
+            EdgeCover.Face f = withQuads.get(i).getKey();
+            RenderSection across = withQuads.get(i).getValue().across();
+            int ncx = f.sx() + DX[f.dir()], ncz = f.sz() + DZ[f.dir()];
+            out.append(" [").append(f.sx()).append(' ').append(f.sy()).append(' ').append(f.sz()).append(" dir ").append(f.dir())
+                    .append(", ").append(withQuads.get(i).getValue().quads().length / EdgeCover.FLOATS_PER_QUAD).append(" quads, across ")
+                    .append(map == null ? "?" : map.chunkRenderReady(ncx, ncz) ? "ready" : "NOT READY")
+                    .append(across == null ? " no section" : (across.isCompiled() ? " compiled" : " unbuilt") + " lastFrame " + across.lastFrame)
+                    .append(']');
+        }
+        return out.toString();
+    }
+
     /** Only once no submitted frame can still use it. */
     public void free() {
         for (Slot s : this.slots.values()) if (s.buffer != null) s.buffer.free();

@@ -76,6 +76,16 @@ public final class VisualsRenderer {
         return post.enabled() && shading.edgeCover();
     }
 
+    /**
+     * 2026-12-10 (the user: grey squares in Nightfall's halls under Complementary): not while a shader pack draws the terrain.
+     * Vulkan Anchor's picture has no terrain depth then, so the stone over the holes at the render distance's ring drew in front of
+     * the pack's walls (PackPost's merge keeps the picture wherever it is nearer than the pack's terrain), as flat grey squares
+     * in the middle of the hall. The pack draws its own sky past the terrain's edge.
+     */
+    static boolean edgeCoverOn(PostProcessSettings post, ShadingSettings shading, boolean packDrawsTerrain) {
+        return edgeCoverOn(post, shading) && !packDrawsTerrain;
+    }
+
     /** Each extension's F3 lines; an extension that throws costs its own lines only (warned once per extension). */
     static void addExtensionDebugInfo(List<VisualsExtension> extensions, List<String> lines) {
         for (VisualsExtension e : extensions) {
@@ -392,7 +402,8 @@ public final class VisualsRenderer {
             //3. The cascades drawn this frame (and the extensions' shadow uploads); the edge cover's faces
             boolean shadow = this.shadowFrame != null && this.prepareShadows(ext);
             if (this.edgeCover != null) {
-                this.edgeCover.prepare(this.deferred, edgeCoverOn(settings, ShadingSettings.from(VisualsConfig.get())), cameraX, cameraY, cameraZ);
+                this.edgeCover.prepare(this.deferred, edgeCoverOn(settings, ShadingSettings.from(VisualsConfig.get()),
+                        net.vulkanmod.visuals.shaderpack.PackRuntime.drawsOpaqueTerrain()), cameraX, cameraY, cameraZ);
             }
             //4. Out of the main pass
             VkCommandBuffer cmd = VkContext.frameCommands();
@@ -1149,6 +1160,8 @@ public final class VisualsRenderer {
         lines.add("Visuals: post " + (this.post == null ? "unavailable" : this.postFailed ? "failed" : PostProcessSettings.from(VisualsConfig.get()).enabled() ? "on" : "off")
                 + ", shadows " + (this.shadows == null ? "off" : this.shadowsFailed ? "failed" : "on")
                 + ", edge cover " + (this.edgeCover == null ? "off" : this.edgeCover.lastQuads() + " quads") + (this.failed ? ", frame failed" : ""));
+        //2026-12-10: -Dvulkanmod.visuals.edgeCoverDebug=true lists the nearest faces with quads and why each is a hole
+        if (this.edgeCover != null && Boolean.getBoolean("vulkanmod.visuals.edgeCoverDebug")) lines.add("Visuals edge cover " + this.edgeCover.describeNearest(8));
         addExtensionDebugInfo(VisualsExtensions.all(), lines);
     }
 

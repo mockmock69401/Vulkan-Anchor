@@ -58,6 +58,16 @@ class VisualsRendererSeamsTest {
         assertFalse(VisualsRenderer.edgeCoverOn(PostProcessSettings.from(c), ShadingSettings.from(c)));
     }
 
+    /** 2026-12-10: a shader pack drawing the terrain leaves Vulkan Anchor's picture without terrain depth: no edge cover then. */
+    @Test
+    void noEdgeCoverWhileAShaderPackDrawsTheTerrain() {
+        VisualsConfig c = new VisualsConfig();
+        c.enabled = true;
+        c.edgeCover = true;
+        assertTrue(VisualsRenderer.edgeCoverOn(PostProcessSettings.from(c), ShadingSettings.from(c), false));
+        assertFalse(VisualsRenderer.edgeCoverOn(PostProcessSettings.from(c), ShadingSettings.from(c), true));
+    }
+
     @Test
     void anExtensionThatThrowsInItsDebugInfoDoesNotBreakTheOthers() {
         VisualsExtension bad = new VisualsExtension() {
