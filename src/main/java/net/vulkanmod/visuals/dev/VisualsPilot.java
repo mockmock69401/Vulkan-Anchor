@@ -64,6 +64,9 @@ import java.util.List;
  * window minimize|restore   minimise the window (a 0x0 swapchain) or bring it back
  * window state         log the window's framebuffer size, the primary monitor's current mode and the swapchain's size
  * f3                   log the visuals' F3 lines (the renderer's and each extension's)
+ * block                log the first block 160 blocks along the player's view, its position and its model's render layers
+ * look YAW PITCH       turn the player (and so the camera) to this rotation
+ * person 1|3           first or third person (behind) camera
  * frames start|stop NAME   record every frame's time, phases and work counts (FrameRecorder); stop logs the spike figures, writes NAME.csv
  * fgburst NAME N      the pacer captures its next N presents (N up to 32) to NAME_i_real|gen.png in the game directory; in
  *                      fgView 1 each real present gives the warp (gen) and the real frame (real)
@@ -460,6 +463,35 @@ public final class VisualsPilot {
                     List<String> lines = new java.util.ArrayList<>();
                     net.vulkanmod.visuals.Visuals.addDebugInfo(lines);
                     for (String l : lines) VisualsLog.info("Visuals pilot: f3 " + l);
+                    return 0;
+                }
+                case "block" -> {
+                    net.minecraft.world.phys.HitResult picked = mc.player == null ? null : mc.player.pick(160, 1f, false);
+                    if (picked instanceof net.minecraft.world.phys.BlockHitResult hit && mc.level != null
+                            && hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK) {
+                        net.minecraft.world.level.block.state.BlockState state = mc.level.getBlockState(hit.getBlockPos());
+                        VisualsLog.info("Visuals pilot: block " + hit.getBlockPos().toShortString() + " " + state + " layers "
+                                + mc.getBlockRenderer().getBlockModel(state).getRenderTypes(state, net.minecraft.util.RandomSource.create(42),
+                                net.minecraftforge.client.model.data.ModelData.EMPTY));
+                    } else {
+                        VisualsLog.info("Visuals pilot: block none");
+                    }
+                    return 0;
+                }
+                case "look" -> {
+                    String[] r = arg.strip().split("\\s+");
+                    if (mc.player == null) return -1;
+                    float yaw = Float.parseFloat(r[0]), pitch = Float.parseFloat(r[1]);
+                    mc.player.setYRot(yaw);
+                    mc.player.setXRot(pitch);
+                    mc.player.yRotO = yaw;
+                    mc.player.xRotO = pitch;
+                    mc.player.setYHeadRot(yaw);
+                    return 0;
+                }
+                case "person" -> {
+                    mc.options.setCameraType("3".equals(arg.strip()) ? net.minecraft.client.CameraType.THIRD_PERSON_BACK
+                            : net.minecraft.client.CameraType.FIRST_PERSON);
                     return 0;
                 }
                 case "leave" -> {
