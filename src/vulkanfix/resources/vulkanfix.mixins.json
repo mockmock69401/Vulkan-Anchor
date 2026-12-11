@@ -32,6 +32,7 @@
     "xaero.minimap.MinimapFramebufferLayoutMixin",
     "xaero.worldmap.WorldMapFramebufferLayoutMixin",
     "prominent.TitleCardLayoutMixin",
+    "prominentsettings.VideoPageMixin",
     "reforged.QuickPlayJoinMixin",
     "reforged.RenderedBufferAccessor",
     "reforged.BufferUploaderReleaseMixin",

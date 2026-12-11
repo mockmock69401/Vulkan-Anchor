@@ -73,6 +73,8 @@ class CompatGateTest {
         assertTrue(CompatGate.shouldApply("fancymenu.SmoothImageRectFallbackMixin", all, "fabric"));
         assertTrue(CompatGate.shouldApply("puffish.BufferUploaderEmitsMixin", all, "fabric"));
         assertTrue(CompatGate.shouldApply("prominent.TitleCardLayoutMixin", all, "fabric"));
+        assertTrue(CompatGate.shouldApply("prominentsettings.VideoPageMixin", all, "fabric"));
+        assertFalse(CompatGate.shouldApply("prominentsettings.VideoPageMixin", id -> !id.equals("prominent_settings"), "fabric"));
         assertFalse(CompatGate.shouldApply("prominent.TitleCardLayoutMixin", id -> !id.equals("prominent"), "fabric"));
     }
 }

@@ -53,8 +53,10 @@ import java.util.List;
  * burst NAME N         save NAME_i.png on each of the next N rendered frames (one-frame effects)
  * glide X Y Z SECONDS  move the camera on a straight line to (X, Y, Z), every frame
  * gpu                  log the GPU ms per interval and render-thread CPU ms since the last gpu line
- * screen select|title|pause|close  open the singleplayer world list, the title screen (menu checks) or the pause menu (kept
- *                      open until the next screen line), or close the open screen (a mod's notice on joining)
+ * screen select|title|pause|options|close  open the singleplayer world list, the title screen (menu checks), the pause menu (kept
+ *                      open until the next screen line) or the options screen (a mod may put its own in its place), or close the
+ *                      open screen (a mod's notice on joining)
+ * click X Y            click the open screen at GUI coordinates (X, Y), as the left mouse button
  * leave                save and quit to the title screen, as the pause menu does (a later world line loads again)
  * size WIDTH HEIGHT    resize the game window (the swapchain and the main target follow on the next frames)
  * window fullscreen    switch between fullscreen and the window, as F11 does
@@ -401,9 +403,20 @@ public final class VisualsPilot {
                         case "select" -> mc.setScreen(new SelectWorldScreen(new TitleScreen()));
                         case "title" -> mc.setScreen(new TitleScreen());
                         case "pause" -> mc.pauseGame(false);
+                        case "options" -> mc.setScreen(new net.minecraft.client.gui.screens.OptionsScreen(mc.screen, mc.options));
                         case "close" -> mc.setScreen(null);
                         default -> VisualsLog.warn("Visuals pilot: unknown screen " + arg);
                     }
+                    return 1;
+                }
+                case "click" -> {
+                    String[] c = arg.split("\\s+");
+                    double x = Double.parseDouble(c[0]), y = Double.parseDouble(c[1]);
+                    if (mc.screen != null) {
+                        mc.screen.mouseClicked(x, y, 0);
+                        if (mc.screen != null) mc.screen.mouseReleased(x, y, 0);
+                    }
+                    VisualsLog.info("Visuals pilot: click " + arg + " on " + (mc.screen == null ? "no screen" : mc.screen.getClass().getName()));
                     return 1;
                 }
                 case "size" -> {

@@ -19,7 +19,8 @@ public final class CompatGate {
             Map.entry("fancymenu.", "fancymenu"),
             Map.entry("vix.", "vix"),
             Map.entry("puffish.", "puffish_skills"),
-            Map.entry("prominent.", "prominent")
+            Map.entry("prominent.", "prominent"),
+            Map.entry("prominentsettings.", "prominent_settings")
     );
 
     /** Forge only: hooks on Forge's ShaderInstance constructor, and fixes for Forge-only mods. */
