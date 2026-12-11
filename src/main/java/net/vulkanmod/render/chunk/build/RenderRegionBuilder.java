@@ -1,5 +1,6 @@
 package net.vulkanmod.render.chunk.build;
 
+import net.vulkanmod.loader.ChunkModels;
 import it.unimi.dsi.fastutil.longs.Long2ReferenceLinkedOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
@@ -11,7 +12,6 @@ import net.minecraft.world.level.chunk.DataLayer;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.PalettedContainer;
-import net.minecraftforge.client.model.data.ModelData;
 
 import java.util.Map;
 
@@ -70,8 +70,7 @@ public class RenderRegionBuilder {
 
         //Session 23 (Snow! Real Magic's snowy Windswept stairs drew nothing): the block entities' model data, as Forge's own chunk task
         // takes it on this thread (ModelDataManager.getAt refreshes the chunk's entries); the build reads it through RenderRegion
-        var modelDataManager = level.getModelDataManager();
-        Map<BlockPos, ModelData> modelData = modelDataManager != null ? modelDataManager.getAt(new ChunkPos(secX, secZ)) : Map.of();
+        Map<BlockPos, Object> modelData = ChunkModels.sectionData(level, secX, secZ);
 
         return new RenderRegion(level, secX, secY, secZ, blockData, lightData, entityMap, modelData);
     }

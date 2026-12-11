@@ -20,6 +20,7 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import net.vulkanmod.loader.ChunkModels;
 import net.vulkanmod.render.chunk.build.light.LightPipeline;
 import net.vulkanmod.render.chunk.build.light.data.QuadLightData;
 import net.vulkanmod.render.chunk.build.thread.BuilderResources;
@@ -29,7 +30,6 @@ import net.vulkanmod.render.vertex.TerrainBufferBuilder;
 import net.vulkanmod.render.vertex.VertexUtil;
 import net.vulkanmod.visuals.render.FoliageMarker;
 import net.vulkanmod.vulkan.util.ColorUtil;
-import net.minecraftforge.client.model.data.ModelData;
 import org.joml.Vector3f;
 
 import java.util.List;
@@ -48,7 +48,7 @@ public class BlockRenderer {
     BuilderResources resources;
 
     BlockState blockState;
-    ModelData modelData = ModelData.EMPTY;
+    Object modelData = ChunkModels.NO_DATA;
     RenderType renderType;
 
     public void setResources(BuilderResources resources) {
@@ -72,15 +72,15 @@ public class BlockRenderer {
         return Minecraft.getInstance().getBlockRenderer().getBlockModel(blockState);
     }
 
-    public ModelData modelData(BakedModel model, BlockState blockState, BlockPos blockPos) {
+    public Object modelData(BakedModel model, BlockState blockState, BlockPos blockPos) {
         //Session 23: the block entity's model data (Snow! Real Magic keeps the covered block there), as Forge's chunk builder passes it
-        return model.getModelData(resources.region, blockPos, blockState, resources.region.getModelData(blockPos));
+        return ChunkModels.modelData(model, resources.region, blockPos, blockState, resources.region.getModelData(blockPos));
     }
 
     /** The model's render types (Forge's ChunkRenderTypeSet), with the random seeded as for its quads. */
-    public Iterable<RenderType> renderTypes(BakedModel model, BlockState blockState, BlockPos blockPos, ModelData modelData) {
+    public Iterable<RenderType> renderTypes(BakedModel model, BlockState blockState, BlockPos blockPos, Object modelData) {
         randomSource.setSeed(blockState.getSeed(blockPos));
-        return model.getRenderTypes(blockState, randomSource, modelData);
+        return ChunkModels.renderTypes(model, blockState, randomSource, modelData);
     }
 
     private final TerrainVertexConsumer vanillaSink = new TerrainVertexConsumer();
@@ -97,13 +97,13 @@ public class BlockRenderer {
      * renderer places the block (its model offset included) under the pose, here the block's place in the section.
      */
     public void renderFrapi(BlockState blockState, BlockPos blockPos, Vector3f pos, TerrainBufferBuilder bufferBuilder,
-                            BakedModel model, ModelData modelData, RenderType renderType) {
+                            BakedModel model, Object modelData, RenderType renderType) {
         setMarks(blockState, blockPos);
         PoseStack pose = this.vanillaPose;
         pose.setIdentity();
         pose.translate(pos.x(), pos.y(), pos.z());
         randomSource.setSeed(blockState.getSeed(blockPos));
-        Minecraft.getInstance().getBlockRenderer().renderBatched(blockState, blockPos, resources.region, pose,
+        ChunkModels.renderBatched(blockState, blockPos, resources.region, pose,
                 this.vanillaSink.begin(bufferBuilder, pos.y()), true, randomSource, modelData, renderType);
     }
 
@@ -122,7 +122,7 @@ public class BlockRenderer {
     }
 
     public void renderBatched(BlockState blockState, BlockPos blockPos, Vector3f pos, TerrainBufferBuilder bufferBuilder,
-                              BakedModel model, ModelData modelData, RenderType renderType) {
+                              BakedModel model, Object modelData, RenderType renderType) {
         //The visuals' marks (glow, ore, smooth, sway) for this block's quads
         setMarks(blockState, blockPos);
         this.pos = pos;
@@ -149,7 +149,7 @@ public class BlockRenderer {
             Direction direction = DIRECTIONS[i];
 
             randomSource.setSeed(seed);
-            List<BakedQuad> quads = bakedModel.getQuads(blockState, direction, randomSource, modelData, renderType);
+            List<BakedQuad> quads = ChunkModels.quads(bakedModel, blockState, direction, randomSource, modelData, renderType);
 
             if (!quads.isEmpty()) {
                 mutableBlockPos.setWithOffset(blockPos, direction);
@@ -160,7 +160,7 @@ public class BlockRenderer {
         }
 
         randomSource.setSeed(seed);
-        List<BakedQuad> quads = bakedModel.getQuads(blockState, null, randomSource, modelData, renderType);
+        List<BakedQuad> quads = ChunkModels.quads(bakedModel, blockState, null, randomSource, modelData, renderType);
         if (!quads.isEmpty()) {
             renderModelFace(bufferBuilder, quads, lightPipeline, null);
         }

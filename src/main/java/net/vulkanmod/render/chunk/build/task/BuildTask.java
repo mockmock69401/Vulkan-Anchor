@@ -4,7 +4,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.ItemBlockRenderTypes;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.resources.model.BakedModel;
-import net.minecraftforge.client.model.data.ModelData;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.chunk.VisGraph;
 import net.minecraft.core.BlockPos;
@@ -140,7 +139,7 @@ public class BuildTask extends ChunkTask {
                         // chunk builder takes them. ItemBlockRenderTypes.getChunkRenderType said SOLID for a model whose JSON names
                         // render_type cutout, and a multipart model returns no quads for a type its parts do not have.
                         BakedModel model = blockRenderer.blockModel(blockState);
-                        ModelData modelData = blockRenderer.modelData(model, blockState, blockPos);
+                        Object modelData = blockRenderer.modelData(model, blockState, blockPos);
                         //Session 23: a FRAPI model (Continuity's, Snow! Real Magic's) draws through vanilla's block renderer, layer by layer
                         // as Forge's chunk builder asks it (the renderer emits each layer's quads for its render type)
                         boolean frapi = BlockRenderer.drawsThroughRenderer(model);

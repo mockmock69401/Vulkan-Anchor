@@ -45,7 +45,8 @@ class ReforgedHooksWiringTest {
         List<String> c = calls(BLOCK, "renderBatched");
         assertTrue(inOrder(c, List.of("BlockRenderer.setMarks", "BlockRenderer.tessellateBlock")), c.toString());
         List<String> frapi = calls(BLOCK, "renderFrapi");
-        assertTrue(inOrder(frapi, List.of("BlockRenderer.setMarks", "BlockRenderDispatcher.renderBatched")), frapi.toString());
+        assertTrue(inOrder(frapi, List.of("BlockRenderer.setMarks", "ChunkModels.renderBatched")), frapi.toString());
+        assertTrue(calls("net/vulkanmod/loader/ChunkModels", "renderBatched").contains("BlockRenderDispatcher.renderBatched"));
     }
 
     /** 2026-10-15: a full mesh upload of the current section releases its held light change. */

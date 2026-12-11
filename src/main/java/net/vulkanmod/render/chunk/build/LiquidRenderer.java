@@ -6,7 +6,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
-import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.state.BlockState;
@@ -15,7 +14,7 @@ import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import net.minecraftforge.client.extensions.common.IClientFluidTypeExtensions;
+import net.vulkanmod.loader.ChunkModels;
 import net.vulkanmod.render.chunk.build.light.LightPipeline;
 import net.vulkanmod.render.chunk.build.light.data.QuadLightData;
 import net.vulkanmod.render.chunk.build.thread.BuilderResources;
@@ -96,14 +95,8 @@ public class LiquidRenderer {
         this.markAlpha = FoliageMarker.fluidMark(emissive, water, false);
         this.sideMarkAlpha = FoliageMarker.fluidMark(emissive, water, true);
 
-        IClientFluidTypeExtensions extensions = IClientFluidTypeExtensions.of(fluidState);
-        int color = extensions.getTintColor(fluidState, region, blockPos);
-
-        var atlas = Minecraft.getInstance().getTextureAtlas(InventoryMenu.BLOCK_ATLAS);
-        sprites[0] = atlas.apply(extensions.getStillTexture(fluidState, region, blockPos));
-        sprites[1] = atlas.apply(extensions.getFlowingTexture(fluidState, region, blockPos));
-        var overlay = extensions.getOverlayTexture(fluidState, region, blockPos);
-        sprites[2] = overlay != null ? atlas.apply(overlay) : null;
+        int color = ChunkModels.fluidTint(fluidState, region, blockPos);
+        ChunkModels.fluidSprites(fluidState, region, blockPos, sprites);
         //SpriteActivity: water and lava animate while a section that shows them is visible
         for (var sprite : sprites) {
             net.vulkanmod.render.texture.SpriteActivity.Holder animated = net.vulkanmod.render.texture.SpriteActivity.animatedOf(sprite);

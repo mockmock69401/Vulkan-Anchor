@@ -465,8 +465,8 @@ public final class VisualsPilot {
                             && hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK) {
                         net.minecraft.world.level.block.state.BlockState state = mc.level.getBlockState(hit.getBlockPos());
                         VisualsLog.info("Visuals pilot: block " + hit.getBlockPos().toShortString() + " " + state + " layers "
-                                + mc.getBlockRenderer().getBlockModel(state).getRenderTypes(state, net.minecraft.util.RandomSource.create(42),
-                                net.minecraftforge.client.model.data.ModelData.EMPTY));
+                                + net.vulkanmod.loader.ChunkModels.renderTypes(mc.getBlockRenderer().getBlockModel(state), state,
+                                net.minecraft.util.RandomSource.create(42), net.vulkanmod.loader.ChunkModels.NO_DATA));
                     } else {
                         VisualsLog.info("Visuals pilot: block none");
                     }
