@@ -32,10 +32,11 @@ public final class CompatGate {
      * Not on Fabric until checked there (FABRIC_1.20.1_PLAN.md, Phase 5): fixes for mods whose Fabric builds may differ in the
      * classes and methods these name, where a missing target would stop the game (defaultRequire 1). Checked and on: aaaparticles
      * (2026-12-11, Prominence II: AAA Particles for Fabric has the same AAAParticlesClient.installNativeLibrary and NativePlatform, and
-     * without the guard Effekseer's GL renderer killed the JVM at the resource load).
+     * without the guard Effekseer's GL renderer killed the JVM at the resource load); fancymenu (FancyMenu 3.10.0 for Fabric has
+     * the same SmoothImageRectangleRenderer.renderSmoothImageRectInternal).
      */
     private static final java.util.List<String> FABRIC_UNCHECKED = java.util.List.of(
-            "vivecraft.", "immediatelyfast.", "iceberg.", "xaero.", "fancymenu.", "puffish.");
+            "vivecraft.", "immediatelyfast.", "iceberg.", "xaero.", "puffish.");
 
     private CompatGate() {
     }

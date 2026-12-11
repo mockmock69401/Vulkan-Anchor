@@ -68,5 +68,6 @@ class CompatGateTest {
         assertTrue(CompatGate.shouldApply("xaero.minimap.MinimapFramebufferLayoutMixin", all, "forge"));
         assertFalse(CompatGate.shouldApply("gnetum.MainTargetHudMixin", all, "fabric"));
         assertTrue(CompatGate.shouldApply("aaaparticles.NativeLibraryGuardMixin", all, "fabric"));
+        assertTrue(CompatGate.shouldApply("fancymenu.SmoothImageRectFallbackMixin", all, "fabric"));
     }
 }

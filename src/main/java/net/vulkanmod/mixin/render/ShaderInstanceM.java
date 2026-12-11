@@ -141,9 +141,12 @@ public class ShaderInstanceM implements ShaderMixed {
     }
 
     @Redirect(method = "<init>", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/ShaderInstance;getOrCreate(Lnet/minecraft/server/packs/resources/ResourceProvider;Lcom/mojang/blaze3d/shaders/Program$Type;Ljava/lang/String;)Lcom/mojang/blaze3d/shaders/Program;"), require = 0)
+    // Every shader's stage paths, namespaced or not (2026-12-11, Prominence II on Fabric: FancyMenu's fancymenu_gui_alpha_texture has
+    // no namespace and found no stages, "minecraft:null.vsh"). Only on Fabric does this redirect apply (on Forge the constructor that
+    // reads the shader is Forge's, and vulkanfix's ShaderInstancePathsMixin fills the paths); a Vulkan Anchor shader does not read them.
     private Program loadNames(ResourceProvider resourceProvider, Program.Type type, String shaderName) {
-        if (this.name.contains(String.valueOf(ResourceLocation.NAMESPACE_SEPARATOR))) {
-            ResourceLocation location = ResourceLocation.tryParse(shaderName);
+        ResourceLocation location = ResourceLocation.tryParse(shaderName);
+        if (location != null) {
             String path = location.withPath("shaders/core/%s".formatted(location.getPath())).toString();
 
             switch (type) {
