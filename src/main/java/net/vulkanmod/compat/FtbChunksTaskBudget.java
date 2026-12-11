@@ -1,7 +1,6 @@
 package net.vulkanmod.compat;
 
-import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.event.TickEvent;
+import net.vulkanmod.loader.Loader;
 import net.vulkanmod.visuals.VisualsLog;
 import net.vulkanmod.visuals.config.VisualsConfig;
 
@@ -52,9 +51,9 @@ public final class FtbChunksTaskBudget {
         if (!bind(clientTaskQueue)) return false;
         if (!listening) {
             listening = true;
-            MinecraftForge.EVENT_BUS.addListener((TickEvent.ClientTickEvent e) -> {
-                if (e.phase == TickEvent.Phase.START) ranThisTick = false;
-                else if (!ranThisTick && queue != null && !queue.isEmpty() && enabled()) runBatch();
+            Loader.onClientTickStart(() -> ranThisTick = false);
+            Loader.onClientTickEnd(() -> {
+                if (!ranThisTick && queue != null && !queue.isEmpty() && enabled()) runBatch();
             });
         }
         runBatch();

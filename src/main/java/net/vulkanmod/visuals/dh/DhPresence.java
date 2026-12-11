@@ -1,9 +1,7 @@
 package net.vulkanmod.visuals.dh;
 
-import net.minecraftforge.fml.loading.LoadingModList;
-import net.minecraftforge.fml.loading.moddiscovery.ModFileInfo;
+import net.vulkanmod.loader.Loader;
 
-import java.nio.file.Files;
 
 /**
  * Whether Distant Horizons is installed, and how the fork draws its LODs: through DH's render API (DH 3.3.5 and later), through
@@ -62,19 +60,18 @@ public final class DhPresence {
 
     /** Looks at the loading mod list; logs one line when DH is there. Only valid once FML has the mod list. */
     public static State detect() {
-        LoadingModList list = LoadingModList.get();
-        if (list == null) {
+        if (!Loader.earlyModListReady()) {
             Log.info("Distant Horizons: mod list not available yet, treating DH as absent");
             return State.ABSENT;
         }
-        ModFileInfo file = list.getModFileById(MOD_ID);
+        Loader.EarlyMod file = Loader.earlyMod(MOD_ID).orElse(null);
         if (file == null) return classify(false, false);
 
-        boolean renderApi = Files.exists(file.getFile().findResource(RENDER_API_CLASS));
-        boolean legacy = Files.exists(file.getFile().findResource(LEGACY_RENDER_DEF_CLASS));
-        legacyRenderDepth = Files.exists(file.getFile().findResource(LEGACY_RENDER_DEPTH_CLASS));
+        boolean renderApi = file.hasEntry().test(String.join("/", RENDER_API_CLASS));
+        boolean legacy = file.hasEntry().test(String.join("/", LEGACY_RENDER_DEF_CLASS));
+        legacyRenderDepth = file.hasEntry().test(String.join("/", LEGACY_RENDER_DEPTH_CLASS));
         State state = classify(true, renderApi, legacy);
-        String version = file.getMods().isEmpty() ? "?" : String.valueOf(file.getMods().get(0).getVersion());
+        String version = file.version();
         switch (state) {
             case RENDER_API -> Log.info("Distant Horizons " + version + ": render API found, DH LODs are drawn by VulkanMod");
             case LEGACY_RENDER_DEF -> Log.info("Distant Horizons " + version + ": no render API, DH's render definition is taken over, "

@@ -295,7 +295,7 @@ public abstract class GameRendererMixin {
                 rendertypeGuiGhostRecipeOverlayShader = shaderInstance;
             }));
 
-            net.minecraftforge.fml.ModLoader.get().postEvent(new net.minecraftforge.client.event.RegisterShadersEvent(provider, loaded));
+            net.vulkanmod.loader.ClientLoader.registerModShaders(provider, loaded);
         } catch (IOException ioexception) {
             loaded.forEach((pair) -> pair.getFirst().close());
             throw new RuntimeException("could not reload shaders", ioexception);

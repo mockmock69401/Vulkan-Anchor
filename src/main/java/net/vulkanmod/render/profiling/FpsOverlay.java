@@ -1,10 +1,8 @@
 package net.vulkanmod.render.profiling;
 
+import net.vulkanmod.loader.ClientLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraftforge.client.event.RenderGuiEvent;
-import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.event.TickEvent;
 import net.vulkanmod.Initializer;
 
 /**
@@ -26,10 +24,8 @@ public final class FpsOverlay {
     }
 
     public static void install() {
-        MinecraftForge.EVENT_BUS.addListener((RenderGuiEvent.Post event) -> render(event.getGuiGraphics()));
-        MinecraftForge.EVENT_BUS.addListener((TickEvent.RenderTickEvent event) -> {
-            if (event.phase == TickEvent.Phase.START) frame();
-        });
+        ClientLoader.onHudRendered(FpsOverlay::render);
+        ClientLoader.onRenderTickStart(FpsOverlay::frame);
     }
 
     /**

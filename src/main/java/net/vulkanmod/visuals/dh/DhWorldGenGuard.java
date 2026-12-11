@@ -1,11 +1,9 @@
 package net.vulkanmod.visuals.dh;
 
+import net.vulkanmod.loader.Loader;
 import com.seibel.distanthorizons.api.DhApi;
 import com.seibel.distanthorizons.api.enums.worldGeneration.EDhApiDistantGeneratorMode;
 import com.seibel.distanthorizons.api.interfaces.config.IDhApiConfigValue;
-import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.fml.ModList;
 import net.vulkanmod.visuals.VisualsLog;
 
 /**
@@ -27,18 +25,18 @@ public final class DhWorldGenGuard {
 
     /** Call only with DH loaded (this class names DH's API). */
     public static void install() {
-        if (!ModList.get().isLoaded(LOST_CITIES)) return;
-        MinecraftForge.EVENT_BUS.addListener((TickEvent.ClientTickEvent event) -> tick(event.phase));
+        if (!Loader.isModLoaded(LOST_CITIES)) return;
+        Loader.onClientTickEnd(DhWorldGenGuard::tick);
     }
 
     /** 2026-11-02: a dedicated server with DH generates its players' LODs itself, so its DH config is held the same way. */
     public static void installServer() {
-        if (!ModList.get().isLoaded(LOST_CITIES)) return;
-        MinecraftForge.EVENT_BUS.addListener((TickEvent.ServerTickEvent event) -> tick(event.phase));
+        if (!Loader.isModLoaded(LOST_CITIES)) return;
+        Loader.onServerTickEnd(DhWorldGenGuard::tick);
     }
 
-    private static void tick(TickEvent.Phase phase) {
-        if (phase == TickEvent.Phase.END && !gaveUp && ticks++ % CHECK_TICKS == 0) apply();
+    private static void tick() {
+        if (!gaveUp && ticks++ % CHECK_TICKS == 0) apply();
     }
 
     /** Whether a mode runs features on a partial region (what Lost Cities cannot generate in). */

@@ -1,7 +1,7 @@
 package net.vulkanmod.visuals.shaderpack;
 
 import net.minecraft.client.Minecraft;
-import net.minecraftforge.fml.loading.FMLPaths;
+import net.vulkanmod.loader.Loader;
 import net.vulkanmod.visuals.VisualsLog;
 import net.vulkanmod.visuals.render.FrameFlags;
 import net.vulkanmod.visuals.vk.DeferredFree;
@@ -110,7 +110,7 @@ public final class PackRuntime {
      * the next frame; a pack that failed is tried again.
      */
     public static void choose(String name) {
-        Path file = FMLPaths.CONFIGDIR.get().resolve(PICK_FILE);
+        Path file = Loader.configDir().resolve(PICK_FILE);
         StringBuilder text = new StringBuilder(name == null ? "" : name).append('\n');
         try {
             if (Files.exists(file)) {
@@ -157,7 +157,7 @@ public final class PackRuntime {
         if (now - pickCheckedAt < PICK_CHECK_NANOS && pickCheckedAt != 0) return pick;
         pickCheckedAt = now;
         try {
-            Path file = FMLPaths.CONFIGDIR.get().resolve(PICK_FILE);
+            Path file = Loader.configDir().resolve(PICK_FILE);
             String[] lines = Files.exists(file) ? Files.readString(file).strip().split("\\R") : new String[]{""};
             String name = lines[0].strip();
             pick = name.isEmpty() ? null : name;

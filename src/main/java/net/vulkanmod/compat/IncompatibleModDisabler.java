@@ -1,10 +1,6 @@
 package net.vulkanmod.compat;
 
-import net.minecraftforge.fml.loading.FMLLoader;
-import net.minecraftforge.fml.loading.FMLPaths;
-import net.minecraftforge.fml.loading.LoadingModList;
-import net.minecraftforge.fml.loading.moddiscovery.ModFileInfo;
-import net.minecraftforge.forgespi.language.IModInfo;
+import net.vulkanmod.loader.Loader;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.lwjgl.util.tinyfd.TinyFileDialogs;
@@ -68,11 +64,11 @@ public final class IncompatibleModDisabler {
     public static void run() {
         Outcome outcome;
         try {
-            if (!FMLLoader.getDist().isClient() || LoadingModList.get() == null) return;
+            if (!Loader.isClient() || !Loader.earlyModListReady()) return;
 
             Set<String> incompatible = lowerCase(CompatMods.loadLines(MOD_ID_LIST));
-            incompatible.removeAll(readKeepList(FMLPaths.CONFIGDIR.get().resolve(KEEP_FILE)));
-            Path modsDir = FMLPaths.MODSDIR.get();
+            incompatible.removeAll(readKeepList(Loader.configDir().resolve(KEEP_FILE)));
+            Path modsDir = Loader.modsDir();
             outcome = disable(installedJars(), incompatible, new NestedJarIndex(modsDir)::outerJar);
         } catch (Throwable t) {
             LOGGER.error("Could not check for mods that conflict with VulkanMod", t);
@@ -312,19 +308,8 @@ public final class IncompatibleModDisabler {
 
     private static List<ModJar> installedJars() {
         List<ModJar> jars = new ArrayList<>();
-        for (ModFileInfo file : LoadingModList.get().getModFiles()) {
-            Set<String> modIds = new HashSet<>();
-            Set<String> requiredIds = new HashSet<>();
-            Set<String> clientRequiredIds = new HashSet<>();
-            for (IModInfo mod : file.getMods()) {
-                modIds.add(mod.getModId());
-                for (IModInfo.ModVersion dependency : mod.getDependencies()) {
-                    if (!dependency.isMandatory()) continue;
-                    requiredIds.add(dependency.getModId());
-                    if (dependency.getSide() == IModInfo.DependencySide.CLIENT) clientRequiredIds.add(dependency.getModId());
-                }
-            }
-            jars.add(new ModJar(file.getFile().getFilePath(), modIds, requiredIds, clientRequiredIds));
+        for (Loader.ModFile file : Loader.earlyModFiles()) {
+            jars.add(new ModJar(file.path(), file.modIds(), file.requiredIds(), file.clientRequiredIds()));
         }
         return jars;
     }

@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
- * A dedicated server constructs the @Mod class too. Forge links Initializer to find its constructor, and the verifier loads the
+ * A dedicated server constructs the @Mod class (ForgeEntry) too, which loads Initializer. Forge links Initializer to find its constructor, and the verifier loads the
  * types its methods hand around: a config-screen lambda returning a Screen stopped the server ("Attempted to load class
  * net/minecraft/client/gui/screens/Screen for invalid dist DEDICATED_SERVER", 2026-11-02). Initializer names no client type;
  * the client setup lives in ClientInitializer, called only on the client.
@@ -22,7 +22,8 @@ class InitializerDistTest {
     private static final List<String> CLIENT_ONLY = List.of(
             "net/minecraft/client/", "com/mojang/blaze3d/", "net/minecraftforge/client/", "org/lwjgl/");
     private static final Set<String> OWN_TYPES = Set.of(
-            "net/vulkanmod/Initializer", "net/vulkanmod/ClientInitializer", "net/vulkanmod/ServerInitializer", "net/vulkanmod/config/Config");
+            "net/vulkanmod/Initializer", "net/vulkanmod/ClientInitializer", "net/vulkanmod/ServerInitializer", "net/vulkanmod/config/Config",
+            "net/vulkanmod/loader/Loader");
 
     @Test
     void initializerNamesNoClientType() throws Exception {
@@ -32,7 +33,7 @@ class InitializerDistTest {
     // 2026-11-02: the dedicated server's half (Distant Horizons' world generation fixes) runs there, so it names no client type either
     @Test
     void serverSideClassesNameNoClientType() throws Exception {
-        for (String c : List.of("net/vulkanmod/ServerInitializer", "net/vulkanmod/visuals/dh/DhPresence", "net/vulkanmod/visuals/dh/DhWorldGenGuard",
+        for (String c : List.of("net/vulkanmod/ServerInitializer", "net/vulkanmod/forge/ForgeEntry", "net/vulkanmod/loader/Loader", "net/vulkanmod/visuals/dh/DhPresence", "net/vulkanmod/visuals/dh/DhWorldGenGuard",
                 "net/vulkanmod/visuals/dh/DhWorldGenIsolation", "net/vulkanmod/visuals/VisualsLog",
                 "net/vulkanmod/mixin/visuals/WorldGenRegionBlendingMixin", "net/vulkanmod/mixin/visuals/ServerChunkCacheDhIsolationMixin")) {
             assertEquals(List.of(), clientTypes(c + ".class"), c);

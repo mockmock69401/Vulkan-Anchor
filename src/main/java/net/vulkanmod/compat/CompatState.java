@@ -34,13 +34,10 @@ public final class CompatState {
 
     private static boolean computeExternalModsPresent() {
         try {
-            Class<?> modListClass = Class.forName("net.minecraftforge.fml.ModList");
-            Object modList = modListClass.getMethod("get").invoke(null);
-            Object mods = modListClass.getMethod("getMods").invoke(modList);
-            for (Object modInfo : (Iterable<?>) mods) {
-                Object idObj = modInfo.getClass().getMethod("getModId").invoke(modInfo);
-                String id = String.valueOf(idObj).toLowerCase();
-                if (!CORE_MOD_IDS.contains(id)) {
+            java.util.List<String> ids = net.vulkanmod.loader.Loader.modIds();
+            if (ids == null) return true;
+            for (String id : ids) {
+                if (!CORE_MOD_IDS.contains(id.toLowerCase())) {
                     return true;
                 }
             }

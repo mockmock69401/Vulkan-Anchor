@@ -3,7 +3,7 @@ package net.vulkanmod.mixin.render.vertex;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import net.minecraftforge.client.extensions.IForgeVertexConsumer;
+import net.vulkanmod.loader.ClientLoader;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.core.Vec3i;
 import org.joml.Matrix4f;
@@ -61,12 +61,12 @@ public interface VertexConsumerM {
                     b = brightness[k] * blue;
                 }
 
-                int light = ((IForgeVertexConsumer) this).applyBakedLighting(lights[k], byteBuffer);
+                int light = ClientLoader.bakedLight((VertexConsumer) this, lights[k], byteBuffer);
                 float u = byteBuffer.getFloat(16);
                 float v = byteBuffer.getFloat(20);
 
                 Vector4f vector4f = matrix4f.transform(new Vector4f(x, y, z, 1.0F));
-                ((IForgeVertexConsumer) this).applyBakedNormals(normal, byteBuffer, matrixEntry.normal());
+                ClientLoader.bakedNormal((VertexConsumer) this, normal, byteBuffer, matrixEntry.normal());
 
                 this.vertex(vector4f.x(), vector4f.y(), vector4f.z(), r, g, b, 1.0F, u, v, overlay, light, normal.x(), normal.y(), normal.z());
             }

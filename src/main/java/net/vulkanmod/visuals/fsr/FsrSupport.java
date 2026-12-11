@@ -114,7 +114,7 @@ public final class FsrSupport {
     private static Path cacheDir() {
         Path gameDir;
         try {
-            gameDir = net.minecraftforge.fml.loading.FMLPaths.GAMEDIR.get();
+            gameDir = net.vulkanmod.loader.Loader.gameDir();
         } catch (Throwable t) {
             gameDir = Path.of("").toAbsolutePath();
         }

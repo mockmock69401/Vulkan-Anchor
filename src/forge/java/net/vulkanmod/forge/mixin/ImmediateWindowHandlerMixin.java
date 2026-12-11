@@ -1,4 +1,4 @@
-package net.vulkanmod.mixin.compatibility.fml;
+package net.vulkanmod.forge.mixin;
 
 import net.minecraftforge.fml.loading.ImmediateWindowHandler;
 import org.spongepowered.asm.mixin.Mixin;

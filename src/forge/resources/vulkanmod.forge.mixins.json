@@ -5,7 +5,10 @@
   "compatibilityLevel": "JAVA_17",
   "refmap": "vulkanmod.refmap.json",
   "client": [
-    "ForgeModelBakerImplM"
+    "ForgeMinecraftMixin",
+    "ForgeModelBakerImplM",
+    "ForgeWindowMixin",
+    "ImmediateWindowHandlerMixin"
   ],
   "injectors": {
     "defaultRequire": 1

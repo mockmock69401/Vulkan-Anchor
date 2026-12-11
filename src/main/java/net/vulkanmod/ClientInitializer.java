@@ -1,14 +1,8 @@
 package net.vulkanmod;
 
-import net.minecraft.network.chat.Component;
-import net.minecraftforge.client.ConfigScreenHandler;
-import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
-import net.minecraftforge.fml.ModContainer;
-import net.minecraftforge.eventbus.api.IEventBus;
 import net.vulkanmod.config.Config;
 import net.vulkanmod.config.Platform;
 import net.vulkanmod.config.UpdateChecker;
-import net.vulkanmod.config.gui.VOptionScreen;
 import net.vulkanmod.config.video.VideoModeManager;
 import net.vulkanmod.visuals.config.VisualsConfig;
 import net.vulkanmod.visuals.config.VisualsSettingsPage;
@@ -27,7 +21,7 @@ import static net.vulkanmod.Initializer.LOGGER;
 public final class ClientInitializer {
 	private ClientInitializer() {}
 
-	static Config bootConfig() {
+	public static Config bootConfig() {
 		Config config;
 		try {
 			Platform.init();
@@ -41,16 +35,8 @@ public final class ClientInitializer {
 		return config;
 	}
 
-	static void register(IEventBus modEventBus, ModContainer modContainer) {
-		modEventBus.addListener(ClientInitializer::onInitializeClient);
-		//2026-10-29: Refueled's road markers off the road's depth (RoadMarkerLift)
-		modEventBus.addListener(net.vulkanmod.compat.render.RoadMarkerLift::onModifyBakingResult);
-		modContainer.registerExtensionPoint(ConfigScreenHandler.ConfigScreenFactory.class,
-				() -> new ConfigScreenHandler.ConfigScreenFactory(
-						(minecraft, parent) -> new VOptionScreen(Component.literal("VulkanMod Settings"), parent)));
-	}
-
-	private static void onInitializeClient(FMLClientSetupEvent event) {
+	/** The client's setup, once the loader has constructed the mods (Forge's FMLClientSetupEvent). */
+	public static void onInitializeClient() {
 		LOGGER.info("== VulkanMod ==");
 		VisualsConfig.load();
 		VisualsSettingsPage.register();

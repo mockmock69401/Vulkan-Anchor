@@ -1,9 +1,8 @@
 package net.vulkanmod.visuals.dev;
 
+import net.vulkanmod.loader.Loader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
-import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.event.TickEvent;
 import net.vulkanmod.visuals.vk.GlslForVulkan;
 import net.vulkanmod.visuals.vk.VkComputeProgram;
 import net.vulkanmod.visuals.vk.VkGraphicsProgram;
@@ -40,9 +39,7 @@ public final class ShaderHotReload {
         Path dir = ShaderSource.devDir();
         if (dir == null) return;
         LOGGER.info("Shader hot reload: reading shader files from {}", dir.toAbsolutePath());
-        MinecraftForge.EVENT_BUS.addListener((TickEvent.ClientTickEvent event) -> {
-            if (event.phase == TickEvent.Phase.END) tick(dir);
-        });
+        Loader.onClientTickEnd(() -> tick(dir));
     }
 
     /** Asks for a reload at the next tick's end (the pilot). */

@@ -4,8 +4,6 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.renderer.ShaderInstance;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
 import net.vulkanmod.interfaces.ShaderMixed;
 import net.vulkanmod.vulkan.Renderer;
 import net.vulkanmod.vulkan.VRenderSystem;
@@ -19,7 +17,6 @@ import org.joml.Matrix4f;
 
 import java.nio.ByteBuffer;
 
-@OnlyIn(Dist.CLIENT)
 public class VBO {
     private VertexBuffer vertexBuffer;
     private IndexBuffer indexBuffer;

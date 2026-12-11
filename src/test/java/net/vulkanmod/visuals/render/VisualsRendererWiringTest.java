@@ -240,8 +240,8 @@ class VisualsRendererWiringTest {
         assertTrue(refresh.contains("CompletableFuture.supplyAsync") && refresh.contains("VkPostProcess.updateCloudMap"), refresh.toString());
         assertTrue(post.lastIndexOf("FarClouds.set") > post.indexOf("CloudUniforms.compute"), post.toString());
         //P7h task 4 review: a dimension that draws its own clouds keeps them; a skipped or failed frame and a shutdown clear the flag
-        assertTrue(frame.contains("VisualsRenderer$OwnClouds.get"), frame.toString());
-        assertTrue(calls(SYSTEM + "$OwnClouds", "computeValue").contains("FarClouds.overrides"));
+        assertTrue(frame.contains("ClientLoader.drawsOwnClouds"), frame.toString());
+        assertTrue(calls("net/vulkanmod/loader/ClientLoader$OwnClouds", "computeValue").contains("FarClouds.overrides"));
         assertTrue(count(post, "FrameFlags.resetForSkippedPost") >= 3, post.toString());
         assertTrue(calls("net/vulkanmod/visuals/render/FrameFlags", "resetForSkippedPost").contains("FarClouds.set"));
         assertEquals("FrameFlags.resetForSkippedPost", calls(SYSTEM, "close").get(0), calls(SYSTEM, "close").toString());

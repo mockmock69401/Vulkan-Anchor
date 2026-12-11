@@ -12,13 +12,14 @@ import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.BiomeTags;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
-import net.minecraftforge.common.Tags;
+import net.vulkanmod.loader.Loader;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Vector4f;
@@ -312,15 +313,23 @@ public final class PackUniforms {
         });
         put("biome_category", category(here));
         put("temperature", biome.getBaseTemperature());
-        put("rainfall", biome.getModifiedClimateSettings().downfall());
+        put("rainfall", Loader.biomeDownfall(biome));
     }
+
+    /** The loader's common biome tags the categories ask for (Forge's forge:is_*, Fabric's c:*). */
+    private static final TagKey<Biome> LOADER_IS_MUSHROOM = Loader.biomeTag("is_mushroom", "mushroom");
+    private static final TagKey<Biome> LOADER_IS_SWAMP = Loader.biomeTag("is_swamp", "swamp");
+    private static final TagKey<Biome> LOADER_IS_DESERT = Loader.biomeTag("is_desert", "desert");
+    private static final TagKey<Biome> LOADER_IS_UNDERGROUND = Loader.biomeTag("is_underground", "underground");
+    private static final TagKey<Biome> LOADER_IS_SNOWY = Loader.biomeTag("is_snowy", "snowy");
+    private static final TagKey<Biome> LOADER_IS_PLAINS = Loader.biomeTag("is_plains", "plains");
 
     /** Iris's biome categories, in the order of their values (CAT_NONE 0 ... CAT_UNDERGROUND 18). */
     static final List<String> CATEGORIES = List.of("NONE", "TAIGA", "EXTREME_HILLS", "JUNGLE", "MESA", "PLAINS", "SAVANNA", "ICY",
             "THE_END", "BEACH", "FOREST", "OCEAN", "DESERT", "RIVER", "SWAMP", "MUSHROOM", "NETHER", "MOUNTAIN", "UNDERGROUND");
 
     /**
-     * A biome's category (an index of {@link #CATEGORIES}) from its tags, vanilla's and Forge's, so modded biomes tagged like
+     * A biome's category (an index of {@link #CATEGORIES}) from its tags, vanilla's and the loader's, so modded biomes tagged like
      * vanilla ones get theirs too. The tags are asked most particular first: a snowy taiga is a taiga, a windswept forest
      * extreme hills, a snowy plain icy.
      */
@@ -328,7 +337,7 @@ public final class PackUniforms {
         String name;
         if (b.is(BiomeTags.IS_NETHER)) name = "NETHER";
         else if (b.is(BiomeTags.IS_END)) name = "THE_END";
-        else if (b.is(Tags.Biomes.IS_MUSHROOM)) name = "MUSHROOM";
+        else if (b.is(LOADER_IS_MUSHROOM)) name = "MUSHROOM";
         else if (b.is(BiomeTags.IS_OCEAN)) name = "OCEAN";
         else if (b.is(BiomeTags.IS_RIVER)) name = "RIVER";
         else if (b.is(BiomeTags.IS_BEACH)) name = "BEACH";
@@ -336,14 +345,14 @@ public final class PackUniforms {
         else if (b.is(BiomeTags.IS_JUNGLE)) name = "JUNGLE";
         else if (b.is(BiomeTags.IS_SAVANNA)) name = "SAVANNA";
         else if (b.is(BiomeTags.IS_TAIGA)) name = "TAIGA";
-        else if (b.is(Tags.Biomes.IS_SWAMP)) name = "SWAMP";
-        else if (b.is(Tags.Biomes.IS_DESERT)) name = "DESERT";
-        else if (b.is(Tags.Biomes.IS_UNDERGROUND)) name = "UNDERGROUND";
+        else if (b.is(LOADER_IS_SWAMP)) name = "SWAMP";
+        else if (b.is(LOADER_IS_DESERT)) name = "DESERT";
+        else if (b.is(LOADER_IS_UNDERGROUND)) name = "UNDERGROUND";
         else if (b.is(BiomeTags.IS_HILL)) name = "EXTREME_HILLS";
         else if (b.is(BiomeTags.IS_MOUNTAIN)) name = "MOUNTAIN";
         else if (b.is(BiomeTags.IS_FOREST)) name = "FOREST";
-        else if (b.is(Tags.Biomes.IS_SNOWY)) name = "ICY";
-        else if (b.is(Tags.Biomes.IS_PLAINS)) name = "PLAINS";
+        else if (b.is(LOADER_IS_SNOWY)) name = "ICY";
+        else if (b.is(LOADER_IS_PLAINS)) name = "PLAINS";
         else name = "NONE";
         return CATEGORIES.indexOf(name);
     }

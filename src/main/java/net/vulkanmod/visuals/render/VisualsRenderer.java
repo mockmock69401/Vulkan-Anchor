@@ -3,7 +3,6 @@ package net.vulkanmod.visuals.render;
 import net.vulkanmod.visuals.dev.FrameRecorder;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.NativeImage;
-import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.DimensionSpecialEffects;
@@ -16,7 +15,7 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
-import net.minecraftforge.client.extensions.IForgeDimensionSpecialEffects;
+import net.vulkanmod.loader.ClientLoader;
 import net.vulkanmod.mixin.visuals.LevelRendererTicksAccessor;
 import net.vulkanmod.visuals.Visuals;
 import net.vulkanmod.visuals.VisualsLog;
@@ -828,17 +827,6 @@ public final class VisualsRenderer {
         }
     }
 
-    /** P7h task 4 review: a dimension whose effects draw their own clouds through Forge's hook keeps them; the far clouds stay off there. */
-    private static final class OwnClouds extends ClassValue<Boolean> {
-        @Override
-        protected Boolean computeValue(Class<?> type) {
-            return FarClouds.overrides(type, IForgeDimensionSpecialEffects.class, "renderClouds", ClientLevel.class, int.class, float.class,
-                    PoseStack.class, double.class, double.class, double.class, Matrix4f.class);
-        }
-    }
-
-    private static final OwnClouds OWN_CLOUDS = new OwnClouds();
-
     /**
      * P7h design 3.3, 3.5: vanilla's cloud layer this frame; null when the dimension has none or draws its own. 2026-11-19 (the user, in the
      * Tensura pack: no clouds ever appeared): the far clouds setting alone turns them on or off. Until then vanilla's Clouds option off
@@ -848,7 +836,7 @@ public final class VisualsRenderer {
         try {
             DimensionSpecialEffects effects = level.effects();
             float height = effects.getCloudHeight();
-            if (Float.isNaN(height) || OWN_CLOUDS.get(effects.getClass())) return null;
+            if (Float.isNaN(height) || ClientLoader.drawsOwnClouds(level)) return null;  // P7h task 4 review: a dimension that draws its own clouds keeps them
             int ticks = ((LevelRendererTicksAccessor) Minecraft.getInstance().levelRenderer).visuals$getTicks();
             Vec3 colour = level.getCloudColor(partialTick);
             float[] offset = CloudMath.offset(cameraX, cameraZ, ticks, partialTick);

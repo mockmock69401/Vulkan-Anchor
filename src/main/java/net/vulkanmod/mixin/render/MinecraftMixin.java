@@ -126,23 +126,6 @@ public class MinecraftMixin {
         SpriteUtil.setDoUpload(j == n);
     }
 
-    /**
-     * 2026-11-30 (audit): a failing external listener of the client tick events (ExternalClientFaultBoundary's list) is contained at the
-     * event, so vanilla's tick body (the GUI, the game mode and its connection, the level and its entities) still runs. Caught only
-     * around the whole tick (guardClientTick, kept for failures from elsewhere), a throw from the start event cut every tick short.
-     */
-    @Redirect(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraftforge/event/ForgeEventFactory;onPreClientTick()V", remap = false),
-            require = 0)
-    private void vulkanmod$guardPreClientTick() {
-        ExternalClientFaultBoundary.runGuarded(net.minecraftforge.event.ForgeEventFactory::onPreClientTick, "client tick start event");
-    }
-
-    @Redirect(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraftforge/event/ForgeEventFactory;onPostClientTick()V", remap = false),
-            require = 0)
-    private void vulkanmod$guardPostClientTick() {
-        ExternalClientFaultBoundary.runGuarded(net.minecraftforge.event.ForgeEventFactory::onPostClientTick, "client tick end event");
-    }
-
     @Redirect(method = "runTick", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;tick()V"))
     private void guardClientTick(Minecraft instance) {
         long tickStart = net.vulkanmod.visuals.dev.FrameRecorder.ON ? System.nanoTime() : 0;

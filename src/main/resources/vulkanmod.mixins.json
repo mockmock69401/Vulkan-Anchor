@@ -164,7 +164,6 @@
     "optimization.StateHolderMixin",
     "optimization.HolderReferenceMixin",
     "voxel.VoxelShapeMixin",
-    "compatibility.fml.ImmediateWindowHandlerMixin",
 
     "visuals.LightTextureAccessor",
     "visuals.LevelRendererWeatherInvoker",

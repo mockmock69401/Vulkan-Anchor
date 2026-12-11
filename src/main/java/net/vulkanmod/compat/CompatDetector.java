@@ -1,6 +1,5 @@
 package net.vulkanmod.compat;
 
-import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class CompatDetector {
@@ -15,12 +14,8 @@ public class CompatDetector {
 
     private static boolean checkModLoadedReflective(String modId) {
         try {
-
-            Class<?> modListClass = Class.forName("net.minecraftforge.fml.ModList");
-            Object modList = modListClass.getMethod("get").invoke(null);
-            return (boolean) modListClass.getMethod("isLoaded", String.class).invoke(modList, modId);
+            return net.vulkanmod.loader.Loader.isModLoaded(modId);
         } catch (Throwable t) {
-
             return false;
         }
     }
@@ -33,19 +28,10 @@ public class CompatDetector {
 
     private static String getModVersionReflective(String modId) {
         try {
-            Class<?> modListClass = Class.forName("net.minecraftforge.fml.ModList");
-            Object modList = modListClass.getMethod("get").invoke(null);
-            Optional<?> modContainerOpt = (Optional<?>) modListClass.getMethod("getModContainerById", String.class).invoke(modList, modId);
-            if (modContainerOpt.isPresent()) {
-                Object modContainer = modContainerOpt.get();
-                Object modInfo = modContainer.getClass().getMethod("getModInfo").invoke(modContainer);
-                Object versionObj = modInfo.getClass().getMethod("getVersion").invoke(modInfo);
-                return versionObj.toString();
-            }
+            return net.vulkanmod.loader.Loader.modVersion(modId).orElse("UNKNOWN");
         } catch (Throwable t) {
-
+            return "UNKNOWN";
         }
-        return "UNKNOWN";
     }
 }
 

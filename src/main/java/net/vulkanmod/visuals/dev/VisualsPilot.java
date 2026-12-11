@@ -17,10 +17,8 @@ import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
-import net.minecraftforge.client.ClientCommandHandler;
-import net.minecraftforge.client.event.ViewportEvent;
-import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.event.TickEvent;
+import net.vulkanmod.loader.ClientLoader;
+import net.vulkanmod.loader.Loader;
 import net.vulkanmod.visuals.VisualsLog;
 import net.vulkanmod.visuals.config.VisualsConfig;
 import net.vulkanmod.visuals.vk.VkGpuTimer;
@@ -98,15 +96,11 @@ public final class VisualsPilot {
     /** Registers the pilot's hooks when the property names a script; does nothing otherwise. */
     public static void install() {
         if (System.getProperty(PROPERTY) == null) return;
-        MinecraftForge.EVENT_BUS.addListener((TickEvent.ClientTickEvent event) -> {
-            if (event.phase == TickEvent.Phase.END) tick();
-        });
-        MinecraftForge.EVENT_BUS.addListener((ViewportEvent.ComputeCameraAngles event) -> cameraAngles(event));
-        MinecraftForge.EVENT_BUS.addListener((ViewportEvent.ComputeFov event) -> computeFov(event));
-        MinecraftForge.EVENT_BUS.addListener((TickEvent.RenderTickEvent event) -> {
-            if (event.phase == TickEvent.Phase.START) glideFrame();
-            if (event.phase == TickEvent.Phase.END) renderTick();
-        });
+        Loader.onClientTickEnd(VisualsPilot::tick);
+        ClientLoader.onCameraYaw(VisualsPilot::cameraYaw);
+        ClientLoader.onConfiguredFov(VisualsPilot::configuredFov);
+        ClientLoader.onRenderTickStart(VisualsPilot::glideFrame);
+        ClientLoader.onRenderTickEnd(VisualsPilot::renderTick);
     }
 
     /** Every frame before the level renders: the camera's place on the glide's line. */
@@ -133,16 +127,16 @@ public final class VisualsPilot {
     }
 
     /** Every frame: the spin's turn so far added to the camera's yaw. */
-    static void cameraAngles(ViewportEvent.ComputeCameraAngles event) {
+    static double cameraYaw(double yaw) {
         double rate = spinRate;
-        if (rate == 0) return;
-        event.setYaw((float) (event.getYaw() + rate * (System.nanoTime() - spinStart) / 1e9));
+        if (rate == 0) return yaw;
+        return (float) (yaw + rate * (System.nanoTime() - spinStart) / 1e9);
     }
 
     /** Every frame: the zoom's field of view in place of the game's, when set. */
-    static void computeFov(ViewportEvent.ComputeFov event) {
+    static double configuredFov(double gameFov) {
         double fov = zoomFov;
-        if (fov > 0 && event.usedConfiguredFov()) event.setFOV(fov);
+        return fov > 0 ? fov : gameFov;
     }
 
     private final List<String> lines;
@@ -262,7 +256,7 @@ public final class VisualsPilot {
                 }
                 case "ccmd" -> {
                     if (mc.player == null) return -1;
-                    if (!ClientCommandHandler.runCommand(arg)) VisualsLog.warn("Visuals pilot: not a client command: " + arg);
+                    if (!ClientLoader.runClientCommand(arg)) VisualsLog.warn("Visuals pilot: not a client command: " + arg);
                     return 1;
                 }
                 case "lang" -> {
@@ -293,7 +287,7 @@ public final class VisualsPilot {
                         return 0;
                     }
                     if (line.command().equals("key")) {
-                        KeyMapping.click(mapping.getKey());
+                        KeyMapping.click(ClientLoader.boundKey(mapping));
                     } else {
                         mapping.setDown(a.length > 1 && a[1].equals("on"));
                     }
