@@ -37,6 +37,7 @@
     "ponder.ContraptionLightMixin",
     "fragmentum.DeferredValueMixin",
     "obe.BlockEntityTypeWarningMixin",
+    "botania.WornItemsPerTickMixin",
     "reforged.QuickPlayJoinMixin",
     "reforged.RenderedBufferAccessor",
     "reforged.BufferUploaderReleaseMixin",

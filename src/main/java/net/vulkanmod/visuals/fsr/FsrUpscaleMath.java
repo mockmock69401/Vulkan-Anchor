@@ -23,6 +23,8 @@ public final class FsrUpscaleMath {
 
     /** The highest setting value (Performance). */
     public static final int MODE_MAX = Mode.PERFORMANCE.ordinal();
+    //Mode.values() copies its array on every call, and mode() is asked several times a frame (2026-12-11)
+    private static final Mode[] MODES = Mode.values();
     /** ffxFsr3UpscalerGetJitterPhaseCount's base: 8 phases at 1x, times the area ratio. */
     static final float BASE_PHASE_COUNT = 8f;
 
@@ -31,7 +33,7 @@ public final class FsrUpscaleMath {
 
     /** The mode of a setting value; out of range values clamp. */
     public static Mode mode(int setting) {
-        return Mode.values()[Math.max(0, Math.min(MODE_MAX, setting))];
+        return MODES[Math.max(0, Math.min(MODE_MAX, setting))];
     }
 
     /** The render size for a display of width x height: each dimension divided by the mode's ratio, rounded down, at least 1. */

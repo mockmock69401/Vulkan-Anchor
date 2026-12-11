@@ -24,7 +24,8 @@ public final class CompatGate {
             Map.entry("tclayer.", "tclayer"),
             Map.entry("ponder.", "ponder"),
             Map.entry("fragmentum.", "fragmentum"),
-            Map.entry("obe.", "obe")
+            Map.entry("obe.", "obe"),
+            Map.entry("botania.", "botania")
     );
 
     /** Forge only: hooks on Forge's ShaderInstance constructor, and fixes for Forge-only mods. */
@@ -33,10 +34,10 @@ public final class CompatGate {
 
     /**
      * Fabric only: the same hooks on vanilla's constructor, and fixes checked only against these mods' Fabric builds (2026-12-11,
-     * Prominence II: TCLayer, Ponder in Create 6.0.8.1, fragmentum, OBE).
+     * Prominence II: TCLayer, Ponder in Create 6.0.8.1, fragmentum, OBE, Botania's Trinkets integration).
      */
     private static final java.util.List<String> FABRIC_ONLY = java.util.List.of("reforged.LegacyShaderRegisterVanillaMixin",
-            "tclayer.", "ponder.", "fragmentum.", "obe.");
+            "tclayer.", "ponder.", "fragmentum.", "obe.", "botania.");
 
     /**
      * Not on Fabric until checked there (FABRIC_1.20.1_PLAN.md, Phase 5): fixes for mods whose Fabric builds may differ in the

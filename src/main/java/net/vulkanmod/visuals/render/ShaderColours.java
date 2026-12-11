@@ -107,7 +107,9 @@ public final class ShaderColours {
         }
     }
 
-    public static final int COUNT = Colour.values().length;
+    //Colour.values() copies its array on every call; before DEFAULT, whose constructor reads it
+    private static final Colour[] COLOURS = Colour.values();
+    public static final int COUNT = COLOURS.length;
     //before DEFAULT: its constructor's tints are clones of it
     private static final float[] ONE = {1, 1, 1};
     /** Every colour at its default (every tint exactly 1). */
@@ -122,7 +124,7 @@ public final class ShaderColours {
         this.rgb = rgb;
         this.tints = new float[COUNT][];
         boolean all = true;
-        for (Colour c : Colour.values()) {
+        for (Colour c : COLOURS) {
             this.tints[c.ordinal()] = tint(rgb[c.ordinal()], c.defaultRgb);
             all &= (rgb[c.ordinal()] & 0xFFFFFF) == c.defaultRgb;
         }
@@ -141,10 +143,28 @@ public final class ShaderColours {
         return made;
     }
 
+    /**
+     * The config's colours: as of(config.colours()), but the defaults and the last instance are matched against the config in place,
+     * so a frame whose colours did not change allocates nothing (2026-12-11: PostProcessSettings.from runs several times a frame).
+     */
+    public static ShaderColours of(net.vulkanmod.visuals.config.VisualsConfig config) {
+        if (matches(DEFAULT, config)) return DEFAULT;
+        ShaderColours l = last;
+        if (matches(l, config)) return l;
+        return of(config.colours());
+    }
+
+    private static boolean matches(ShaderColours s, net.vulkanmod.visuals.config.VisualsConfig config) {
+        for (Colour c : COLOURS) {
+            if ((config.colour(c) & 0xFFFFFF) != s.rgb[c.ordinal()]) return false;
+        }
+        return true;
+    }
+
     /** The defaults in Colour order. */
     public static int[] defaults() {
         int[] v = new int[COUNT];
-        for (Colour c : Colour.values()) v[c.ordinal()] = c.defaultRgb;
+        for (Colour c : COLOURS) v[c.ordinal()] = c.defaultRgb;
         return v;
     }
 

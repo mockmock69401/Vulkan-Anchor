@@ -13,6 +13,10 @@ import java.util.Arrays;
 public final class ParticleStyles {
     public static final ParticleStyles DEFAULT = new ParticleStyles(new int[ParticleEffect.values().length], filled(1), filled(1), filled(1));
 
+    //ParticleEffect.values() copies its array on every call
+    private static final ParticleEffect[] EFFECTS = ParticleEffect.values();
+    private static volatile ParticleStyles last = DEFAULT;
+
     private final int[] types;
     private final float[] sizes, amounts, brightness;
 
@@ -29,19 +33,57 @@ public final class ParticleStyles {
         return a;
     }
 
+    /**
+     * The config's styles. 2026-12-11: the defaults and the last instance are matched against the config in place first, so a frame
+     * whose styles did not change allocates nothing (PostProcessSettings.from runs several times a frame).
+     */
     public static ParticleStyles of(VisualsConfig c) {
-        int n = ParticleEffect.values().length;
+        if (matches(DEFAULT, c)) return DEFAULT;
+        ParticleStyles l = last;
+        if (matches(l, c)) return l;
+        int n = EFFECTS.length;
         int[] types = new int[n];
         float[] sizes = new float[n], amounts = new float[n], brightness = new float[n];
-        for (ParticleEffect e : ParticleEffect.values()) {
+        for (ParticleEffect e : EFFECTS) {
             int i = e.ordinal();
-            types[i] = Math.max(0, Math.min(e.typeMax(), e.get(c, ParticleEffect.Part.TYPE)));
-            sizes[i] = Math.max(ParticleEffect.SIZE_MIN, Math.min(ParticleEffect.SIZE_MAX, e.get(c, ParticleEffect.Part.SIZE))) / 100f;
-            amounts[i] = Math.max(0, Math.min(ParticleEffect.AMOUNT_MAX, e.get(c, ParticleEffect.Part.AMOUNT))) / 100f;
-            brightness[i] = Math.max(0, Math.min(ParticleEffect.BRIGHTNESS_MAX, e.get(c, ParticleEffect.Part.BRIGHTNESS))) / 100f;
+            types[i] = type(e, c);
+            sizes[i] = size(e, c);
+            amounts[i] = amount(e, c);
+            brightness[i] = brightness(e, c);
         }
         ParticleStyles s = new ParticleStyles(types, sizes, amounts, brightness);
-        return s.equals(DEFAULT) ? DEFAULT : s;
+        if (s.equals(DEFAULT)) return DEFAULT;
+        last = s;
+        return s;
+    }
+
+    private static boolean matches(ParticleStyles s, VisualsConfig c) {
+        for (ParticleEffect e : EFFECTS) {
+            int i = e.ordinal();
+            //as Arrays.equals compares floats
+            if (s.types[i] != type(e, c) || Float.floatToIntBits(s.sizes[i]) != Float.floatToIntBits(size(e, c))
+                    || Float.floatToIntBits(s.amounts[i]) != Float.floatToIntBits(amount(e, c))
+                    || Float.floatToIntBits(s.brightness[i]) != Float.floatToIntBits(brightness(e, c))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static int type(ParticleEffect e, VisualsConfig c) {
+        return Math.max(0, Math.min(e.typeMax(), e.get(c, ParticleEffect.Part.TYPE)));
+    }
+
+    private static float size(ParticleEffect e, VisualsConfig c) {
+        return Math.max(ParticleEffect.SIZE_MIN, Math.min(ParticleEffect.SIZE_MAX, e.get(c, ParticleEffect.Part.SIZE))) / 100f;
+    }
+
+    private static float amount(ParticleEffect e, VisualsConfig c) {
+        return Math.max(0, Math.min(ParticleEffect.AMOUNT_MAX, e.get(c, ParticleEffect.Part.AMOUNT))) / 100f;
+    }
+
+    private static float brightness(ParticleEffect e, VisualsConfig c) {
+        return Math.max(0, Math.min(ParticleEffect.BRIGHTNESS_MAX, e.get(c, ParticleEffect.Part.BRIGHTNESS))) / 100f;
     }
 
     public int type(ParticleEffect e) {

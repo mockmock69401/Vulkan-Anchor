@@ -121,16 +121,20 @@ public final class VanillaParticles {
         return (m.group().ordinal() + 1) | (m.shape().ordinal() << SHAPE_SHIFT);
     }
 
+    //values() copies its array on every call; these two are asked per particle (2026-12-11)
+    private static final Group[] GROUPS = Group.values();
+    private static final Shape[] SHAPES = Shape.values();
+
     /** The tag's group, or null for 0. */
     public static Group group(int tag) {
         int g = tag & GROUP_MASK;
-        return g == 0 || g > Group.values().length ? null : Group.values()[g - 1];
+        return g == 0 || g > GROUPS.length ? null : GROUPS[g - 1];
     }
 
     /** The tag's realistic shape (SPRITE when it has none). */
     public static Shape shape(int tag) {
         int s = (tag >> SHAPE_SHIFT) & 0xF;
-        return s < Shape.values().length ? Shape.values()[s] : Shape.SPRITE;
+        return s < SHAPES.length ? SHAPES[s] : Shape.SPRITE;
     }
 
     /** The listed ids, for the tests. */

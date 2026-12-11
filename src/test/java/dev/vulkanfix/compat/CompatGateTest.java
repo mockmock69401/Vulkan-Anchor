@@ -75,7 +75,7 @@ class CompatGateTest {
         assertTrue(CompatGate.shouldApply("prominent.TitleCardLayoutMixin", all, "fabric"));
         assertTrue(CompatGate.shouldApply("prominentsettings.VideoPageMixin", all, "fabric"));
         for (String fix : new String[]{"tclayer.GroupInfoFilterMixin", "ponder.ContraptionLightMixin", "fragmentum.DeferredValueMixin",
-                "obe.BlockEntityTypeWarningMixin"}) {
+                "obe.BlockEntityTypeWarningMixin", "botania.WornItemsPerTickMixin"}) {
             assertTrue(CompatGate.shouldApply(fix, all, "fabric"), fix);
             assertFalse(CompatGate.shouldApply(fix, all, "forge"), fix + ": checked on Fabric only");
         }
