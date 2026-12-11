@@ -102,6 +102,10 @@ public final class ClientLoader {
         }
     }
 
+    /** After LevelRendererMixin has set the terrain up in place of setupRender: nothing on Forge (no event there). */
+    public static void afterTerrainSetup(net.minecraft.client.renderer.LevelRenderer levelRenderer, net.minecraft.client.renderer.culling.Frustum frustum) {
+    }
+
     /** A baked quad's vertex light as the consumer takes it (Forge lets a consumer add the quad's own light). */
     public static int bakedLight(VertexConsumer consumer, int light, ByteBuffer vertex) {
         return ((IForgeVertexConsumer) consumer).applyBakedLighting(light, vertex);

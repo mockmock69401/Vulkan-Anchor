@@ -95,6 +95,8 @@ public abstract class LevelRendererMixin {
     @Inject(method = "setupRender", at = @At("HEAD"), cancellable = true)
     private void setupRender(Camera camera, Frustum frustum, boolean isCapturedFrustum, boolean spectator, CallbackInfo ci) {
         this.worldRenderer.setupRenderer(camera, frustum, isCapturedFrustum, spectator);
+        //The loader's after-setup hook, which the cancel skips (Fabric API's WorldRenderEvents.AFTER_SETUP)
+        net.vulkanmod.loader.ClientLoader.afterTerrainSetup((LevelRenderer) (Object) this, frustum);
         ci.cancel();
     }
 

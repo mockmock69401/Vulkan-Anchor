@@ -118,6 +118,33 @@ public final class ClientLoader {
         return DimensionRenderingRegistry.getCloudRenderer(level.dimension()) != null;
     }
 
+    private static java.lang.reflect.Field worldRenderContext;
+    private static boolean noWorldRenderContext;
+
+    /**
+     * After LevelRendererMixin has set the terrain up in place of setupRender: Fabric API's WorldRenderEvents.AFTER_SETUP, which its own
+     * hook at the end of setupRender fires and the takeover skips. The event's context is the one Fabric API keeps on the LevelRenderer
+     * (its WorldRendererMixin's field "context"), with the frame's frustum, as Fabric API sets it.
+     */
+    public static void afterTerrainSetup(net.minecraft.client.renderer.LevelRenderer levelRenderer, net.minecraft.client.renderer.culling.Frustum frustum) {
+        if (noWorldRenderContext) return;
+        Object context;
+        try {
+            if (worldRenderContext == null) {
+                worldRenderContext = net.minecraft.client.renderer.LevelRenderer.class.getDeclaredField("context");
+                worldRenderContext.setAccessible(true);
+            }
+            context = worldRenderContext.get(levelRenderer);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            noWorldRenderContext = true;
+            net.vulkanmod.Initializer.LOGGER.warn("Fabric API's world render context not found; WorldRenderEvents.AFTER_SETUP is not fired", e);
+            return;
+        }
+        if (!(context instanceof net.fabricmc.fabric.impl.client.rendering.WorldRenderContextImpl impl)) return;
+        impl.setFrustum(frustum);
+        net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents.AFTER_SETUP.invoker().afterSetup(impl);
+    }
+
     /** A baked quad's vertex light as the consumer takes it: vanilla's, the light given. */
     public static int bakedLight(VertexConsumer consumer, int light, ByteBuffer vertex) {
         return light;
