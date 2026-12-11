@@ -64,8 +64,10 @@ class CompatGateTest {
         assertFalse(CompatGate.shouldApply("reforged.ShaderInstancePathsMixin", all, "fabric"));
         assertTrue(CompatGate.shouldApply("reforged.LegacyShaderRegisterVanillaMixin", all, "fabric"));
         assertTrue(CompatGate.shouldApply("reforged.BufferUploaderDrawMixin", all, "fabric"));
-        assertFalse(CompatGate.shouldApply("xaero.minimap.MinimapFramebufferLayoutMixin", all, "fabric"));
+        assertTrue(CompatGate.shouldApply("xaero.minimap.MinimapFramebufferLayoutMixin", all, "fabric"));
+        assertTrue(CompatGate.shouldApply("xaero.worldmap.WorldMapFramebufferLayoutMixin", all, "fabric"));
         assertTrue(CompatGate.shouldApply("xaero.minimap.MinimapFramebufferLayoutMixin", all, "forge"));
+        assertFalse(CompatGate.shouldApply("iceberg.CustomItemRendererMixin", all, "fabric"));
         assertFalse(CompatGate.shouldApply("gnetum.MainTargetHudMixin", all, "fabric"));
         assertTrue(CompatGate.shouldApply("aaaparticles.NativeLibraryGuardMixin", all, "fabric"));
         assertTrue(CompatGate.shouldApply("fancymenu.SmoothImageRectFallbackMixin", all, "fabric"));
