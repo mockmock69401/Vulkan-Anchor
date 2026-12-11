@@ -19,7 +19,7 @@ public abstract class LevelRendererPackSkyMixin {
     @Inject(method = "renderSky", at = @At("HEAD"), cancellable = true)
     private void vulkananchor$packSky(PoseStack poseStack, Matrix4f projection, float partialTick, Camera camera, boolean thickFog,
                                       Runnable setupFog, CallbackInfo ci) {
-        if (!PackSky.takes(camera)) return;
+        if (net.vulkanmod.loader.ClientLoader.levelDrawsOwnSky() || !PackSky.takes(camera)) return;
         PackSky.build(camera, partialTick);
         ci.cancel();
     }

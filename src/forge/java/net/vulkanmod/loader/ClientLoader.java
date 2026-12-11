@@ -102,6 +102,22 @@ public final class ClientLoader {
         }
     }
 
+    /**
+     * Whether the current level's dimension draws its own sky, weather or clouds in place of vanilla's, so the visuals leave vanilla's
+     * method to it. On Forge the dimension effects' hooks run inside vanilla's methods and are not asked here (false).
+     */
+    public static boolean levelDrawsOwnSky() {
+        return false;
+    }
+
+    public static boolean levelDrawsOwnWeather() {
+        return false;
+    }
+
+    public static boolean levelDrawsOwnClouds() {
+        return false;
+    }
+
     /** After LevelRendererMixin has set the terrain up in place of setupRender: nothing on Forge (no event there). */
     public static void afterTerrainSetup(net.minecraft.client.renderer.LevelRenderer levelRenderer, net.minecraft.client.renderer.culling.Frustum frustum) {
     }

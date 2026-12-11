@@ -29,6 +29,7 @@ public abstract class LevelRendererCloudsMixin {
     @Inject(method = "renderClouds", at = @At("HEAD"), cancellable = true)
     private void visuals$farClouds(PoseStack poseStack, Matrix4f projection, float partialTick, double camX, double camY, double camZ, CallbackInfo ci) {
         this.visuals$faded = false;
+        if (net.vulkanmod.loader.ClientLoader.levelDrawsOwnClouds()) return;
         if (FarClouds.replacesVanilla() || net.vulkanmod.visuals.shaderpack.PackRuntime.hidesVanillaClouds()) {
             ci.cancel();
             return;

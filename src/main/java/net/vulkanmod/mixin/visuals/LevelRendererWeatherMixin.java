@@ -23,6 +23,7 @@ public abstract class LevelRendererWeatherMixin {
     @Inject(method = "renderSnowAndRain", at = @At("HEAD"), cancellable = true)
     private void visuals$deferWeather(LightTexture lightTexture, float partialTick, double camX, double camY, double camZ, CallbackInfo ci) {
         // 2026-12-09: a running shader pack draws them with its gbuffers_weather after its water (PackEntityCapture keeps them)
+        if (net.vulkanmod.loader.ClientLoader.levelDrawsOwnWeather()) return;
         if (net.vulkanmod.visuals.shaderpack.PackRuntime.drawsWeather()) {
             net.vulkanmod.visuals.shaderpack.PackEntityCapture.openPhase(net.vulkanmod.visuals.shaderpack.PackEntityCapture.WEATHER, true);
             return;

@@ -118,6 +118,25 @@ public final class ClientLoader {
         return DimensionRenderingRegistry.getCloudRenderer(level.dimension()) != null;
     }
 
+    /**
+     * Whether the current level's dimension draws its own sky, weather or clouds (a renderer registered with Fabric API's
+     * DimensionRenderingRegistry), so the visuals' takeovers at the start of vanilla's methods leave them to Fabric API's hooks.
+     */
+    public static boolean levelDrawsOwnSky() {
+        net.minecraft.client.multiplayer.ClientLevel level = net.minecraft.client.Minecraft.getInstance().level;
+        return level != null && DimensionRenderingRegistry.getSkyRenderer(level.dimension()) != null;
+    }
+
+    public static boolean levelDrawsOwnWeather() {
+        net.minecraft.client.multiplayer.ClientLevel level = net.minecraft.client.Minecraft.getInstance().level;
+        return level != null && DimensionRenderingRegistry.getWeatherRenderer(level.dimension()) != null;
+    }
+
+    public static boolean levelDrawsOwnClouds() {
+        net.minecraft.client.multiplayer.ClientLevel level = net.minecraft.client.Minecraft.getInstance().level;
+        return level != null && drawsOwnClouds(level);
+    }
+
     private static java.lang.reflect.Field worldRenderContext;
     private static boolean noWorldRenderContext;
 
