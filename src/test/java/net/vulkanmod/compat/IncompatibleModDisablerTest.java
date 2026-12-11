@@ -200,6 +200,43 @@ class IncompatibleModDisablerTest {
         assertTrue(IncompatibleModDisabler.NestedJarIndex.read(mods).isEmpty());
     }
 
+    // 2026-12-11 (Prominence II on Fabric): a jar the loader holds open cannot be renamed on Windows; it is left for the game's exit
+    @Test
+    void aJarHeldOpenIsLeftForTheGamesExitOnWindows() throws IOException {
+        org.junit.jupiter.api.Assumptions.assumeTrue(java.io.File.separatorChar == '\\', "Windows keeps an open file from being renamed");
+        ModJar sodium = jar("sodium.jar", Set.of("sodium"), Set.of());
+        try (var held = new java.io.FileInputStream(sodium.path().toFile())) {
+            Outcome outcome = IncompatibleModDisabler.disable(List.of(sodium), Set.of("sodium"));
+            assertEquals(List.of("sodium.jar"), outcome.disabled());
+            assertEquals(List.of(sodium.path()), outcome.atExit());
+            assertTrue(outcome.failed().isEmpty());
+            assertTrue(Files.exists(sodium.path()));
+            assertTrue(IncompatibleModDisabler.message(outcome, false).contains("renamed once it has closed"));
+            Outcome none = outcome.atExitFailed();
+            assertEquals(List.of("sodium.jar"), none.failed());
+            assertTrue(none.disabled().isEmpty());
+        }
+    }
+
+    // The helper's script renames as the disabler does, without overwriting an older .disabled copy
+    @Test
+    void theExitHelpersScriptRenamesWithoutOverwriting() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(java.io.File.separatorChar == '\\', "the helper is PowerShell");
+        Path a = Files.writeString(mods.resolve("it's sodium.jar"), "jar");
+        Files.writeString(mods.resolve("it's sodium.jar.disabled"), "older");
+        Path b = Files.writeString(mods.resolve("iris.jar"), "jar");
+        Process ended = new ProcessBuilder("cmd.exe", "/c", "exit").start();
+        ended.waitFor();
+        String script = RenameAtExit.script(ended.pid(), List.of(a, b));
+        Process p = new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand",
+                java.util.Base64.getEncoder().encodeToString(script.getBytes(java.nio.charset.StandardCharsets.UTF_16LE))).inheritIO().start();
+        assertEquals(0, p.waitFor());
+        assertFalse(Files.exists(a));
+        assertEquals("older", Files.readString(mods.resolve("it's sodium.jar.disabled")));
+        assertEquals("jar", Files.readString(mods.resolve("it's sodium.jar.1.disabled")));
+        assertTrue(Files.exists(mods.resolve("iris.jar.disabled")));
+    }
+
     @Test
     void theKeepListIgnoresCommentsBlanksAndCase() throws IOException {
         Path keep = Files.writeString(mods.resolve(IncompatibleModDisabler.KEEP_FILE), "# mine\n\n  Flerovium \n");

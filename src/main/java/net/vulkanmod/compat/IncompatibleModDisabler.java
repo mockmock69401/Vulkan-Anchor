@@ -47,9 +47,25 @@ public final class IncompatibleModDisabler {
      * {@code dependents} are still enabled and require a turned-off mod on both sides (they may add blocks to the world, so they
      * are left to the player).
      */
-    record Outcome(List<String> disabled, List<String> addons, List<String> failed, List<String> notRenamable, List<String> dependents) {
+    record Outcome(List<String> disabled, List<String> addons, List<String> failed, List<String> notRenamable, List<String> dependents,
+                   List<Path> atExit) {
         Outcome(List<String> disabled, List<String> failed, List<String> notRenamable, List<String> dependents) {
             this(disabled, List.of(), failed, notRenamable, dependents);
+        }
+
+        Outcome(List<String> disabled, List<String> addons, List<String> failed, List<String> notRenamable, List<String> dependents) {
+            this(disabled, addons, failed, notRenamable, dependents, List.of());
+        }
+
+        /** As this outcome when the renames left for the game's exit cannot be arranged: those jars count as failed. */
+        Outcome atExitFailed() {
+            Set<String> names = new HashSet<>();
+            for (Path p : atExit) names.add(p.getFileName().toString());
+            List<String> d = new ArrayList<>(disabled), a = new ArrayList<>(addons), f = new ArrayList<>(failed);
+            d.removeAll(names);
+            a.removeAll(names);
+            f.addAll(names);
+            return new Outcome(d, a, f, notRenamable, dependents, List.of());
         }
 
         boolean turnedOff() {
@@ -79,6 +95,7 @@ public final class IncompatibleModDisabler {
             LOGGER.warn("{} conflicts with VulkanMod but is not a jar of its own, it cannot be turned off from here", name);
         }
         if (!outcome.turnedOff() && outcome.failed().isEmpty()) return;
+        if (!outcome.atExit().isEmpty() && !RenameAtExit.schedule(outcome.atExit())) outcome = outcome.atExitFailed();
 
         String message = message(outcome, Locale.getDefault().getLanguage().equals("ko"));
         LOGGER.warn(message);
@@ -105,6 +122,7 @@ public final class IncompatibleModDisabler {
         Set<String> disabledIds = new HashSet<>();
         Set<Path> renamed = new HashSet<>();
         List<ModJar> remaining = new ArrayList<>();
+        List<Path> atExit = new ArrayList<>();
 
         for (ModJar jar : jars) {
             if (!anyIn(jar.modIds(), incompatible)) {
@@ -137,7 +155,7 @@ public final class IncompatibleModDisabler {
                 continue;
             }
             try {
-                rename(target);
+                renameOrLeaveForExit(target, atExit);
                 renamed.add(key);
                 disabled.add(target.getFileName().toString());
                 jar.modIds().forEach(id -> disabledIds.add(id.toLowerCase(Locale.ROOT)));
@@ -164,7 +182,7 @@ public final class IncompatibleModDisabler {
                 needed.retainAll(disabledIds);
                 if (needed.isEmpty() || !lowerCaseSet(jar.clientRequiredIds()).containsAll(needed) || !isOwnFile(jar.path())) continue;
                 try {
-                    rename(jar.path());
+                    renameOrLeaveForExit(jar.path(), atExit);
                     addons.add(jar.path().getFileName().toString());
                     jar.modIds().forEach(id -> disabledIds.add(id.toLowerCase(Locale.ROOT)));
                     it.remove();
@@ -181,7 +199,26 @@ public final class IncompatibleModDisabler {
                 dependents.add(jar.path().getFileName().toString());
             }
         }
-        return new Outcome(disabled, addons, failed, notRenamable, dependents);
+        return new Outcome(disabled, addons, failed, notRenamable, dependents, atExit);
+    }
+
+    /**
+     * 2026-12-11 (Prominence II on Fabric: every rename failed, "the file is used by another process"): Fabric Loader keeps the mods'
+     * jars open, and Windows does not rename an open file. Such a jar is left for RenameAtExit, which renames it once the game has
+     * exited; it counts as turned off. Any other failure is thrown.
+     */
+    static void renameOrLeaveForExit(Path jar, List<Path> atExit) throws IOException {
+        try {
+            rename(jar);
+        } catch (FileAlreadyExistsException e) {
+            throw e;
+        } catch (java.nio.file.FileSystemException e) {
+            boolean locked = java.io.File.separatorChar == '\\' && Files.isRegularFile(jar)
+                    && (e.getClass() == java.nio.file.FileSystemException.class || e instanceof java.nio.file.AccessDeniedException);
+            if (!locked) throw e;
+            LOGGER.info("{} is in use; it is renamed when the game exits", jar.getFileName());
+            atExit.add(jar);
+        }
     }
 
     private static boolean isOwnFile(Path path) {
@@ -283,6 +320,11 @@ public final class IncompatibleModDisabler {
                         ? "\n아래 모드는 방금 끈 모드 위에서만 작동하는 애드온이라 함께 껐습니다.\n"
                         : "\nThese add-ons only work on top of a mod that was turned off, so they were turned off as well.\n");
                 appendNames(text, outcome.addons());
+            }
+            if (!outcome.atExit().isEmpty()) {
+                text.append(korean
+                        ? "\n(게임이 파일을 쓰고 있어서, 파일 이름은 게임이 닫힌 뒤에 바뀝니다.)\n"
+                        : "\n(The game holds these files open, so they are renamed once it has closed.)\n");
             }
             text.append(korean
                     ? "\n다시 켜려면 파일 이름 끝의 .disabled를 지우세요. VulkanMod를 쓰는 동안 계속 켜 두려면 모드 ID를 config/"
