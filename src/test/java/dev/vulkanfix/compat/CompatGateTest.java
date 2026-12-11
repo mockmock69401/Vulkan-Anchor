@@ -72,5 +72,7 @@ class CompatGateTest {
         assertTrue(CompatGate.shouldApply("aaaparticles.NativeLibraryGuardMixin", all, "fabric"));
         assertTrue(CompatGate.shouldApply("fancymenu.SmoothImageRectFallbackMixin", all, "fabric"));
         assertTrue(CompatGate.shouldApply("puffish.BufferUploaderEmitsMixin", all, "fabric"));
+        assertTrue(CompatGate.shouldApply("prominent.TitleCardLayoutMixin", all, "fabric"));
+        assertFalse(CompatGate.shouldApply("prominent.TitleCardLayoutMixin", id -> !id.equals("prominent"), "fabric"));
     }
 }
