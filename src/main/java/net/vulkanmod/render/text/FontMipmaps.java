@@ -6,7 +6,7 @@ package net.vulkanmod.render.text;
  * R8 pages (TTF glyphs, read as intensity) average plainly. Pixels are row-major, tightly packed (stride = width * texel size).
  */
 public final class FontMipmaps {
-    /** Levels of a page: 256, 128, 64, 32 (deeper levels would mix neighbouring glyphs across the 1-texel gutter). */
+    /** Levels of a page: 256, 128, 64, 32. Oversampled glyphs keep 2^(LEVELS - 1) texels of border (FontPadding), so none mixes with a neighbour. */
     public static final int LEVELS = 4;
 
     private FontMipmaps() {
