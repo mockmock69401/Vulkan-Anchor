@@ -181,14 +181,5 @@ public class MinecraftMixin {
     @Redirect(method = "setScreen", at = @At(value = "FIELD", target = "Lnet/minecraft/client/Minecraft;noRender:Z", opcode = Opcodes.PUTFIELD))
     private void keepVar(Minecraft instance, boolean value) { }
 
-    @Redirect(method = "setOverlay", at = @At(value = "INVOKE", target = "Lnet/neoforged/fml/loading/ImmediateWindowHandler;loadingOverlay(Ljava/util/function/Supplier;Ljava/util/function/Supplier;Ljava/util/function/Consumer;Z)Ljava/util/function/Supplier;", remap = false), require = 0)
-    private java.util.function.Supplier redirectLoadingOverlay(java.util.function.Supplier mc, java.util.function.Supplier rm, java.util.function.Consumer listener, boolean bl) {
-        if (net.vulkanmod.compat.EarlyWindowCompat.isHandoffComplete()) {
-            net.vulkanmod.Initializer.LOGGER.info("VulkanMod: Handoff is active, forcing vanilla LoadingOverlay instead of FML overlay.");
-            return mc;
-        }
-        return net.minecraftforge.fml.loading.ImmediateWindowHandler.loadingOverlay(mc, rm, listener, bl);
-    }
-
 }
 
