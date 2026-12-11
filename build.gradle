@@ -32,7 +32,7 @@ legacyForge {
         neoForgeVersion = project.neo_version
     }
 
-    accessTransformers.from("src/main/resources/META-INF/accesstransformer.cfg")
+    accessTransformers.from("src/forge/resources/META-INF/accesstransformer.cfg")
 
     runs {
         client {
@@ -67,13 +67,19 @@ legacyForge {
 mixin {
     add sourceSets.main, 'vulkanmod.refmap.json'
     config 'vulkanmod.mixins.json'
+    config 'vulkanmod.forge.mixins.json'
     config 'vulkanfix.mixins.json'
 }
 
 // The merged vulkanfix fixes. Compiled without the Mixin annotation processor, as in the standalone add-on:
 // its mixins target other mods' classes by name and Minecraft members by SRG name (remap = false), which the
 // processor would try to resolve against the dev (Mojang-named) classpath. Its classes ship in the main jar.
+// src/main is shared by the Forge and Fabric builds; src/forge holds what only Forge has (FABRIC_1.20.1_PLAN.md, 4.1)
 sourceSets {
+    main {
+        java.srcDir 'src/forge/java'
+        resources.srcDir 'src/forge/resources'
+    }
     vulkanfix {
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
         runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
@@ -218,7 +224,7 @@ jar {
     from sourceSets.vulkanfix.output
 
     manifest {
-        attributes 'MixinConfigs': 'vulkanmod.mixins.json,vulkanfix.mixins.json'
+        attributes 'MixinConfigs': 'vulkanmod.mixins.json,vulkanmod.forge.mixins.json,vulkanfix.mixins.json'
     }
 
     from("LICENSE") {

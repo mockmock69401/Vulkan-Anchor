@@ -19,6 +19,9 @@ Vulkan for legacy Forge 1.20.1 modpacks: an unofficial build of VulkanMod Reforg
 config="vulkanmod.mixins.json"
 
 [[mixins]]
+config="vulkanmod.forge.mixins.json"
+
+[[mixins]]
 config="vulkanfix.mixins.json"
 
 [[dependencies.vulkanmod]]
