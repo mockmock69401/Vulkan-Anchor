@@ -74,6 +74,16 @@ loom {
 ext.lwjglVersion = "3.3.3"
 ext.bundledNatives = ["natives-windows", "natives-linux", "natives-macos", "natives-macos-arm64"]
 
+// LWJGL's core and GLFW stay Minecraft's (3.3.1), as in a game: the Vulkan, shaderc and VMA modules (3.3.3) would otherwise pull
+// core 3.3.3 into dev runs, where Minecraft's GLFW 3.3.1 then fails (NoSuchMethodError on GLFWVidMode.wrap)
+configurations.configureEach {
+    if (name == 'runtimeClasspath' || name == 'compileClasspath' || name.endsWith('RuntimeClasspath') || name.endsWith('CompileClasspath')) {
+        resolutionStrategy.eachDependency { details ->
+            if (details.requested.group == 'org.lwjgl' && details.requested.name == 'lwjgl') details.useVersion '3.3.1'
+        }
+    }
+}
+
 dependencies {
     minecraft "com.mojang:minecraft:${rootProject.minecraft_version}"
     mappings loom.officialMojangMappings()
