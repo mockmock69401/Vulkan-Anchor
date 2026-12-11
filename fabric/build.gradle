@@ -40,12 +40,21 @@ sourceSets {
         java.srcDirs = [sharedJava, '../src/fabric/java']
         resources.srcDirs = ['../src/main/resources', '../src/fabric/resources']
     }
+    // The merged vulkanfix fixes, packed into the jar as in the Forge build, with their own refmap
+    vulkanfix {
+        java.srcDirs = ['../src/vulkanfix/java']
+        resources.srcDirs = ['../src/vulkanfix/resources']
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
 }
 
 loom {
     accessWidenerPath = file('../src/fabric/resources/vulkanmod.accesswidener')
+    // Naming one source set turns off Loom's default for main, so both are named
     mixin {
-        defaultRefmapName = 'vulkanmod.refmap.json'
+        add sourceSets.main, 'vulkanmod.refmap.json'
+        add sourceSets.vulkanfix, 'vulkanfix.refmap.json'
     }
 }
 
@@ -92,6 +101,7 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 jar {
+    from sourceSets.vulkanfix.output
     from("../LICENSE") { rename { "${it}_${project.base.archivesName.get()}" } }
     from("../COPYING") { rename { "${it}_${project.base.archivesName.get()}" } }
     from("../NOTICE") { rename { "${it}_${project.base.archivesName.get()}" } }

@@ -3,7 +3,7 @@ package dev.vulkanfix.compat;
 import java.util.Map;
 import java.util.function.Predicate;
 
-/** Decides which vulkanfix mixins apply, based only on which mods are loaded. */
+/** Decides which vulkanfix mixins apply, based on which mods are loaded and on the loader (Forge or Fabric). */
 public final class CompatGate {
     public static final String VULKANMOD = "vulkanmod";
 
@@ -21,9 +21,37 @@ public final class CompatGate {
             "puffish.", "puffish_skills"
     );
 
+    /** Forge only: hooks on Forge's ShaderInstance constructor, and fixes for Forge-only mods. */
+    private static final java.util.List<String> FORGE_ONLY = java.util.List.of(
+            "reforged.ShaderInstancePathsMixin", "reforged.LegacyShaderRegisterMixin", "gnetum.", "vix.");
+
+    /** Fabric only: the same hooks on vanilla's constructor. */
+    private static final java.util.List<String> FABRIC_ONLY = java.util.List.of("reforged.LegacyShaderRegisterVanillaMixin");
+
+    /**
+     * Not on Fabric until checked there (FABRIC_1.20.1_PLAN.md, Phase 5): fixes for mods whose Fabric builds may differ in the
+     * classes and methods these name, where a missing target would stop the game (defaultRequire 1).
+     */
+    private static final java.util.List<String> FABRIC_UNCHECKED = java.util.List.of(
+            "vivecraft.", "immediatelyfast.", "iceberg.", "xaero.", "aaaparticles.", "fancymenu.", "puffish.");
+
     private CompatGate() {
     }
 
+    /** As shouldApply(relativeMixinName, isModLoaded), for a loader ("forge" or "fabric", Loader.NAME). */
+    public static boolean shouldApply(String relativeMixinName, Predicate<String> isModLoaded, String loader) {
+        boolean fabric = "fabric".equals(loader);
+        if (startsWithAny(relativeMixinName, fabric ? FORGE_ONLY : FABRIC_ONLY)) return false;
+        if (fabric && startsWithAny(relativeMixinName, FABRIC_UNCHECKED)) return false;
+        return shouldApply(relativeMixinName, isModLoaded);
+    }
+
+    private static boolean startsWithAny(String name, java.util.List<String> prefixes) {
+        for (String prefix : prefixes) if (name.startsWith(prefix)) return true;
+        return false;
+    }
+
+    /** For the Forge build (the tests): whether a mixin applies, by the mods loaded. */
     public static boolean shouldApply(String relativeMixinName, Predicate<String> isModLoaded) {
         if (!isModLoaded.test(VULKANMOD)) {
             return false;

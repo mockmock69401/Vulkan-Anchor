@@ -47,7 +47,7 @@ class GlMemoryLayoutTest {
         for (String mixin : List.of("xaero.minimap.MinimapFramebufferLayoutMixin", "xaero.worldmap.WorldMapFramebufferLayoutMixin")) {
             assertRegistered(mixin);
             AnnotationNode inject = injects(mixin).get(0);
-            assertEquals(List.of("m_83950_(IIZ)V"), value(inject, "method"));
+            assertEquals(List.of("m_83950_(IIZ)V", "method_1231(IIZ)V"), value(inject, "method"));
             @SuppressWarnings("unchecked")
             List<AnnotationNode> at = (List<AnnotationNode>) value(inject, "at");
             assertEquals("RETURN", value(at.get(0), "value"));

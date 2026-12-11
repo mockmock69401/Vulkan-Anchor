@@ -6,6 +6,7 @@ import com.mojang.blaze3d.pipeline.TextureTarget;
 import dev.vulkanfix.compat.GlMemoryLayoutFramebuffers;
 import net.minecraft.client.Minecraft;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -17,6 +18,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * MainTarget as the window's swapchain pass (no buffers, bindWrite rebinds the main pass), so the 96x-scaled icon is
  * drawn straight onto the screen and covers it. A TextureTarget is a real offscreen framebuffer under Reforged.
  */
+// Another mod's class, absent from the build's classpath: @Pseudo lets the annotation processor pass it
+@Pseudo
 @Mixin(targets = "com.anthonyhilyard.iceberg.renderer.CustomItemRenderer", remap = false)
 public abstract class CustomItemRendererMixin {
     @Shadow(remap = false)

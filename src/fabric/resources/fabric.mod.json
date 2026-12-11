@@ -19,7 +19,8 @@
   },
   "mixins": [
     "vulkanmod.mixins.json",
-    "vulkanmod.fabric.mixins.json"
+    "vulkanmod.fabric.mixins.json",
+    "vulkanfix.mixins.json"
   ],
   "accessWidener": "vulkanmod.accesswidener",
   "depends": {

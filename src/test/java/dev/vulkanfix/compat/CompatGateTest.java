@@ -53,4 +53,19 @@ class CompatGateTest {
     void mixinWithoutModPrefixNeedsOnlyVulkanMod() {
         assertTrue(CompatGate.shouldApply("misc.Anything", loaded("vulkanmod")));
     }
+
+    // The shader constructor hooks per loader, and on Fabric no fix for a mod unchecked there (FABRIC_1.20.1_PLAN.md, Phase 5)
+    @Test
+    void loaderDecidesTheConstructorHooksAndUncheckedModFixes() {
+        Predicate<String> all = id -> true;
+        assertTrue(CompatGate.shouldApply("reforged.LegacyShaderRegisterMixin", all, "forge"));
+        assertFalse(CompatGate.shouldApply("reforged.LegacyShaderRegisterVanillaMixin", all, "forge"));
+        assertFalse(CompatGate.shouldApply("reforged.LegacyShaderRegisterMixin", all, "fabric"));
+        assertFalse(CompatGate.shouldApply("reforged.ShaderInstancePathsMixin", all, "fabric"));
+        assertTrue(CompatGate.shouldApply("reforged.LegacyShaderRegisterVanillaMixin", all, "fabric"));
+        assertTrue(CompatGate.shouldApply("reforged.BufferUploaderDrawMixin", all, "fabric"));
+        assertFalse(CompatGate.shouldApply("xaero.minimap.MinimapFramebufferLayoutMixin", all, "fabric"));
+        assertTrue(CompatGate.shouldApply("xaero.minimap.MinimapFramebufferLayoutMixin", all, "forge"));
+        assertFalse(CompatGate.shouldApply("gnetum.MainTargetHudMixin", all, "fabric"));
+    }
 }

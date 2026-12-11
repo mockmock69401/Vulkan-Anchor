@@ -57,7 +57,7 @@ class ScaledScreenshotTest {
                 .findFirst().orElseThrow();
         AnnotationNode inject = handler.visibleAnnotations.stream()
                 .filter(a -> a.desc.equals("Lorg/spongepowered/asm/mixin/injection/Inject;")).findFirst().orElseThrow();
-        assertEquals(List.of("m_92279_(Lcom/mojang/blaze3d/pipeline/RenderTarget;)Lcom/mojang/blaze3d/platform/NativeImage;"),
+        assertEquals(List.of("takeScreenshot(Lcom/mojang/blaze3d/pipeline/RenderTarget;)Lcom/mojang/blaze3d/platform/NativeImage;"),
                 value(inject, "method"));
         assertEquals(Boolean.TRUE, value(inject, "cancellable"));
         assertEquals("(Lcom/mojang/blaze3d/pipeline/RenderTarget;Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfoReturnable;)V",

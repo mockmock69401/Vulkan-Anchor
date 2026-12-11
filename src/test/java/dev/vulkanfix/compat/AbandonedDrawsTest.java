@@ -100,8 +100,8 @@ class AbandonedDrawsTest {
                 points.merge((String) method, (String) value(at.get(0), "value"), (a, b) -> a + "," + b);
             }
         }
-        String withShader = "m_231202_(Lcom/mojang/blaze3d/vertex/BufferBuilder$RenderedBuffer;)V";
-        String draw = "m_231209_(Lcom/mojang/blaze3d/vertex/BufferBuilder$RenderedBuffer;)V";
+        String withShader = "drawWithShader(Lcom/mojang/blaze3d/vertex/BufferBuilder$RenderedBuffer;)V";
+        String draw = "draw(Lcom/mojang/blaze3d/vertex/BufferBuilder$RenderedBuffer;)V";
         assertEquals(Set.of(withShader, draw), points.keySet());
         assertEquals(Set.of("HEAD", "RETURN"), Set.of(points.get(withShader).split(",")));
         assertEquals(Set.of("HEAD", "RETURN"), Set.of(points.get(draw).split(",")));

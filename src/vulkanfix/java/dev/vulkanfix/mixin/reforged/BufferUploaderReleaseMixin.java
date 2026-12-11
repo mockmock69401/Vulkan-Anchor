@@ -14,12 +14,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * it first. When the draw throws and the caller swallows the exception (FancyMenu's event bus does), the buffer is never
  * released. Track the draws in flight; RendererReleaseAbandonedMixin releases the ones that never returned.
  */
-@Mixin(value = BufferUploader.class, priority = 1100, remap = false)
+@Mixin(value = BufferUploader.class, priority = 1100)
 public abstract class BufferUploaderReleaseMixin {
     @Inject(method = {
-            "m_231202_(Lcom/mojang/blaze3d/vertex/BufferBuilder$RenderedBuffer;)V",
-            "m_231209_(Lcom/mojang/blaze3d/vertex/BufferBuilder$RenderedBuffer;)V"
-    }, at = @At("HEAD"), remap = false)
+            "drawWithShader(Lcom/mojang/blaze3d/vertex/BufferBuilder$RenderedBuffer;)V",
+            "draw(Lcom/mojang/blaze3d/vertex/BufferBuilder$RenderedBuffer;)V"
+    }, at = @At("HEAD"))
     private static void vulkanfix$drawStarts(BufferBuilder.RenderedBuffer buffer, CallbackInfo ci) {
         if (RenderSystem.isOnRenderThread()) {
             ReforgedDrawRelease.DRAWS.enter(buffer);
@@ -27,9 +27,9 @@ public abstract class BufferUploaderReleaseMixin {
     }
 
     @Inject(method = {
-            "m_231202_(Lcom/mojang/blaze3d/vertex/BufferBuilder$RenderedBuffer;)V",
-            "m_231209_(Lcom/mojang/blaze3d/vertex/BufferBuilder$RenderedBuffer;)V"
-    }, at = @At("RETURN"), remap = false)
+            "drawWithShader(Lcom/mojang/blaze3d/vertex/BufferBuilder$RenderedBuffer;)V",
+            "draw(Lcom/mojang/blaze3d/vertex/BufferBuilder$RenderedBuffer;)V"
+    }, at = @At("RETURN"))
     private static void vulkanfix$drawReturns(BufferBuilder.RenderedBuffer buffer, CallbackInfo ci) {
         if (RenderSystem.isOnRenderThread()) {
             ReforgedDrawRelease.DRAWS.exit(buffer);

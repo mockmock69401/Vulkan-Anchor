@@ -18,13 +18,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * into streaks over a black band. Grab at the image's size there (the frame as rendered, before the upscale);
  * priority 1100 lands inside Reforged's @Overwrite (1000).
  */
-@Mixin(value = Screenshot.class, priority = 1100, remap = false)
+@Mixin(value = Screenshot.class, priority = 1100)
 public abstract class ScreenshotSizeMixin {
     @Inject(
-            method = "m_92279_(Lcom/mojang/blaze3d/pipeline/RenderTarget;)Lcom/mojang/blaze3d/platform/NativeImage;",
+            method = "takeScreenshot(Lcom/mojang/blaze3d/pipeline/RenderTarget;)Lcom/mojang/blaze3d/platform/NativeImage;",
             at = @At("HEAD"),
-            cancellable = true,
-            remap = false
+            cancellable = true
     )
     private static void vulkanfix$grabAtImageSize(RenderTarget target, CallbackInfoReturnable<NativeImage> cir) {
         int textureId = target.getColorTextureId();

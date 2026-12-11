@@ -63,7 +63,7 @@ class LegacyProjectionTest {
 
         ClassNode uniform = read("dev/vulkanfix/mixin/reforged/LegacyProjectionUniformMixin.class");
         AnnotationNode modify = handler(uniform, "Lorg/spongepowered/asm/mixin/injection/ModifyVariable;");
-        assertEquals(List.of("m_5679_(Lorg/joml/Matrix4f;)V"), value(modify, "method"));
+        assertEquals(List.of("set(Lorg/joml/Matrix4f;)V"), value(modify, "method"));
         assertEquals(Boolean.TRUE, value(modify, "argsOnly"));
     }
 

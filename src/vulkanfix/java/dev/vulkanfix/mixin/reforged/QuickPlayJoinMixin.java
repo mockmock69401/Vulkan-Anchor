@@ -17,14 +17,13 @@ import java.util.concurrent.Executor;
  * (NPE in drawWithShader before its RenderedBuffer was released; the shared BufferBuilder grew to 2 GB). Queue the
  * join instead: it runs from the next tick's task loop, before that frame begins, like a world opened from the list.
  */
-@Mixin(value = QuickPlay.class, remap = false)
+@Mixin(QuickPlay.class)
 public abstract class QuickPlayJoinMixin {
     @Redirect(
-            method = "m_278613_(Lnet/minecraft/client/Minecraft;Lnet/minecraft/client/main/GameConfig$QuickPlayData;"
+            method = "connect(Lnet/minecraft/client/Minecraft;Lnet/minecraft/client/main/GameConfig$QuickPlayData;"
                     + "Lnet/minecraft/server/packs/resources/ReloadInstance;Lcom/mojang/realmsclient/client/RealmsClient;)V",
             at = @At(value = "INVOKE", target = "Ljava/util/concurrent/CompletableFuture;thenRunAsync"
-                    + "(Ljava/lang/Runnable;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;"),
-            remap = false,
+                    + "(Ljava/lang/Runnable;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;", remap = false),
             require = 1
     )
     private static CompletableFuture<Void> vulkanfix$joinBetweenFrames(CompletableFuture<?> reload, Runnable join,

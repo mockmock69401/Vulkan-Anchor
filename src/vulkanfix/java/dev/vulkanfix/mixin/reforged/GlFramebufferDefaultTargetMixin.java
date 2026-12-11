@@ -18,7 +18,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 public abstract class GlFramebufferDefaultTargetMixin {
     @Redirect(
             method = "bindFramebuffer(II)V",
-            at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/pipeline/RenderTarget;m_83947_(Z)V"),
+            at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/pipeline/RenderTarget;bindWrite(Z)V", remap = true),
             remap = false,
             require = 1
     )

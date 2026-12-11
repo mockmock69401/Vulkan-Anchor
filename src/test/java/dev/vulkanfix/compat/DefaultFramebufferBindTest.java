@@ -47,7 +47,7 @@ class DefaultFramebufferBindTest {
                 .findFirst().orElseThrow();
         AnnotationNode redirect = annotation(handler.visibleAnnotations, "Lorg/spongepowered/asm/mixin/injection/Redirect;");
         assertEquals(List.of("bindFramebuffer(II)V"), value(redirect, "method"));
-        assertEquals("Lcom/mojang/blaze3d/pipeline/RenderTarget;m_83947_(Z)V", value((AnnotationNode) value(redirect, "at"), "target"));
+        assertEquals("Lcom/mojang/blaze3d/pipeline/RenderTarget;bindWrite(Z)V", value((AnnotationNode) value(redirect, "at"), "target"));
         assertEquals("(Lcom/mojang/blaze3d/pipeline/RenderTarget;Z)V", handler.desc);
     }
 

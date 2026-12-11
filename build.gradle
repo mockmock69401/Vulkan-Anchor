@@ -71,9 +71,6 @@ mixin {
     config 'vulkanfix.mixins.json'
 }
 
-// The merged vulkanfix fixes. Compiled without the Mixin annotation processor, as in the standalone add-on:
-// its mixins target other mods' classes by name and Minecraft members by SRG name (remap = false), which the
-// processor would try to resolve against the dev (Mojang-named) classpath. Its classes ship in the main jar.
 // src/main is shared by the Forge and Fabric builds; src/forge holds what only Forge has (FABRIC_1.20.1_PLAN.md, 4.1)
 sourceSets {
     main {
@@ -89,6 +86,10 @@ sourceSets {
         runtimeClasspath += sourceSets.vulkanfix.output + sourceSets.main.runtimeClasspath
     }
 }
+
+// The merged vulkanfix fixes, packed into the main jar. Their mixins on Minecraft classes name its members by their Mojang names and
+// go through the annotation processor like the main ones (their own refmap); those on other mods' classes stay remap = false.
+def vulkanfixRefmap = mixin.add(sourceSets.vulkanfix, 'vulkanfix.refmap.json')
 
 project.ext.lwjglVersion = "3.3.3"
 
@@ -126,6 +127,7 @@ dependencies {
     jarJar "org.lwjgl:lwjgl-vulkan:$lwjglVersion:natives-macos-arm64"
 
     annotationProcessor "org.spongepowered:mixin:0.8.5:processor"
+    vulkanfixAnnotationProcessor "org.spongepowered:mixin:0.8.5:processor"
 
     // Distant Horizons API (LGPL-3.0). Compile-time only: the fork jar must not carry it, DH ships its own.
     compileOnly files('libs/DistantHorizonsApi-7.3.0.jar')
@@ -222,6 +224,7 @@ jar {
     dependsOn tasks.named('compileJava')
 
     from sourceSets.vulkanfix.output
+    from vulkanfixRefmap
 
     manifest {
         attributes 'MixinConfigs': 'vulkanmod.mixins.json,vulkanmod.forge.mixins.json,vulkanfix.mixins.json'

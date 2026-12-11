@@ -26,6 +26,9 @@ import java.util.function.Predicate;
  * the same name and methods in src/fabric. Safe on a dedicated server: it names no client type; the client's hooks are ClientLoader's.
  */
 public final class Loader {
+    /** "forge" or "fabric". */
+    public static final String NAME = "forge";
+
     /** The loader's tag namespace for its own common tags ("forge"; Fabric's conventional tags are "c"). */
     public static final String TAG_NAMESPACE = "forge";
 

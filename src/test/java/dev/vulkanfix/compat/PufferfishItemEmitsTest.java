@@ -30,7 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class PufferfishItemEmitsTest {
     private static final String MIXIN = "puffish.BufferUploaderEmitsMixin";
     private static final String REDIRECT = "Lorg/spongepowered/asm/mixin/injection/Redirect;";
-    private static final String DRAW_WITH_SHADER = "m_231202_(Lcom/mojang/blaze3d/vertex/BufferBuilder$RenderedBuffer;)V";
+    private static final String DRAW_WITH_SHADER = "drawWithShader(Lcom/mojang/blaze3d/vertex/BufferBuilder$RenderedBuffer;)V";
 
     @Test
     void registeredAndGatedOnVulkanModAndPufferfish() throws Exception {

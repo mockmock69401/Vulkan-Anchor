@@ -74,8 +74,24 @@ public class MixinPlugin implements IMixinConfigPlugin {
         return null;
     }
 
+    /**
+     * Not on Fabric until checked there (FABRIC_1.20.1_PLAN.md, Phase 5): fixes for other mods, whose Fabric builds may differ in the
+     * classes and methods these name (a missing injection target stops the game), or that have no Fabric build.
+     */
+    static final List<String> FABRIC_UNCHECKED = List.of(CREATE_MIXIN_PACKAGE, TENSURA_MIXIN_PACKAGE, WITHER_STORM_MIXIN_PACKAGE,
+            FLYWHEEL_MIXIN_PACKAGE, CONTINUITY_MIXIN_PACKAGE, FTB_CHUNKS_MIXIN_PACKAGE);
+
+    /** Whether a mixin stays off on this loader (net.vulkanmod.loader.Loader.NAME). */
+    static boolean offForLoader(String mixinClassName, String loader) {
+        if (!"fabric".equals(loader)) return false;
+        for (String prefix : FABRIC_UNCHECKED) if (mixinClassName.startsWith(prefix)) return true;
+        return false;
+    }
+
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        if (offForLoader(mixinClassName, net.vulkanmod.loader.Loader.NAME)) return false;
+
         if (mixinClassName.startsWith(CREATE_MIXIN_PACKAGE)) {
             return CREATE_MAIN_MENU_SCREEN_MIXIN.equals(mixinClassName)
                     && CREATE_MAIN_MENU_SCREEN.equals(targetClassName);

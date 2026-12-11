@@ -16,7 +16,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 public abstract class LiquidRendererMixin {
     @Redirect(
             method = "*",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/texture/TextureAtlasSprite;m_118367_(D)F"),
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/texture/TextureAtlasSprite;getU(D)F", remap = true),
             remap = false,
             require = 1
     )
@@ -26,7 +26,7 @@ public abstract class LiquidRendererMixin {
 
     @Redirect(
             method = "*",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/texture/TextureAtlasSprite;m_118393_(D)F"),
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/texture/TextureAtlasSprite;getV(D)F", remap = true),
             remap = false,
             require = 1
     )

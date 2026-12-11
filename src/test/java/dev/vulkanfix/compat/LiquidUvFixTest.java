@@ -60,8 +60,8 @@ class LiquidUvFixTest {
                 .map(a -> (String) value((AnnotationNode) value(a, "at"), "target"))
                 .collect(Collectors.toSet());
         assertEquals(Set.of(
-                "Lnet/minecraft/client/renderer/texture/TextureAtlasSprite;m_118367_(D)F",
-                "Lnet/minecraft/client/renderer/texture/TextureAtlasSprite;m_118393_(D)F"), redirected);
+                "Lnet/minecraft/client/renderer/texture/TextureAtlasSprite;getU(D)F",
+                "Lnet/minecraft/client/renderer/texture/TextureAtlasSprite;getV(D)F"), redirected);
     }
 
     private static AnnotationNode annotation(List<AnnotationNode> list, String desc) {

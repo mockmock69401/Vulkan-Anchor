@@ -1,6 +1,9 @@
 package dev.vulkanfix.compat;
 
 import org.joml.Matrix4f;
+import org.slf4j.LoggerFactory;
+
+import java.lang.reflect.Field;
 
 import java.util.Collections;
 import java.util.Set;
@@ -15,6 +18,31 @@ public final class LegacyProjection {
     private static final Set<Object> UNIFORMS = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
 
     private LegacyProjection() {
+    }
+
+    private static Field isLegacy;
+    private static boolean warned;
+
+    /** Registers a shader's ProjMat when Reforged built the shader as "legacy" (its merged field isLegacy); the register mixins call it. */
+    public static void registerIfLegacy(net.minecraft.client.renderer.ShaderInstance shader) {
+        if (shader.PROJECTION_MATRIX != null && isLegacy(shader)) register(shader.PROJECTION_MATRIX);
+    }
+
+    private static boolean isLegacy(Object shader) {
+        try {
+            if (isLegacy == null) {
+                Field field = net.minecraft.client.renderer.ShaderInstance.class.getDeclaredField("isLegacy");
+                field.setAccessible(true);
+                isLegacy = field;
+            }
+            return isLegacy.getBoolean(shader);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            if (!warned) {
+                warned = true;
+                LoggerFactory.getLogger("vulkanfix").warn("Cannot read Reforged's ShaderInstance.isLegacy; legacy shader depth is left unconverted", e);
+            }
+            return false;
+        }
     }
 
     public static void register(Object projMatUniform) {

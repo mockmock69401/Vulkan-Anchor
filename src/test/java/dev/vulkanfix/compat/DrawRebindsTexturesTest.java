@@ -52,7 +52,7 @@ class DrawRebindsTexturesTest {
                 .filter(m -> annotation(m.visibleAnnotations, "Lorg/spongepowered/asm/mixin/injection/Inject;") != null)
                 .findFirst().orElseThrow();
         AnnotationNode inject = annotation(handler.visibleAnnotations, "Lorg/spongepowered/asm/mixin/injection/Inject;");
-        assertEquals(List.of("m_231209_(Lcom/mojang/blaze3d/vertex/BufferBuilder$RenderedBuffer;)V"), value(inject, "method"));
+        assertEquals(List.of("draw(Lcom/mojang/blaze3d/vertex/BufferBuilder$RenderedBuffer;)V"), value(inject, "method"));
         @SuppressWarnings("unchecked")
         List<AnnotationNode> at = (List<AnnotationNode>) value(inject, "at");
         assertEquals("HEAD", value(at.get(0), "value"));

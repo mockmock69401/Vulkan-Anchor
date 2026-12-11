@@ -91,7 +91,7 @@ class QuickPlayJoinTest {
                 .filter(m -> annotation(m.visibleAnnotations, "Lorg/spongepowered/asm/mixin/injection/Redirect;") != null)
                 .findFirst().orElseThrow();
         AnnotationNode redirect = annotation(handler.visibleAnnotations, "Lorg/spongepowered/asm/mixin/injection/Redirect;");
-        assertEquals(List.of("m_278613_(Lnet/minecraft/client/Minecraft;Lnet/minecraft/client/main/GameConfig$QuickPlayData;"
+        assertEquals(List.of("connect(Lnet/minecraft/client/Minecraft;Lnet/minecraft/client/main/GameConfig$QuickPlayData;"
                 + "Lnet/minecraft/server/packs/resources/ReloadInstance;Lcom/mojang/realmsclient/client/RealmsClient;)V"),
                 value(redirect, "method"));
         assertEquals("Ljava/util/concurrent/CompletableFuture;thenRunAsync(Ljava/lang/Runnable;Ljava/util/concurrent/Executor;)"

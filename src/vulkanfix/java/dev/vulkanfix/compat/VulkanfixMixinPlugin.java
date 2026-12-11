@@ -25,7 +25,7 @@ public final class VulkanfixMixinPlugin implements IMixinConfigPlugin {
         String relative = mixinClassName.startsWith(mixinPackage)
                 ? mixinClassName.substring(mixinPackage.length())
                 : mixinClassName;
-        return CompatGate.shouldApply(relative, id -> net.vulkanmod.loader.Loader.earlyMod(id).isPresent());
+        return CompatGate.shouldApply(relative, id -> net.vulkanmod.loader.Loader.earlyMod(id).isPresent(), net.vulkanmod.loader.Loader.NAME);
     }
 
     @Override

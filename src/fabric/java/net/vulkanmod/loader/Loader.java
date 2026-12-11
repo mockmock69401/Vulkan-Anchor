@@ -26,6 +26,9 @@ import java.util.function.Predicate;
  * Forge build's. Safe on a dedicated server: the client's events are only named in methods the client calls.
  */
 public final class Loader {
+    /** "forge" or "fabric". */
+    public static final String NAME = "fabric";
+
     /** The loader's tag namespace for its common tags (Fabric's conventional tags). */
     public static final String TAG_NAMESPACE = "c";
 

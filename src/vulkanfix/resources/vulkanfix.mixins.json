@@ -2,6 +2,7 @@
   "required": false,
   "minVersion": "0.8.5",
   "package": "dev.vulkanfix.mixin",
+  "refmap": "vulkanfix.refmap.json",
   "plugin": "dev.vulkanfix.compat.VulkanfixMixinPlugin",
   "compatibilityLevel": "JAVA_17",
   "client": [
@@ -24,6 +25,7 @@
     "reforged.GlFramebufferLoadOpMixin",
     "reforged.PipelineCullFaceMixin",
     "reforged.LegacyShaderRegisterMixin",
+    "reforged.LegacyShaderRegisterVanillaMixin",
     "reforged.LegacyProjectionUniformMixin",
     "reforged.RenderScaleBlitMixin",
     "reforged.ScreenshotSizeMixin",

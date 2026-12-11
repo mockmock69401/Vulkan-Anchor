@@ -22,14 +22,13 @@ import java.util.List;
  * inject inside BufferUploader._drawWithShader. Reforged's drawWithShader overwrite records the draw itself and never
  * calls that method, so every icon landed in the screen's top-left corner. The emits are drawn here instead.
  */
-@Mixin(value = BufferUploader.class, priority = 1100, remap = false)
+@Mixin(value = BufferUploader.class, priority = 1100)
 public abstract class BufferUploaderEmitsMixin {
     @Redirect(
-            method = "m_231202_(Lcom/mojang/blaze3d/vertex/BufferBuilder$RenderedBuffer;)V",
+            method = "drawWithShader(Lcom/mojang/blaze3d/vertex/BufferBuilder$RenderedBuffer;)V",
             at = @At(value = "INVOKE",
                     target = "Lnet/vulkanmod/vulkan/Drawer;draw(Ljava/nio/ByteBuffer;Lcom/mojang/blaze3d/vertex/VertexFormat$Mode;Lcom/mojang/blaze3d/vertex/VertexFormat;I)V",
-                    remap = false),
-            remap = false)
+                    remap = false))
     private static void vulkanfix$drawAtEveryEmit(Drawer drawer, ByteBuffer vertices, VertexFormat.Mode mode,
                                                   VertexFormat format, int vertexCount,
                                                   BufferBuilder.RenderedBuffer renderedBuffer) {
