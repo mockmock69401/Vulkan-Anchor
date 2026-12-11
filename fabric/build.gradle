@@ -50,6 +50,19 @@ sourceSets {
 }
 
 loom {
+    // In dev runs both source sets are the one mod, as in the jar
+    mods {
+        vulkanmod {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.vulkanfix
+        }
+    }
+    // vulkanfix's runtime classpath holds main's too
+    runs {
+        configureEach {
+            source sourceSets.vulkanfix
+        }
+    }
     accessWidenerPath = file('../src/fabric/resources/vulkanmod.accesswidener')
     // Naming one source set turns off Loom's default for main, so both are named
     mixin {
