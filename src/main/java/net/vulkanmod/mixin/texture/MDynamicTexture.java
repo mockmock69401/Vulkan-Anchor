@@ -16,9 +16,9 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 @Mixin(DynamicTexture.class)
 public abstract class MDynamicTexture extends AbstractTexture {
 
-    @Shadow(remap = false) private NativeImage f_117977_;
+    @Shadow private NativeImage pixels;
 
-    @Shadow(remap = false) public abstract void m_117985_();
+    @Shadow public abstract void upload();
 
     @Redirect(method = "<init>(IIZ)V", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/platform/TextureUtil;prepareImage(III)V"))
     private void redirect(int id, int width, int height) {
@@ -50,7 +50,7 @@ public abstract class MDynamicTexture extends AbstractTexture {
 
         RenderSystem.recordRenderCall(() -> {
             createTexture();
-            this.m_117985_();
+            this.upload();
         });
 
     }
@@ -58,7 +58,7 @@ public abstract class MDynamicTexture extends AbstractTexture {
     private void createTexture() {
         VAbstractTextureI texture = ((VAbstractTextureI)(this));
 
-        VulkanImage vulkanImage = new VulkanImage.Builder(this.f_117977_.getWidth(), this.f_117977_.getHeight()).createVulkanImage();
+        VulkanImage vulkanImage = new VulkanImage.Builder(this.pixels.getWidth(), this.pixels.getHeight()).createVulkanImage();
         texture.setVulkanImage(vulkanImage);
         texture.bindTexture();
                                                        

@@ -14,7 +14,7 @@ public class MSimpleTexture {
 
                                                                                         
                                                        
-    @Inject(method = "m_118136_", at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(method = "doLoad", at = @At("HEAD"), cancellable = true)
     private void doLoad(NativeImage nativeImage, boolean blur, boolean clamp, CallbackInfo ci) {
         VulkanImage image = new VulkanImage.Builder(nativeImage.getWidth(), nativeImage.getHeight())
                 .setLinearFiltering(blur)

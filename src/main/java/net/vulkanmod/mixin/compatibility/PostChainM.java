@@ -16,32 +16,32 @@ import java.util.List;
 @Mixin(value = PostChain.class, priority = 900)
 public abstract class PostChainM {
 
-    @Shadow(remap = false) @Final private List<PostPass> f_110009_;
+    @Shadow @Final private List<PostPass> passes;
 
-    @Shadow(remap = false) private float f_110016_;
-    @Shadow(remap = false) private float f_110015_;
+    @Shadow private float lastStamp;
+    @Shadow private float time;
 
                                                                                          
                                                                                         
-    @Inject(method = "m_110023_", at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(method = "process", at = @At("HEAD"), cancellable = true)
     private void process(float f, CallbackInfo ci) {
         ci.cancel();
 
-        if (f < this.f_110016_) {
-            this.f_110015_ += 1.0F - this.f_110016_;
-            this.f_110015_ += f;
+        if (f < this.lastStamp) {
+            this.time += 1.0F - this.lastStamp;
+            this.time += f;
         } else {
-            this.f_110015_ += f - this.f_110016_;
+            this.time += f - this.lastStamp;
         }
 
-        this.f_110016_ = f;
+        this.lastStamp = f;
 
-        while (this.f_110015_ > 20.0F) {
-            this.f_110015_ -= 20.0F;
+        while (this.time > 20.0F) {
+            this.time -= 20.0F;
         }
 
-        for (PostPass postPass : this.f_110009_) {
-            postPass.process(this.f_110015_ / 20.0F);
+        for (PostPass postPass : this.passes) {
+            postPass.process(this.time / 20.0F);
         }
 
         Renderer.resetViewport();

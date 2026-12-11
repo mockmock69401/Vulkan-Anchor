@@ -17,8 +17,8 @@ public class ScreenshotRecorderM {
        
               
        
-    @Overwrite(remap = false)
-    public static NativeImage m_92279_(RenderTarget target) {
+    @Overwrite
+    public static NativeImage takeScreenshot(RenderTarget target) {
         int width = target.width;
         int height = target.height;
 

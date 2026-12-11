@@ -24,8 +24,8 @@ public class FaceBakeryM {
        
               
        
-    @Overwrite(remap = false)
-    private float[] m_111592_(Vector3f vector3f, Vector3f vector3f2) {
+    @Overwrite
+    private float[] setupShape(Vector3f vector3f, Vector3f vector3f2) {
         float[] fs = new float[Direction.values().length];
         fs[FaceInfo.Constants.MIN_X] = vector3f.x() * d;
         fs[FaceInfo.Constants.MIN_Y] = vector3f.y() * d;
@@ -39,8 +39,8 @@ public class FaceBakeryM {
        
               
        
-    @Overwrite(remap = false)
-    public static BlockFaceUV m_111581_(BlockFaceUV blockFaceUV, Direction direction, Transformation transformation, ResourceLocation resourceLocation) {
+    @Overwrite
+    public static BlockFaceUV recomputeUVs(BlockFaceUV blockFaceUV, Direction direction, Transformation transformation, ResourceLocation resourceLocation) {
         float q;
         float p;
         float o;

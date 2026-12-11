@@ -40,23 +40,23 @@ import java.util.function.Supplier;
 @Mixin(value = ShaderInstance.class, priority = 900)
 public class ShaderInstanceM implements ShaderMixed {
 
-    @Shadow(remap = false) @Final private Map<String, com.mojang.blaze3d.shaders.Uniform> f_173333_;
-    @Shadow(remap = false) @Final private String f_173300_;
+    @Shadow @Final private Map<String, com.mojang.blaze3d.shaders.Uniform> uniformMap;
+    @Shadow @Final private String name;
 
-    @Shadow(remap = false) @Final @Nullable public com.mojang.blaze3d.shaders.Uniform f_173308_;
-    @Shadow(remap = false) @Final @Nullable public com.mojang.blaze3d.shaders.Uniform f_173309_;
-    @Shadow(remap = false) @Final @Nullable public com.mojang.blaze3d.shaders.Uniform f_200956_;
-    @Shadow(remap = false) @Final @Nullable public com.mojang.blaze3d.shaders.Uniform f_173312_;
-    @Shadow(remap = false) @Final @Nullable public com.mojang.blaze3d.shaders.Uniform f_173318_;
+    @Shadow @Final @Nullable public com.mojang.blaze3d.shaders.Uniform MODEL_VIEW_MATRIX;
+    @Shadow @Final @Nullable public com.mojang.blaze3d.shaders.Uniform PROJECTION_MATRIX;
+    @Shadow @Final @Nullable public com.mojang.blaze3d.shaders.Uniform INVERSE_VIEW_ROTATION_MATRIX;
+    @Shadow @Final @Nullable public com.mojang.blaze3d.shaders.Uniform COLOR_MODULATOR;
+    @Shadow @Final @Nullable public com.mojang.blaze3d.shaders.Uniform LINE_WIDTH;
 
-    @Shadow(remap = false) @Final @Nullable public com.mojang.blaze3d.shaders.Uniform f_267422_;
-    @Shadow(remap = false) @Final @Nullable public com.mojang.blaze3d.shaders.Uniform f_173315_;
-    @Shadow(remap = false) @Final @Nullable public com.mojang.blaze3d.shaders.Uniform f_173316_;
-    @Shadow(remap = false) @Final @Nullable public com.mojang.blaze3d.shaders.Uniform f_173317_;
-    @Shadow(remap = false) @Final @Nullable public com.mojang.blaze3d.shaders.Uniform f_202432_;
-    @Shadow(remap = false) @Final @Nullable public com.mojang.blaze3d.shaders.Uniform f_173310_;
-    @Shadow(remap = false) @Final @Nullable public com.mojang.blaze3d.shaders.Uniform f_173319_;
-    @Shadow(remap = false) @Final @Nullable public com.mojang.blaze3d.shaders.Uniform f_173311_;
+    @Shadow @Final @Nullable public com.mojang.blaze3d.shaders.Uniform GLINT_ALPHA;
+    @Shadow @Final @Nullable public com.mojang.blaze3d.shaders.Uniform FOG_START;
+    @Shadow @Final @Nullable public com.mojang.blaze3d.shaders.Uniform FOG_END;
+    @Shadow @Final @Nullable public com.mojang.blaze3d.shaders.Uniform FOG_COLOR;
+    @Shadow @Final @Nullable public com.mojang.blaze3d.shaders.Uniform FOG_SHAPE;
+    @Shadow @Final @Nullable public com.mojang.blaze3d.shaders.Uniform TEXTURE_MATRIX;
+    @Shadow @Final @Nullable public com.mojang.blaze3d.shaders.Uniform GAME_TIME;
+    @Shadow @Final @Nullable public com.mojang.blaze3d.shaders.Uniform SCREEN_SIZE;
 
     private String vsPath;
     private String fsName;
@@ -80,11 +80,11 @@ public class ShaderInstanceM implements ShaderMixed {
                    
     @Inject(method = "<init>(Lnet/minecraft/server/packs/resources/ResourceProvider;Lnet/minecraft/resources/ResourceLocation;Lcom/mojang/blaze3d/vertex/VertexFormat;)V", at = @At("RETURN"))
     private void create(ResourceProvider resourceProvider, ResourceLocation shaderLocation, VertexFormat format, CallbackInfo ci) {
-        String name = this.f_173300_;
+        String shaderName = this.name;
 
         try {
-            String path = getVulkanShaderPath(name);
-            Initializer.LOGGER.info("[VM-DBG] create shader '{}' vulkanPath={}", name, path);
+            String path = getVulkanShaderPath(shaderName);
+            Initializer.LOGGER.info("[VM-DBG] create shader '{}' vulkanPath={}", shaderName, path);
             if (path == null) {
                 createLegacyShader(resourceProvider, format);
                 return;
@@ -96,7 +96,7 @@ public class ShaderInstanceM implements ShaderMixed {
             this.pipeline = pipelineBuilder.createGraphicsPipeline();
             wireUnresolvedUniforms();
         } catch (Exception e) {
-            Initializer.LOGGER.error("Error on shader {} creation", name, e);
+            Initializer.LOGGER.error("Error on shader {} creation", shaderName, e);
             createFallbackShader(format);
         }
     }
@@ -117,7 +117,7 @@ public class ShaderInstanceM implements ShaderMixed {
                     continue;
                 }
 
-                com.mojang.blaze3d.shaders.Uniform uniform = this.f_173333_.get(vUniform.getName());
+                com.mojang.blaze3d.shaders.Uniform uniform = this.uniformMap.get(vUniform.getName());
 
                 ByteBuffer byteBuffer;
                 if (uniform != null && uniform.getType() <= 3) {
@@ -126,7 +126,7 @@ public class ShaderInstanceM implements ShaderMixed {
                     byteBuffer = MemoryUtil.memByteBuffer(uniform.getFloatBuffer());
                 } else {
                     Initializer.LOGGER.warn("No supplier or ShaderInstance uniform for '{}' in shader {}; zero-filling",
-                            vUniform.getName(), this.f_173300_);
+                            vUniform.getName(), this.name);
                     byteBuffer = MemoryUtil.memCalloc(vUniform.getSize() * 4);
                 }
 
@@ -136,10 +136,10 @@ public class ShaderInstanceM implements ShaderMixed {
         }
     }
 
-    @Redirect(method = "<init>", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/ShaderInstance;m_173340_(Lnet/minecraft/server/packs/resources/ResourceProvider;Lcom/mojang/blaze3d/shaders/Program$Type;Ljava/lang/String;)Lcom/mojang/blaze3d/shaders/Program;", remap = false), require = 0)
-    private Program loadNames(ResourceProvider resourceProvider, Program.Type type, String name) {
-        if (this.f_173300_.contains(String.valueOf(ResourceLocation.NAMESPACE_SEPARATOR))) {
-            ResourceLocation location = ResourceLocation.tryParse(name);
+    @Redirect(method = "<init>", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/ShaderInstance;getOrCreate(Lnet/minecraft/server/packs/resources/ResourceProvider;Lcom/mojang/blaze3d/shaders/Program$Type;Ljava/lang/String;)Lcom/mojang/blaze3d/shaders/Program;"), require = 0)
+    private Program loadNames(ResourceProvider resourceProvider, Program.Type type, String shaderName) {
+        if (this.name.contains(String.valueOf(ResourceLocation.NAMESPACE_SEPARATOR))) {
+            ResourceLocation location = ResourceLocation.tryParse(shaderName);
             String path = location.withPath("shaders/core/%s".formatted(location.getPath())).toString();
 
             switch (type) {
@@ -151,8 +151,8 @@ public class ShaderInstanceM implements ShaderMixed {
         return null;
     }
 
-    @Redirect(method = "<init>", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/shaders/Uniform;m_166710_(IILjava/lang/CharSequence;)V", remap = false), require = 0)
-    private void bindAttr(int program, int index, CharSequence name) {}
+    @Redirect(method = "<init>", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/shaders/Uniform;glBindAttribLocation(IILjava/lang/CharSequence;)V"), require = 0)
+    private void bindAttr(int program, int index, CharSequence shaderName) {}
 
                                                                                                  
                                                                                        
@@ -165,64 +165,64 @@ public class ShaderInstanceM implements ShaderMixed {
     }
 
             
-    @Inject(method = "m_173363_", at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(method = "apply", at = @At("HEAD"), cancellable = true)
     private void apply(CallbackInfo ci) {
         ci.cancel();
 
         if (!this.isLegacy)
             return;
 
-        if (this.f_173308_ != null) {
-            this.f_173308_.set(RenderSystem.getModelViewMatrix());
+        if (this.MODEL_VIEW_MATRIX != null) {
+            this.MODEL_VIEW_MATRIX.set(RenderSystem.getModelViewMatrix());
         }
 
-        if (this.f_173309_ != null) {
-            this.f_173309_.set(RenderSystem.getProjectionMatrix());
+        if (this.PROJECTION_MATRIX != null) {
+            this.PROJECTION_MATRIX.set(RenderSystem.getProjectionMatrix());
         }
 
-        if (this.f_200956_ != null) {
-            this.f_200956_.set(RenderSystem.getInverseViewRotationMatrix());
+        if (this.INVERSE_VIEW_ROTATION_MATRIX != null) {
+            this.INVERSE_VIEW_ROTATION_MATRIX.set(RenderSystem.getInverseViewRotationMatrix());
         }
 
-        if (this.f_173312_ != null) {
-            this.f_173312_.set(RenderSystem.getShaderColor());
+        if (this.COLOR_MODULATOR != null) {
+            this.COLOR_MODULATOR.set(RenderSystem.getShaderColor());
         }
 
-        if (this.f_267422_ != null) {
-            this.f_267422_.set(RenderSystem.getShaderGlintAlpha());
+        if (this.GLINT_ALPHA != null) {
+            this.GLINT_ALPHA.set(RenderSystem.getShaderGlintAlpha());
         }
 
-        if (this.f_173315_ != null) {
-            this.f_173315_.set(RenderSystem.getShaderFogStart());
+        if (this.FOG_START != null) {
+            this.FOG_START.set(RenderSystem.getShaderFogStart());
         }
 
-        if (this.f_173316_ != null) {
-            this.f_173316_.set(RenderSystem.getShaderFogEnd());
+        if (this.FOG_END != null) {
+            this.FOG_END.set(RenderSystem.getShaderFogEnd());
         }
 
-        if (this.f_173317_ != null) {
-            this.f_173317_.set(RenderSystem.getShaderFogColor());
+        if (this.FOG_COLOR != null) {
+            this.FOG_COLOR.set(RenderSystem.getShaderFogColor());
         }
 
-        if (this.f_202432_ != null) {
-            this.f_202432_.set(RenderSystem.getShaderFogShape().getIndex());
+        if (this.FOG_SHAPE != null) {
+            this.FOG_SHAPE.set(RenderSystem.getShaderFogShape().getIndex());
         }
 
-        if (this.f_173310_ != null) {
-            this.f_173310_.set(RenderSystem.getTextureMatrix());
+        if (this.TEXTURE_MATRIX != null) {
+            this.TEXTURE_MATRIX.set(RenderSystem.getTextureMatrix());
         }
 
-        if (this.f_173319_ != null) {
-            this.f_173319_.set(RenderSystem.getShaderGameTime());
+        if (this.GAME_TIME != null) {
+            this.GAME_TIME.set(RenderSystem.getShaderGameTime());
         }
 
-        if (this.f_173311_ != null) {
+        if (this.SCREEN_SIZE != null) {
             Window window = Minecraft.getInstance().getWindow();
-            this.f_173311_.set((float)window.getWidth(), (float)window.getHeight());
+            this.SCREEN_SIZE.set((float)window.getWidth(), (float)window.getHeight());
         }
 
-        if (this.f_173318_ != null) {
-            this.f_173318_.set(RenderSystem.getShaderLineWidth());
+        if (this.LINE_WIDTH != null) {
+            this.LINE_WIDTH.set(RenderSystem.getShaderLineWidth());
         }
 
                                                                                                              
@@ -233,7 +233,7 @@ public class ShaderInstanceM implements ShaderMixed {
     }
 
                                                                    
-    @Inject(method = "m_173362_", at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(method = "clear", at = @At("HEAD"), cancellable = true)
     private void clear(CallbackInfo ci) {
         ci.cancel();
     }
@@ -241,7 +241,7 @@ public class ShaderInstanceM implements ShaderMixed {
     private void setUniformSuppliers(UBO ubo) {
 
         for(Uniform vUniform : ubo.getUniforms()) {
-            com.mojang.blaze3d.shaders.Uniform uniform = this.f_173333_.get(vUniform.getName());
+            com.mojang.blaze3d.shaders.Uniform uniform = this.uniformMap.get(vUniform.getName());
 
             if(uniform == null) {
                 Initializer.LOGGER.error(String.format("Error: field %s not present in uniform map", vUniform.getName()));
@@ -281,7 +281,7 @@ public class ShaderInstanceM implements ShaderMixed {
             String fshSrc = IOUtils.toString(inputStream, StandardCharsets.UTF_8);
 
             GlslConverter converter = new GlslConverter();
-            Pipeline.Builder builder = new Pipeline.Builder(format, this.f_173300_);
+            Pipeline.Builder builder = new Pipeline.Builder(format, this.name);
 
             converter.setFormat(format);
             converter.process(vshSrc, fshSrc);
@@ -289,18 +289,18 @@ public class ShaderInstanceM implements ShaderMixed {
             this.setUniformSuppliers(ubo);
 
             builder.setUniforms(Collections.singletonList(ubo), converter.getSamplerList());
-            builder.compileShaders(this.f_173300_, converter.getVshConverted(), converter.getFshConverted());
+            builder.compileShaders(this.name, converter.getVshConverted(), converter.getFshConverted());
 
             this.pipeline = builder.createGraphicsPipeline();
             this.isLegacy = true;
 
             Initializer.LOGGER.info("[VM-DBG] legacy shader '{}' fmt={} samplers={} uboUniforms={}",
-                    this.f_173300_, format,
+                    this.name, format,
                     converter.getSamplerList(),
                     ubo.getUniforms().stream().map(net.vulkanmod.vulkan.shader.layout.Uniform::getName).toList());
 
         } catch (Throwable e) {
-            Initializer.LOGGER.error("[VM-DBG] createLegacyShader FAILED for '{}' (vsPath={}): {}", this.f_173300_, this.vsPath, e.toString(), e);
+            Initializer.LOGGER.error("[VM-DBG] createLegacyShader FAILED for '{}' (vsPath={}): {}", this.name, this.vsPath, e.toString(), e);
             createFallbackShader(format);
         }
     }
@@ -312,7 +312,7 @@ public class ShaderInstanceM implements ShaderMixed {
     private void createFallbackShader(VertexFormat format) {
         String fallbackPath = fallbackShaderPath(format);
         if (fallbackPath == null) {
-            Initializer.LOGGER.warn("No safe Vulkan fallback shader for {} with vertex format {}", this.f_173300_, format);
+            Initializer.LOGGER.warn("No safe Vulkan fallback shader for {} with vertex format {}", this.name, format);
             return;
         }
 
@@ -323,9 +323,9 @@ public class ShaderInstanceM implements ShaderMixed {
             this.pipeline = builder.createGraphicsPipeline();
             this.isLegacy = false;
             wireUnresolvedUniforms();
-            Initializer.LOGGER.warn("Using Vulkan fallback shader {} for external shader {}", fallbackPath, this.f_173300_);
+            Initializer.LOGGER.warn("Using Vulkan fallback shader {} for external shader {}", fallbackPath, this.name);
         } catch (Exception fallbackException) {
-            Initializer.LOGGER.error("Error creating Vulkan fallback shader {} for {}", fallbackPath, this.f_173300_, fallbackException);
+            Initializer.LOGGER.error("Error creating Vulkan fallback shader {} for {}", fallbackPath, this.name, fallbackException);
         }
     }
 
@@ -393,8 +393,8 @@ public class ShaderInstanceM implements ShaderMixed {
         return format != null && format.getElementAttributeNames().equals(java.util.List.of(attributes));
     }
 
-    private static String getVulkanShaderPath(String name) {
-        ResourceLocation location = ResourceLocation.tryParse(name);
+    private static String getVulkanShaderPath(String shaderName) {
+        ResourceLocation location = ResourceLocation.tryParse(shaderName);
         if (location == null) {
             return null;
         }

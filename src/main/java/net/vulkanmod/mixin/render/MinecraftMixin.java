@@ -33,8 +33,8 @@ import java.util.Optional;
 @Mixin(Minecraft.class)
 public class MinecraftMixin {
 
-    @Shadow(remap = false) private boolean f_91079_;
-    @Shadow(remap = false) @Final private Options f_91066_;
+    @Shadow private boolean noRender;
+    @Shadow @Final private Options options;
 
     @Inject(method = "<init>", at = @At(value = "RETURN"))
     private void forceGraphicsMode(GameConfig gameConfig, CallbackInfo ci) {
@@ -44,7 +44,7 @@ public class MinecraftMixin {
 
     @Unique
     private void clampUnsupportedGraphicsMode() {
-        var graphicsModeOption = this.f_91066_.graphicsMode();
+        var graphicsModeOption = this.options.graphicsMode();
         GraphicsStatus requested = graphicsModeOption.get();
         GraphicsStatus supported = GraphicsModeCompatibility.coerce(requested);
 
@@ -105,7 +105,7 @@ public class MinecraftMixin {
 
     @Inject(method = "getFramerateLimit", at = @At("HEAD"), cancellable = true)
     private void limitWhenMinimized(CallbackInfoReturnable<Integer> cir) {
-        if(this.f_91079_) cir.setReturnValue(10);
+        if(this.noRender) cir.setReturnValue(10);
     }
 
     //2026-11-02 (the user): while a frame generator runs, at most half the monitor's refresh rate

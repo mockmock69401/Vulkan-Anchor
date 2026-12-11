@@ -17,8 +17,8 @@ public class VisibilitySetMixin implements VisibilitySetExtended {
               
               
        
-    @Overwrite(remap = false)
-    public void m_112986_(Direction dir1, Direction dir2, boolean p_112989_) {
+    @Overwrite
+    public void set(Direction dir1, Direction dir2, boolean p_112989_) {
                                                                                                               
         this.vis |= 1L << ((dir1.ordinal() << 3) + dir2.ordinal()) | 1L << ((dir2.ordinal() << 3) + dir1.ordinal());
                                                                                   
@@ -28,8 +28,8 @@ public class VisibilitySetMixin implements VisibilitySetExtended {
               
               
        
-    @Overwrite(remap = false)
-    public void m_112992_(boolean bl) {
+    @Overwrite
+    public void setAll(boolean bl) {
         if(bl) this.vis = 0xFFFFFFFFFFFFFFFFL;
     }
 
@@ -37,8 +37,8 @@ public class VisibilitySetMixin implements VisibilitySetExtended {
               
               
        
-    @Overwrite(remap = false)
-    public boolean m_112983_(Direction dir1, Direction dir2) {
+    @Overwrite
+    public boolean visibilityBetween(Direction dir1, Direction dir2) {
                                                                                 
         return (this.vis & (1L << ((dir1.ordinal() << 3) + dir2.ordinal()))) != 0;
     }

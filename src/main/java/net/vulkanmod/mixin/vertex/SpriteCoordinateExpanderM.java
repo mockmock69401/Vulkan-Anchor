@@ -16,7 +16,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @SuppressWarnings("target")
 @Mixin(SpriteCoordinateExpander.class)
 public class SpriteCoordinateExpanderM implements ExtendedVertexBuilder {
-    @Shadow(remap = false) @Final private TextureAtlasSprite f_110796_;
+    @Shadow @Final private TextureAtlasSprite sprite;
 
     @Unique
     private ExtendedVertexBuilder extDelegate;
@@ -38,7 +38,7 @@ public class SpriteCoordinateExpanderM implements ExtendedVertexBuilder {
 
     @Override
     public void vertex(float x, float y, float z, int packedColor, float u, float v, int overlay, int light, int packedNormal) {
-        this.extDelegate.vertex(x, y, z, packedColor, this.f_110796_.getU(u), this.f_110796_.getV(v), overlay, light, packedNormal);
+        this.extDelegate.vertex(x, y, z, packedColor, this.sprite.getU(u), this.sprite.getV(v), overlay, light, packedNormal);
     }
 }
 

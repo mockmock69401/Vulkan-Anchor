@@ -18,7 +18,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(value = LevelRenderer.class, priority = 900)
 public abstract class SectionLayerGuardMixin {
 
-    @Inject(method = "m_172993_", at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(method = "renderChunkLayer", at = @At("HEAD"), cancellable = true)
     private void guardSectionLayer(RenderType renderType, PoseStack poseStack, double camX, double camY, double camZ, Matrix4f projectionMatrix, CallbackInfo ci) {
         if (!DhPresence.isActive()) {
             WorldRenderer.getInstance().renderSectionLayer(renderType, poseStack, camX, camY, camZ, projectionMatrix);

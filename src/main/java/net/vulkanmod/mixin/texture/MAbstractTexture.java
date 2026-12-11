@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @SuppressWarnings("target")
 @Mixin(AbstractTexture.class)
 public abstract class MAbstractTexture implements VAbstractTextureI {
-    @Shadow(remap = false) private int f_117950_;
+    @Shadow private int id;
 
     @Inject(method = "setFilter", at = @At("TAIL"))
     private void updateVulkanSampler(boolean blur, boolean mipmap, CallbackInfo ci) {
@@ -35,7 +35,7 @@ public abstract class MAbstractTexture implements VAbstractTextureI {
 
     @Override
     public void setId(int id) {
-        this.f_117950_ = id;
+        this.id = id;
     }
 
     @Override

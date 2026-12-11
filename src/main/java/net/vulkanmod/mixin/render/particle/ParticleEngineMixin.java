@@ -23,7 +23,7 @@ public class ParticleEngineMixin {
 
                                                                                                          
                                                                                                                   
-    @Shadow(remap = false) @Final private Map<ParticleRenderType, Queue<Particle>> f_107289_;
+    @Shadow @Final private Map<ParticleRenderType, Queue<Particle>> particles;
 
     @Inject(method = "add", at = @At("HEAD"), cancellable = true)
     private void onAdd(Particle particle, CallbackInfo ci) {
@@ -91,7 +91,7 @@ public class ParticleEngineMixin {
         }
 
         ParticleRenderType renderType = particle.getRenderType();
-        Queue<Particle> queue = this.f_107289_.get(renderType);
+        Queue<Particle> queue = this.particles.get(renderType);
         if (queue == null) {
             return false;
         }

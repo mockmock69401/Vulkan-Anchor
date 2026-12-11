@@ -14,8 +14,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(targets = "net.minecraft.client.renderer.texture.SpriteContents$InterpolationData")
 public abstract class SpriteInterpolationMixin {
     //1.20.1: the class is named by string, so the refmap does not cover its fields; their SRG names (activeFrame, the outer sprite)
-    @Shadow(remap = false) @Final private NativeImage[] f_244527_;
-    @Shadow(remap = false) @Final SpriteContents f_244452_;
+    @Shadow @Final private NativeImage[] activeFrame;
+    @Shadow @Final SpriteContents this$0;
 
     @Inject(method = "uploadInterpolatedFrame(IILnet/minecraft/client/renderer/texture/SpriteContents$Ticker;)V",
             at = @At("HEAD"), cancellable = true)
@@ -33,11 +33,11 @@ public abstract class SpriteInterpolationMixin {
             return;
         }
         var layout = (SpriteAnimatedTextureAccessor) animation;
-        if (SpriteInterpolation.interpolate(this.f_244452_.byMipLevel, this.f_244527_, this.f_244452_.width(), this.f_244452_.height(),
+        if (SpriteInterpolation.interpolate(this.this$0.byMipLevel, this.activeFrame, this.this$0.width(), this.this$0.height(),
                 layout.vulkanmod$getFrameX(first), layout.vulkanmod$getFrameY(first),
                 layout.vulkanmod$getFrameX(next), layout.vulkanmod$getFrameY(next), delta)) {
 
-            ((SpriteContentsAccessor) this.f_244452_).vulkanmod$upload(x, y, 0, 0, this.f_244527_);
+            ((SpriteContentsAccessor) this.this$0).vulkanmod$upload(x, y, 0, 0, this.activeFrame);
             callback.cancel();
         }
     }

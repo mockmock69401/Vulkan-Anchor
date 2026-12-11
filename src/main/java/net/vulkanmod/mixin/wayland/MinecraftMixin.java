@@ -19,8 +19,8 @@ import java.io.IOException;
 @Mixin(Minecraft.class)
 public class MinecraftMixin {
 
-    @Shadow(remap = false) @Final private Window f_90990_;
-    @Shadow(remap = false) @Final private VanillaPackResources f_243783_;
+    @Shadow @Final private Window window;
+    @Shadow @Final private VanillaPackResources vanillaPackResources;
 
        
               
@@ -30,7 +30,7 @@ public class MinecraftMixin {
     private void bypassWaylandIcon(Window instance, PackResources packResources, IconSet iconSet) throws IOException {
         if(!Platform.isWayLand())
         {
-            this.f_90990_.setIcon(this.f_243783_, SharedConstants.getCurrentVersion().isStable() ? IconSet.RELEASE : IconSet.SNAPSHOT);
+            this.window.setIcon(this.vanillaPackResources, SharedConstants.getCurrentVersion().isStable() ? IconSet.RELEASE : IconSet.SNAPSHOT);
         }
     }
 }

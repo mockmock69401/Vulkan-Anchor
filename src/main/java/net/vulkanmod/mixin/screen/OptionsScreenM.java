@@ -16,14 +16,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(OptionsScreen.class)
 public class OptionsScreenM extends Screen {
 
-    @Shadow(remap = false) @Final private Screen f_96235_;
+    @Shadow @Final private Screen lastScreen;
 
-    @Shadow(remap = false) @Final private Options f_96236_;
+    @Shadow @Final private Options options;
 
     protected OptionsScreenM(Component title) {
         super(title);
     }
 
+    // The video settings button's lambda: Mixin's processor cannot map a lambda, so it keeps its SRG name
     @Inject(method = "m_260753_", at = @At("HEAD"), cancellable = true, remap = false)
     private void injectVideoOptionScreen(CallbackInfoReturnable<Screen> cir) {
         cir.setReturnValue(new VOptionScreen(Component.literal("Video Setting"), this));

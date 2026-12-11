@@ -34,26 +34,26 @@ import org.spongepowered.asm.mixin.Shadow;
 @Mixin(SingleQuadParticle.class)
 public abstract class SingleQuadParticleM extends Particle {
 
-    @Shadow(remap = false) protected float f_107663_;
+    @Shadow protected float quadSize;
 
-    @Shadow(remap = false) protected abstract float m_5970_();
-    @Shadow(remap = false) protected abstract float m_5952_();
-    @Shadow(remap = false) protected abstract float m_5951_();
-    @Shadow(remap = false) protected abstract float m_5950_();
+    @Shadow protected abstract float getU0();
+    @Shadow protected abstract float getU1();
+    @Shadow protected abstract float getV0();
+    @Shadow protected abstract float getV1();
 
-    @Shadow(remap = false) public abstract float m_5902_(float f);
+    @Shadow public abstract float getQuadSize(float f);
 
     protected SingleQuadParticleM(ClientLevel clientLevel, double d, double e, double f, double g, double h, double i) {
         super(clientLevel, d, e, f, g, h, i);
-        this.f_107663_ = 0.1F * (this.random.nextFloat() * 0.5F + 0.5F) * 2.0F;
+        this.quadSize = 0.1F * (this.random.nextFloat() * 0.5F + 0.5F) * 2.0F;
     }
 
        
               
               
        
-    @Overwrite(remap = false)
-    public void m_5744_(VertexConsumer vertexConsumer, Camera camera, float f) {
+    @Overwrite
+    public void render(VertexConsumer vertexConsumer, Camera camera, float f) {
         double lx = (Mth.lerp(f, this.xo, this.x));
         double ly = (Mth.lerp(f, this.yo, this.y));
         double lz = (Mth.lerp(f, this.zo, this.z));
@@ -75,7 +75,7 @@ public abstract class SingleQuadParticleM extends Particle {
         }
 
         Vector3f[] vector3fs = new Vector3f[]{new Vector3f(-1.0F, -1.0F, 0.0F), new Vector3f(-1.0F, 1.0F, 0.0F), new Vector3f(1.0F, 1.0F, 0.0F), new Vector3f(1.0F, -1.0F, 0.0F)};
-        float j = this.m_5902_(f);
+        float j = this.getQuadSize(f);
 
         //2026-11-11 (shader roadmap session 13): the particle look options (ParticleLook); nothing changes while they are all at their defaults
         int lookTag = ParticleLook.active() ? ((ParticleEffectTag) this).vulkanmod$effectTag() : 0;
@@ -103,10 +103,10 @@ public abstract class SingleQuadParticleM extends Particle {
             vector3f.add(offsetX, offsetY, offsetZ);
         }
 
-        float u0 = this.m_5970_();
-        float u1 = this.m_5952_();
-        float v0 = this.m_5951_();
-        float v1 = this.m_5950_();
+        float u0 = this.getU0();
+        float u1 = this.getU1();
+        float v0 = this.getV0();
+        float v1 = this.getV1();
         int light = this.getLightColor(f);
         float r = this.rCol, g = this.gCol, b = this.bCol;
         if (shape != 0) {

@@ -24,14 +24,14 @@ public class BufferUploaderM {
        
               
        
-    @Overwrite(remap = false)
-    public static void m_166835_() {}
+    @Overwrite
+    public static void reset() {}
 
        
               
        
-    @Overwrite(remap = false)
-    public static void m_231202_(BufferBuilder.RenderedBuffer renderedBuffer) {
+    @Overwrite
+    public static void drawWithShader(BufferBuilder.RenderedBuffer renderedBuffer) {
         RenderSystem.assertOnRenderThread();
 
         //Frames skipped (a minimized window): nothing to draw into (MinimizedLoading still runs the loading screen's logic)
@@ -84,8 +84,8 @@ public class BufferUploaderM {
        
               
        
-    @Overwrite(remap = false)
-    public static void m_231209_(BufferBuilder.RenderedBuffer renderedBuffer) {
+    @Overwrite
+    public static void draw(BufferBuilder.RenderedBuffer renderedBuffer) {
         BufferBuilder.DrawState parameters = renderedBuffer.drawState();
 
         if (parameters.vertexCount() > 0) {

@@ -20,26 +20,26 @@ import java.util.List;
 @Mixin(VertexFormat.class)
 public class VertexFormatMixin implements VertexFormatMixed {
 
-    @Shadow(remap = false) @Final private ImmutableList<VertexFormatElement> f_86012_;
+    @Shadow @Final private ImmutableList<VertexFormatElement> elements;
 
-    @Shadow(remap = false) @Final private IntList f_86013_;
+    @Shadow @Final private IntList offsets;
 
-    private int[] offsets;
+    private int[] vulkanmod$offsets;
 
     private ObjectArrayList<VertexFormatElement> fastList;
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void injectList(ImmutableMap<String, VertexFormatElement> elements, CallbackInfo ci) {
         ObjectArrayList<VertexFormatElement> fList = new ObjectArrayList<>();
-        fList.addAll(this.f_86012_);
+        fList.addAll(this.elements);
 
         this.fastList = fList;
 
-        this.offsets = this.f_86013_.toIntArray();
+        this.vulkanmod$offsets = this.offsets.toIntArray();
     }
 
     public int getOffset(int i) {
-        return this.offsets[i];
+        return this.vulkanmod$offsets[i];
     }
 
     public VertexFormatElement getElement(int i) {

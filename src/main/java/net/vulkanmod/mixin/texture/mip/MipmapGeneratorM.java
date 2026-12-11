@@ -15,14 +15,14 @@ import org.spongepowered.asm.mixin.Shadow;
 public abstract class MipmapGeneratorM {
     private static final int ALPHA_CUTOFF = 50;
 
-    @Shadow(remap = false)
-    private static float m_118040_(int i) {
+    @Shadow
+    private static float getPow22(int i) {
         return 0;
     }
 
     @SuppressWarnings("UnreachableCode")
-    @Overwrite(remap = false)
-    public static NativeImage[] m_246246_(NativeImage[] nativeImages, int i) {
+    @Overwrite
+    public static NativeImage[] generateMipLevels(NativeImage[] nativeImages, int i) {
         if (i + 1 <= nativeImages.length) {
             return nativeImages;
         } else {
@@ -119,10 +119,10 @@ public abstract class MipmapGeneratorM {
     }
 
     private static int gammaBlend(int i, int j, int k, int l, int m) {
-        float f = m_118040_(i >> m);
-        float g = m_118040_(j >> m);
-        float h = m_118040_(k >> m);
-        float n = m_118040_(l >> m);
+        float f = getPow22(i >> m);
+        float g = getPow22(j >> m);
+        float h = getPow22(k >> m);
+        float n = getPow22(l >> m);
         float o = (float)((double)((float)Math.pow((double)(f + g + h + n) * 0.25, 0.45454545454545453)));
         return (int)((double)o * 255.0);
     }

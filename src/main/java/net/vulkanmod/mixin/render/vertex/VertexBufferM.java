@@ -35,33 +35,33 @@ public class VertexBufferM {
                                                                                      
 
            
-    @Inject(method = "m_85921_", at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(method = "bind", at = @At("HEAD"), cancellable = true)
     private void bind(CallbackInfo ci) {
         ci.cancel();
     }
 
              
-    @Inject(method = "m_85931_", at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(method = "unbind", at = @At("HEAD"), cancellable = true)
     private static void unbind(CallbackInfo ci) {
         ci.cancel();
     }
 
              
-    @Inject(method = "m_231221_", at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(method = "upload", at = @At("HEAD"), cancellable = true)
     private void upload(BufferBuilder.RenderedBuffer buffer, CallbackInfo ci) {
         vbo.upload(buffer);
         ci.cancel();
     }
 
                      
-    @Inject(method = "m_253207_", at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(method = "drawWithShader", at = @At("HEAD"), cancellable = true)
     private void drawWithShader(Matrix4f viewMatrix, Matrix4f projectionMatrix, ShaderInstance shader, CallbackInfo ci) {
         vbo.drawWithShader(viewMatrix, projectionMatrix, shader);
         ci.cancel();
     }
 
                          
-    @Inject(method = "m_166882_", at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(method = "draw", at = @At("HEAD"), cancellable = true)
     private void draw(CallbackInfo ci) {
         vbo.drawChunkLayer();
         ci.cancel();

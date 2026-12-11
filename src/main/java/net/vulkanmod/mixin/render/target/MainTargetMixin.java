@@ -32,8 +32,8 @@ public class MainTargetMixin extends RenderTarget {
         super(useDepth);
     }
 
-    @Overwrite(remap = false)
-    private void m_166141_(int width, int height) {
+    @Overwrite
+    private void createFrameBuffer(int width, int height) {
         //Minecraft's own is made in its constructor, before it has a main render target
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft != null && minecraft.getMainRenderTarget() != null) {

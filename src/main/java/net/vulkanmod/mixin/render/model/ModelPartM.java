@@ -28,13 +28,13 @@ import java.util.List;
 @Mixin(value = ModelPart.class, priority = 900)
 public class ModelPartM {
 
-    @Shadow(remap = false) @Final private List<ModelPart.Cube> f_104212_;
+    @Shadow @Final private List<ModelPart.Cube> cubes;
 
     @Unique
     private final Vector3f vulkanMod$normal = new Vector3f();
 
               
-    @Inject(method = "m_104290_", at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(method = "compile", at = @At("HEAD"), cancellable = true)
     private void compile(PoseStack.Pose pose, VertexConsumer vertexConsumer, int light, int overlay, float r, float g, float b, float a, CallbackInfo ci) {
         if (GuiEntityRenderState.isGuiEntityPreview(light)) {
             GuiEntityRenderState.prepareDeferredDraw();
@@ -49,7 +49,7 @@ public class ModelPartM {
         if (vertexBuilder != null && vertexBuilder.canUseFastVertex()) {
             int packedColor = ColorUtil.RGBA.pack(r, g, b, a);
 
-            for (ModelPart.Cube cube : this.f_104212_) {
+            for (ModelPart.Cube cube : this.cubes) {
                 CubeModel cubeModel = ((ModelPartCubeMixed) (Object) cube).getCubeModel();
 
                 ModelPart.Polygon[] polygons = cubeModel.getPolygons();
@@ -69,7 +69,7 @@ public class ModelPartM {
                 }
             }
         } else {
-            for (ModelPart.Cube cube : this.f_104212_) {
+            for (ModelPart.Cube cube : this.cubes) {
                 CubeModel cubeModel = ((ModelPartCubeMixed) (Object) cube).getCubeModel();
 
                 ModelPart.Polygon[] polygons = cubeModel.getPolygons();

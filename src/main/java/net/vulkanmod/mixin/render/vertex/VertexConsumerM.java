@@ -21,14 +21,14 @@ import java.nio.IntBuffer;
 @Mixin(VertexConsumer.class)
 public interface VertexConsumerM {
 
-    @Shadow(remap = false)
-    void m_5954_(float x, float y, float z, float red, float green, float blue, float alpha, float u, float v, int overlay, int light, float normalX, float normalY, float normalZ);
+    @Shadow
+    void vertex(float x, float y, float z, float red, float green, float blue, float alpha, float u, float v, int overlay, int light, float normalX, float normalY, float normalZ);
 
        
               
        
-    @Overwrite(remap = false)
-    default public void m_85995_(PoseStack.Pose matrixEntry, BakedQuad quad, float[] brightness, float red, float green, float blue, int[] lights, int overlay, boolean useQuadColorData) {
+    @Overwrite
+    default public void putBulkData(PoseStack.Pose matrixEntry, BakedQuad quad, float[] brightness, float red, float green, float blue, int[] lights, int overlay, boolean useQuadColorData) {
         int[] vertices = quad.getVertices();
         Vec3i vec3i = quad.getDirection().getNormal();
         Matrix4f matrix4f = matrixEntry.pose();
@@ -68,7 +68,7 @@ public interface VertexConsumerM {
                 Vector4f vector4f = matrix4f.transform(new Vector4f(x, y, z, 1.0F));
                 ((IForgeVertexConsumer) this).applyBakedNormals(normal, byteBuffer, matrixEntry.normal());
 
-                this.m_5954_(vector4f.x(), vector4f.y(), vector4f.z(), r, g, b, 1.0F, u, v, overlay, light, normal.x(), normal.y(), normal.z());
+                this.vertex(vector4f.x(), vector4f.y(), vector4f.z(), r, g, b, 1.0F, u, v, overlay, light, normal.x(), normal.y(), normal.z());
             }
         }
     }

@@ -19,13 +19,13 @@ public class VertexMultiConsumersM {
     @Mixin(targets = "com/mojang/blaze3d/vertex/VertexMultiConsumer$Double")
     public static class DoubleM implements ExtendedVertexBuilder {
 
-        @Shadow(remap = false) @Final private VertexConsumer f_86171_;
-        @Shadow(remap = false) @Final private VertexConsumer f_86172_;
+        @Shadow @Final private VertexConsumer first;
+        @Shadow @Final private VertexConsumer second;
 
         @Override
         public void vertex(float x, float y, float z, int packedColor, float u, float v, int overlay, int light, int packedNormal) {
-            ExtendedVertexBuilder firstExt = (ExtendedVertexBuilder) this.f_86171_;
-            ExtendedVertexBuilder secondExt = (ExtendedVertexBuilder) this.f_86172_;
+            ExtendedVertexBuilder firstExt = (ExtendedVertexBuilder) this.first;
+            ExtendedVertexBuilder secondExt = (ExtendedVertexBuilder) this.second;
 
             firstExt.vertex(x, y, z, packedColor, u, v, overlay, light, packedNormal);
             secondExt.vertex(x, y, z, packedColor, u, v, overlay, light, packedNormal);
@@ -34,11 +34,11 @@ public class VertexMultiConsumersM {
 
     @Mixin(targets = "com/mojang/blaze3d/vertex/VertexMultiConsumer$Multiple")
     public static class MultipleM implements ExtendedVertexBuilder {
-        @Shadow(remap = false) @Final private VertexConsumer[] f_167071_;
+        @Shadow @Final private VertexConsumer[] delegates;
 
         @Override
         public void vertex(float x, float y, float z, int packedColor, float u, float v, int overlay, int light, int packedNormal) {
-            for (VertexConsumer vertexConsumer : this.f_167071_) {
+            for (VertexConsumer vertexConsumer : this.delegates) {
                 ExtendedVertexBuilder extendedVertexBuilder = (ExtendedVertexBuilder) vertexConsumer;
 
                 extendedVertexBuilder.vertex(x, y, z, packedColor, u, v, overlay, light, packedNormal);
@@ -49,10 +49,10 @@ public class VertexMultiConsumersM {
     @Mixin(SheetedDecalTextureGenerator.class)
     public static abstract class SheetDecalM implements ExtendedVertexBuilder {
 
-        @Shadow(remap = false) @Final private VertexConsumer f_85867_;
-        @Shadow(remap = false) @Final private Matrix3f f_85869_;
-        @Shadow(remap = false) @Final private Matrix4f f_85868_;
-        @Shadow(remap = false) @Final private float f_256811_;
+        @Shadow @Final private VertexConsumer delegate;
+        @Shadow @Final private Matrix3f normalInversePose;
+        @Shadow @Final private Matrix4f cameraInversePose;
+        @Shadow @Final private float textureScale;
 
         @Override
         public void vertex(float x, float y, float z, int packedColor, float u, float v, int overlay, int light, int packedNormal) {
@@ -60,15 +60,15 @@ public class VertexMultiConsumersM {
             float ny = VertexUtil.unpackN2(packedNormal);
             float nz = VertexUtil.unpackN3(packedNormal);
 
-            Vector3f vector3f = this.f_85869_.transform(new Vector3f(nx, ny, nz));
+            Vector3f vector3f = this.normalInversePose.transform(new Vector3f(nx, ny, nz));
             Direction direction = Direction.getNearest(vector3f.x(), vector3f.y(), vector3f.z());
-            Vector4f vector4f = this.f_85868_.transform(new Vector4f(x, y, z, 1.0F));
+            Vector4f vector4f = this.cameraInversePose.transform(new Vector4f(x, y, z, 1.0F));
             vector4f.rotateY(3.1415927F);
             vector4f.rotateX(-1.5707964F);
             vector4f.rotate(direction.getRotation());
-            float f = -vector4f.x() * this.f_256811_;
-            float g = -vector4f.y() * this.f_256811_;
-            this.f_85867_.vertex(x, y, z).color(1.0F, 1.0F, 1.0F, 1.0F).uv(f, g).uv2(light).normal(nx, ny, nz).endVertex();
+            float f = -vector4f.x() * this.textureScale;
+            float g = -vector4f.y() * this.textureScale;
+            this.delegate.vertex(x, y, z).color(1.0F, 1.0F, 1.0F, 1.0F).uv(f, g).uv2(light).normal(nx, ny, nz).endVertex();
 
         }
     }

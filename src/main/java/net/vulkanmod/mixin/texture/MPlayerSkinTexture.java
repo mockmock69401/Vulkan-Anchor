@@ -14,7 +14,7 @@ public class MPlayerSkinTexture {
 
                                                                                         
                                                      
-    @Inject(method = "m_118020_", at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(method = "upload", at = @At("HEAD"), cancellable = true)
     private void upload(NativeImage image, CallbackInfo ci) {
         VulkanImage vulkanImage = new VulkanImage.Builder(image.getWidth(), image.getHeight()).createVulkanImage();
         ((VAbstractTextureI)this).setVulkanImage(vulkanImage);

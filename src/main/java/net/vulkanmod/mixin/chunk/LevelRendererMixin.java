@@ -33,58 +33,58 @@ import java.util.SortedSet;
 @Mixin(LevelRenderer.class)
 public abstract class LevelRendererMixin {
 
-    @Shadow(remap = false)
+    @Shadow
     @Final
-    private RenderBuffers f_109464_;
+    private RenderBuffers renderBuffers;
 
-    @Shadow(remap = false)
+    @Shadow
     @Final
-    private Long2ObjectMap<SortedSet<BlockDestructionProgress>> f_109409_;
-    @Shadow(remap = false)
-    private @Nullable ClientLevel f_109465_;
+    private Long2ObjectMap<SortedSet<BlockDestructionProgress>> destructionProgress;
+    @Shadow
+    private @Nullable ClientLevel level;
 
-    @Shadow(remap = false)
-    public abstract void m_173014_();
+    @Shadow
+    public abstract void graphicsChanged();
 
-    @Shadow(remap = false)
-    private int f_109438_;
-    @Shadow(remap = false)
+    @Shadow
+    private int lastViewDistance;
+    @Shadow
     @Final
-    private Minecraft f_109461_;
-    @Shadow(remap = false)
+    private Minecraft minecraft;
+    @Shadow
     @Final
-    private Set<BlockEntity> f_109468_;
-    @Shadow(remap = false)
-    private boolean f_109474_;
-    @Shadow(remap = false)
+    private Set<BlockEntity> globalBlockEntities;
+    @Shadow
+    private boolean generateClouds;
+    @Shadow
     @Final
-    private EntityRenderDispatcher f_109463_;
+    private EntityRenderDispatcher entityRenderDispatcher;
 
-    @Shadow(remap = false)
-    protected abstract boolean m_109817_();
+    @Shadow
+    protected abstract boolean shouldShowEntityOutlines();
 
-    @Shadow(remap = false)
-    public abstract void m_109826_();
+    @Shadow
+    public abstract void needsUpdate();
 
-    @Shadow(remap = false)
-    public abstract void m_109599_(PoseStack poseStack, float f, long l, boolean bl, Camera camera, GameRenderer gameRenderer, LightTexture lightTexture, Matrix4f matrix4f);
+    @Shadow
+    public abstract void renderLevel(PoseStack poseStack, float f, long l, boolean bl, Camera camera, GameRenderer gameRenderer, LightTexture lightTexture, Matrix4f matrix4f);
 
     private WorldRenderer worldRenderer;
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void init(Minecraft minecraft, EntityRenderDispatcher entityRenderDispatcher, BlockEntityRenderDispatcher blockEntityRenderDispatcher, RenderBuffers renderBuffers, CallbackInfo ci) {
-        this.worldRenderer = WorldRenderer.init(this.f_109464_);
+        this.worldRenderer = WorldRenderer.init(this.renderBuffers);
     }
 
-    @Inject(method = "m_109701_", at = @At("RETURN"), remap = false)
+    @Inject(method = "setLevel", at = @At("RETURN"))
     private void setLevel(ClientLevel clientLevel, CallbackInfo ci) {
         this.worldRenderer.setLevel(clientLevel);
     }
 
-    @Inject(method = "m_109599_", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/LevelRenderer;m_109588_(Lcom/mojang/blaze3d/vertex/PoseStack;)V", ordinal = 1, shift = At.Shift.BEFORE, remap = false), remap = false)
+    @Inject(method = "renderLevel", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/LevelRenderer;checkPoseStack(Lcom/mojang/blaze3d/vertex/PoseStack;)V", ordinal = 1, shift = At.Shift.BEFORE))
     private void renderBlockEntities(PoseStack poseStack, float f, long l, boolean bl, Camera camera, GameRenderer gameRenderer, LightTexture lightTexture, Matrix4f matrix4f, CallbackInfo ci) {
         Vec3 pos = camera.getPosition();
-        this.worldRenderer.renderBlockEntities(poseStack, pos.x(), pos.y(), pos.z(), this.f_109409_, f);
+        this.worldRenderer.renderBlockEntities(poseStack, pos.x(), pos.y(), pos.z(), this.destructionProgress, f);
     }
 
                                                                                                  
@@ -92,20 +92,20 @@ public abstract class LevelRendererMixin {
                                                                                                   
 
                   
-    @Inject(method = "m_194338_", at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(method = "setupRender", at = @At("HEAD"), cancellable = true)
     private void setupRender(Camera camera, Frustum frustum, boolean isCapturedFrustum, boolean spectator, CallbackInfo ci) {
         this.worldRenderer.setupRenderer(camera, frustum, isCapturedFrustum, spectator);
         ci.cancel();
     }
 
                                                                                                
-    @Inject(method = "m_194370_", at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(method = "compileChunks", at = @At("HEAD"), cancellable = true)
     private void skipCompileSections(Camera camera, CallbackInfo ci) {
         ci.cancel();
     }
 
                         
-    @Inject(method = "m_202430_", at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(method = "isChunkCompiled", at = @At("HEAD"), cancellable = true)
     private void isSectionCompiled(BlockPos blockPos, CallbackInfoReturnable<Boolean> cir) {
         cir.setReturnValue(this.worldRenderer.isSectionCompiled(blockPos));
     }
@@ -114,17 +114,17 @@ public abstract class LevelRendererMixin {
                                                                                                   
                                                                                               
                                         
-    @Inject(method = "m_109818_", at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(method = "allChanged", at = @At("HEAD"), cancellable = true)
     private void allChanged(CallbackInfo ci) {
-        if (this.f_109465_ != null) {
-            this.m_173014_();
-            this.f_109465_.clearTintCaches();
+        if (this.level != null) {
+            this.graphicsChanged();
+            this.level.clearTintCaches();
 
-            this.f_109474_ = true;
+            this.generateClouds = true;
             ItemBlockRenderTypes.setFancy(Minecraft.useFancyGraphics());
-            this.f_109438_ = this.f_109461_.options.getEffectiveRenderDistance();
-            synchronized (this.f_109468_) {
-                this.f_109468_.clear();
+            this.lastViewDistance = this.minecraft.options.getEffectiveRenderDistance();
+            synchronized (this.globalBlockEntities) {
+                this.globalBlockEntities.clear();
             }
         }
 
@@ -133,42 +133,42 @@ public abstract class LevelRendererMixin {
     }
 
                       
-    @Inject(method = "m_109501_", at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(method = "setSectionDirty(IIIZ)V", at = @At("HEAD"), cancellable = true)
     private void setSectionDirty(int x, int y, int z, boolean flag, CallbackInfo ci) {
         this.worldRenderer.setSectionDirty(x, y, z, flag);
         ci.cancel();
     }
 
                            
-    @Inject(method = "m_109820_", at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(method = "getChunkStatistics", at = @At("HEAD"), cancellable = true)
     private void getSectionStatistics(CallbackInfoReturnable<String> cir) {
         cir.setReturnValue(this.worldRenderer.getChunkStatistics());
     }
 
                              
-    @Inject(method = "m_109825_", at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(method = "hasRenderedAllChunks", at = @At("HEAD"), cancellable = true)
     private void hasRenderedAllSections(CallbackInfoReturnable<Boolean> cir) {
         cir.setReturnValue(this.worldRenderer.graphNeedsUpdate());
     }
 
                             
-    @Inject(method = "m_109821_", at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(method = "countRenderedChunks", at = @At("HEAD"), cancellable = true)
     private void countRenderedSections(CallbackInfoReturnable<Integer> cir) {
         cir.setReturnValue(this.worldRenderer.getVisibleSectionsCount());
     }
 
                    
-    @Inject(method = "m_109517_", at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(method = "renderEntity", at = @At("HEAD"), cancellable = true)
     private void renderEntity(Entity entity, double d, double e, double f, float g, PoseStack poseStack, MultiBufferSource multiBufferSource, CallbackInfo ci) {
         double h = Mth.lerp(g, entity.xOld, entity.getX());
         double i = Mth.lerp(g, entity.yOld, entity.getY());
         double j = Mth.lerp(g, entity.zOld, entity.getZ());
         float k = Mth.lerp(g, entity.yRotO, entity.getYRot());
-        this.f_109463_.render(entity, h - d, i - e, j - f, k, g, poseStack, multiBufferSource, this.f_109463_.getPackedLightCoords(entity, g));
+        this.entityRenderDispatcher.render(entity, h - d, i - e, j - f, k, g, poseStack, multiBufferSource, this.entityRenderDispatcher.getPackedLightCoords(entity, g));
         ci.cancel();
     }
 
-    @Redirect(method = "m_173012_", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;m_172790_()F", remap = false), remap = false)
+    @Redirect(method = "renderWorldBorder", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;getDepthFar()F"))
     private float getRenderDistanceZFar(GameRenderer instance) {
         return instance.getRenderDistance() * 4F;
     }
