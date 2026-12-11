@@ -34,10 +34,11 @@ public final class CompatGate {
      * (2026-12-11, Prominence II: AAA Particles for Fabric has the same AAAParticlesClient.installNativeLibrary and NativePlatform, and
      * without the guard Effekseer's GL renderer killed the JVM at the resource load); fancymenu (FancyMenu 3.10.0 for Fabric has
      * the same SmoothImageRectangleRenderer.renderSmoothImageRectInternal); xaero (Xaero's Minimap 26.6.0 and World Map 1.47.0 for
-     * Fabric have the same xaero.common/xaero.map.graphics.ImprovedFramebuffer, whose createBuffers is method_1231(IIZ)V).
+     * Fabric have the same xaero.common/xaero.map.graphics.ImprovedFramebuffer, whose createBuffers is method_1231(IIZ)V); puffish (Pufferfish's Skills 0.17.3 for Fabric has the same
+     * BuiltBufferAccess.getEmits, read in the same inject on BufferUploader._drawWithShader).
      */
     private static final java.util.List<String> FABRIC_UNCHECKED = java.util.List.of(
-            "vivecraft.", "immediatelyfast.", "iceberg.", "puffish.");
+            "vivecraft.", "immediatelyfast.", "iceberg.");
 
     private CompatGate() {
     }

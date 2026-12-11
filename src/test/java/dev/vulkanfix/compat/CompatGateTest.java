@@ -71,5 +71,6 @@ class CompatGateTest {
         assertFalse(CompatGate.shouldApply("gnetum.MainTargetHudMixin", all, "fabric"));
         assertTrue(CompatGate.shouldApply("aaaparticles.NativeLibraryGuardMixin", all, "fabric"));
         assertTrue(CompatGate.shouldApply("fancymenu.SmoothImageRectFallbackMixin", all, "fabric"));
+        assertTrue(CompatGate.shouldApply("puffish.BufferUploaderEmitsMixin", all, "fabric"));
     }
 }

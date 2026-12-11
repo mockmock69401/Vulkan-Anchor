@@ -27,8 +27,7 @@ public abstract class BufferUploaderEmitsMixin {
     @Redirect(
             method = "drawWithShader(Lcom/mojang/blaze3d/vertex/BufferBuilder$RenderedBuffer;)V",
             at = @At(value = "INVOKE",
-                    target = "Lnet/vulkanmod/vulkan/Drawer;draw(Ljava/nio/ByteBuffer;Lcom/mojang/blaze3d/vertex/VertexFormat$Mode;Lcom/mojang/blaze3d/vertex/VertexFormat;I)V",
-                    remap = false))
+                    target = "Lnet/vulkanmod/vulkan/Drawer;draw(Ljava/nio/ByteBuffer;Lcom/mojang/blaze3d/vertex/VertexFormat$Mode;Lcom/mojang/blaze3d/vertex/VertexFormat;I)V"))
     private static void vulkanfix$drawAtEveryEmit(Drawer drawer, ByteBuffer vertices, VertexFormat.Mode mode,
                                                   VertexFormat format, int vertexCount,
                                                   BufferBuilder.RenderedBuffer renderedBuffer) {
