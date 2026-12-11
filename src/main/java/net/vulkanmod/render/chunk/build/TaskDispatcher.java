@@ -94,7 +94,27 @@ public class TaskDispatcher {
                 continue;
 
             task.markStarted();
-            task.runTask(builderResources);
+            try {
+                task.runTask(builderResources);
+            } catch (Throwable t) {
+                //2026-12-11 (Prominence II on Fabric): an exception from a mod's block model ended the builder thread, and once each
+                // thread had met such a block no terrain was built again. The section stays as it was; the thread goes on
+                reportFailedBuild(t);
+                builderResources.builderPack.resetAll();
+            }
+        }
+    }
+
+    private static final java.util.Set<String> REPORTED_FAILURES = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** A failed build, logged with its stack once for each place it was thrown from. */
+    private static void reportFailedBuild(Throwable t) {
+        Throwable cause = t;
+        while (cause.getCause() != null && cause.getCause() != cause) cause = cause.getCause();
+        StackTraceElement[] stack = cause.getStackTrace();
+        String key = cause.getClass().getName() + (stack.length > 0 ? " at " + stack[0] : "");
+        if (REPORTED_FAILURES.add(key)) {
+            Initializer.LOGGER.error("A chunk section failed to build and is left as it was ({})", key, t);
         }
     }
 

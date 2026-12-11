@@ -38,6 +38,14 @@ public class ThreadBuilderPack {
         this.builders.values().forEach(TerrainBufferBuilder::clear);
     }
 
+    /** Every builder back to not building and empty, after a build that threw part way (TaskDispatcher). */
+    public void resetAll() {
+        for (TerrainBufferBuilder builder : this.builders.values()) {
+            builder.reset();
+            builder.discard();
+        }
+    }
+
     public void closeAll() {
         this.builders.values().forEach(TerrainBufferBuilder::close);
         this.builders.clear();
