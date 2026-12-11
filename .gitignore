@@ -1,5 +1,7 @@
 .gradle/
 /build/
+/fabric/build/
+/fabric/.gradle/
 run/
 run-*/
 out/

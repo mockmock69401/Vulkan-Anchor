@@ -1,0 +1,16 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "net.vulkanmod.fabric.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "refmap": "vulkanmod.refmap.json",
+  "client": [
+    "CameraRotation",
+    "FabricGameRendererMixin",
+    "FabricMinecraftMixin",
+    "FabricShaderInstanceM"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

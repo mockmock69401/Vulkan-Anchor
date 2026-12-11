@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "id": "vulkanmod",
+  "version": "${version}",
+  "name": "Vulkan Anchor",
+  "description": "Vulkan for Fabric 1.20.1: an unofficial build of VulkanMod Reforged with post-processing shaders, shader packs, Distant Horizons LODs and AMD FSR 3.1 frame generation.",
+  "authors": ["Rindw"],
+  "contributors": ["xCollateral (original VulkanMod creator)", "mockmock69401 (unofficial modified build, made with AI assistance)"],
+  "contact": {
+    "sources": "https://github.com/xCollateral/VulkanMod"
+  },
+  "license": "LGPL-3.0-only",
+  "icon": "assets/vulkanmod/Vlogo.png",
+  "environment": "*",
+  "entrypoints": {
+    "client": ["net.vulkanmod.fabric.FabricEntry"],
+    "server": ["net.vulkanmod.fabric.FabricEntry"],
+    "modmenu": ["net.vulkanmod.fabric.ModMenuEntry"]
+  },
+  "mixins": [
+    "vulkanmod.mixins.json",
+    "vulkanmod.fabric.mixins.json"
+  ],
+  "accessWidener": "vulkanmod.accesswidener",
+  "depends": {
+    "fabricloader": ">=0.15.0",
+    "minecraft": "1.20.1",
+    "java": ">=17",
+    "fabric-api": "*"
+  }
+}

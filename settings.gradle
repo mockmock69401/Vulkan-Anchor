@@ -1,6 +1,7 @@
 pluginManagement {
     repositories {
         maven { url = 'https://maven.neoforged.net/releases' }
+        maven { url = 'https://maven.fabricmc.net/' }
         mavenCentral()
         gradlePluginPortal()
     }
@@ -9,3 +10,6 @@ pluginManagement {
 plugins {
     id 'org.gradle.toolchains.foojay-resolver-convention' version '0.8.0'
 }
+
+// The Fabric 1.20.1 build of the same sources (fabric/build.gradle); the root project is the Forge build
+include 'fabric'

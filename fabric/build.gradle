@@ -1,0 +1,100 @@
+// The Fabric 1.20.1 build: the shared sources (src/main) with the Fabric side (src/fabric). FABRIC_1.20.1_PLAN.md, 4.1.
+plugins {
+    id 'java-library'
+    id 'fabric-loom' version '1.8.13'
+}
+
+version = rootProject.mod_version
+group = rootProject.maven_group
+
+base {
+    archivesName = "${rootProject.archives_base_name}-fabric"
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+repositories {
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = "Modrinth"
+                url = "https://api.modrinth.com/maven"
+            }
+        }
+        filter {
+            includeGroup "maven.modrinth"
+        }
+    }
+    maven {
+        name = "TerraformersMC"
+        url = "https://maven.terraformersmc.com/releases"
+        content { includeGroup "com.terraformersmc" }
+    }
+}
+
+// -PsharedJava=<dir>: another copy of the shared sources (the Phase 0 census)
+def sharedJava = project.findProperty('sharedJava') ?: '../src/main/java'
+
+sourceSets {
+    main {
+        java.srcDirs = [sharedJava, '../src/fabric/java']
+        resources.srcDirs = ['../src/main/resources', '../src/fabric/resources']
+    }
+}
+
+loom {
+    accessWidenerPath = file('../src/fabric/resources/vulkanmod.accesswidener')
+    mixin {
+        defaultRefmapName = 'vulkanmod.refmap.json'
+    }
+}
+
+ext.lwjglVersion = "3.3.3"
+ext.bundledNatives = ["natives-windows", "natives-linux", "natives-macos", "natives-macos-arm64"]
+
+dependencies {
+    minecraft "com.mojang:minecraft:${rootProject.minecraft_version}"
+    mappings loom.officialMojangMappings()
+    modImplementation "net.fabricmc:fabric-loader:${project.fabric_loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+    modCompileOnly "com.terraformersmc:modmenu:${project.modmenu_version}"
+
+    include(implementation("org.lwjgl:lwjgl-vulkan:$lwjglVersion"))
+    include(implementation("org.lwjgl:lwjgl-shaderc:$lwjglVersion"))
+    include(implementation("org.lwjgl:lwjgl-vma:$lwjglVersion"))
+    bundledNatives.each { n ->
+        include(runtimeOnly("org.lwjgl:lwjgl-shaderc:$lwjglVersion:$n"))
+        include(runtimeOnly("org.lwjgl:lwjgl-vma:$lwjglVersion:$n"))
+    }
+    include(runtimeOnly("org.lwjgl:lwjgl-vulkan:$lwjglVersion:natives-macos"))
+    include(runtimeOnly("org.lwjgl:lwjgl-vulkan:$lwjglVersion:natives-macos-arm64"))
+
+    // javax.annotation.Nullable: Forge's classpath has it, vanilla's does not
+    compileOnly 'com.google.code.findbugs:jsr305:3.0.2'
+
+    // Distant Horizons (LGPL-3.0), compile-time only, as in the Forge build
+    compileOnly files('../libs/DistantHorizonsApi-7.3.0.jar')
+    compileOnly("maven.modrinth:distanthorizons:3.3.3-1.20.1") { transitive = false }
+}
+
+processResources {
+    inputs.property "version", project.version
+    filesMatching("fabric.mod.json") {
+        expand "version": project.version
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    it.options.release = 17
+    it.options.encoding = 'UTF-8'
+    // Skips only the processor's request for an @author/@reason javadoc on each @Overwrite
+    it.options.compilerArgs += ['-AdisableOverwriteChecker=true', '-Xmaxerrs', '10000']
+}
+
+jar {
+    from("../LICENSE") { rename { "${it}_${project.base.archivesName.get()}" } }
+    from("../COPYING") { rename { "${it}_${project.base.archivesName.get()}" } }
+    from("../NOTICE") { rename { "${it}_${project.base.archivesName.get()}" } }
+    from("../THIRD_PARTY_NOTICES.md")
+    from("../third_party/lwjgl/LICENSE.md") { rename { "THIRD_PARTY_LICENSE_LWJGL.md" } }
+}

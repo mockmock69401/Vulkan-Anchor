@@ -1,0 +1,129 @@
+package net.vulkanmod.loader;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.datafixers.util.Pair;
+import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.rendering.v1.CoreShaderRegistrationCallback;
+import net.fabricmc.fabric.api.client.rendering.v1.DimensionRenderingRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
+import net.fabricmc.fabric.impl.client.rendering.FabricShaderProgram;
+import net.fabricmc.fabric.impl.command.client.ClientCommandInternals;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.ShaderInstance;
+import net.minecraft.server.packs.resources.ResourceProvider;
+import org.joml.Matrix3f;
+import org.joml.Vector3f;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
+import java.util.function.DoubleUnaryOperator;
+
+/**
+ * Loader's client half, the Fabric build's side. The frame, camera and field-of-view hooks have no Fabric API event: the Fabric-only
+ * mixins (net.vulkanmod.fabric.mixin) call them where Forge fires its events. Call it on the client only.
+ */
+public final class ClientLoader {
+    private static final List<Runnable> RENDER_TICK_START = new CopyOnWriteArrayList<>();
+    private static final List<Runnable> RENDER_TICK_END = new CopyOnWriteArrayList<>();
+    private static final List<DoubleUnaryOperator> CAMERA_YAW = new CopyOnWriteArrayList<>();
+    private static final List<DoubleUnaryOperator> CONFIGURED_FOV = new CopyOnWriteArrayList<>();
+
+    private ClientLoader() {
+    }
+
+    // Frames and the HUD
+
+    /** At the start of every rendered frame, before GameRenderer.render (where Forge fires RenderTickEvent START). */
+    public static void onRenderTickStart(Runnable action) {
+        RENDER_TICK_START.add(action);
+    }
+
+    /** At the end of every rendered frame, after GameRenderer.render. */
+    public static void onRenderTickEnd(Runnable action) {
+        RENDER_TICK_END.add(action);
+    }
+
+    /** After the HUD is drawn (Fabric's HudRenderCallback, at the end of Gui.render). */
+    public static void onHudRendered(Consumer<GuiGraphics> action) {
+        HudRenderCallback.EVENT.register((graphics, tickDelta) -> action.accept(graphics));
+    }
+
+    // The camera
+
+    /** Every frame: the camera's yaw, which the hook may change. */
+    public static void onCameraYaw(DoubleUnaryOperator yaw) {
+        CAMERA_YAW.add(yaw);
+    }
+
+    /** Every frame the field of view comes from the options: the field of view, which the hook may change. */
+    public static void onConfiguredFov(DoubleUnaryOperator fov) {
+        CONFIGURED_FOV.add(fov);
+    }
+
+    // Called by the Fabric-only mixins
+
+    public static void renderTickStart() {
+        for (Runnable r : RENDER_TICK_START) r.run();
+    }
+
+    public static void renderTickEnd() {
+        for (Runnable r : RENDER_TICK_END) r.run();
+    }
+
+    public static boolean changesCameraYaw() {
+        return !CAMERA_YAW.isEmpty();
+    }
+
+    public static double cameraYaw(double yaw) {
+        for (DoubleUnaryOperator op : CAMERA_YAW) yaw = op.applyAsDouble(yaw);
+        return yaw;
+    }
+
+    public static double configuredFov(double fov) {
+        for (DoubleUnaryOperator op : CONFIGURED_FOV) fov = op.applyAsDouble(fov);
+        return fov;
+    }
+
+    // Commands and keys
+
+    /** Runs a client command (no slash) through Fabric API's client command dispatcher; false when there is no such command. */
+    public static boolean runClientCommand(String command) {
+        return ClientCommandInternals.executeCommand(command);
+    }
+
+    public static InputConstants.Key boundKey(KeyMapping mapping) {
+        return KeyBindingHelper.getBoundKeyOf(mapping);
+    }
+
+    // Rendering
+
+    /**
+     * Hands the core shaders just loaded to the mods that add their own (Fabric API's CoreShaderRegistrationCallback, which Fabric fires
+     * from GameRenderer.reloadShaders: GameRendererMixin replaces that method, so it is fired here). Namespaced shaders are Fabric's
+     * FabricShaderProgram, as Fabric API makes them.
+     */
+    public static void registerModShaders(ResourceProvider provider, List<Pair<ShaderInstance, Consumer<ShaderInstance>>> shaders) throws IOException {
+        CoreShaderRegistrationCallback.EVENT.invoker().registerShaders((id, format, loaded) ->
+                shaders.add(Pair.of(new FabricShaderProgram(provider, id, format), loaded)));
+    }
+
+    /** Whether a level's dimension draws its own clouds (a cloud renderer registered with Fabric API). */
+    public static boolean drawsOwnClouds(ClientLevel level) {
+        return DimensionRenderingRegistry.getCloudRenderer(level.dimension()) != null;
+    }
+
+    /** A baked quad's vertex light as the consumer takes it: vanilla's, the light given. */
+    public static int bakedLight(VertexConsumer consumer, int light, ByteBuffer vertex) {
+        return light;
+    }
+
+    /** A baked quad's vertex normal as the consumer takes it: vanilla's, the face's. */
+    public static void bakedNormal(VertexConsumer consumer, Vector3f normal, ByteBuffer vertex, Matrix3f normalMatrix) {
+    }
+}
