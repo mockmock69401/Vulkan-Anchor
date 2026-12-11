@@ -231,7 +231,9 @@ public final class VisualsPilot {
                         this.loading = false;//joined: a later world line (after leave) may load again
                         return 0;
                     }
-                    if (this.loading || !(mc.screen instanceof TitleScreen)) return -1;//loading, or the title screen is not up yet
+                    //loading, or the title screen is not up yet (2026-12-11: nor its resources: on Fabric the title screen is up behind the
+                    // loading overlay, and a world loaded then has no block models or particle sprites yet)
+                    if (this.loading || !(mc.screen instanceof TitleScreen) || mc.getOverlay() != null) return -1;
                     String[] a = arg.split("\\s+");
                     boolean exists = mc.getLevelSource().levelExists(a[0]);
                     long seed = exists ? 0 : Long.parseLong(a[1]);//arguments first, so a bad line fails before loading starts
