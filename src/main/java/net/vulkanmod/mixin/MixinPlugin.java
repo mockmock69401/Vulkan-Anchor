@@ -78,10 +78,12 @@ public class MixinPlugin implements IMixinConfigPlugin {
      * Not on Fabric until checked there (FABRIC_1.20.1_PLAN.md, Phase 5): fixes for other mods, whose Fabric builds may differ in the
      * classes and methods these name (a missing injection target stops the game), or that have no Fabric build. Checked and on:
      * Create and Flywheel (2026-12-11, Prominence II: Create 6.0.8.1 for Fabric bundles Flywheel 1.0.5, whose BackendManagerImpl has
-     * the same static isBackendOn()).
+     * the same static isBackendOn()). Checked against the source only, not run on Fabric: Continuity (its own mod, Fabric first;
+     * v3.0.0+1.20.1 has the same static ResourceRedirectHandler.get(ResourceManager)) and FTB Chunks (2001.x keeps ClientTaskQueue,
+     * runQueuedTasks() and taskQueue in its common module). Both inject with require = 0 and FtbChunksTaskBudget turns itself off when
+     * FTB Chunks differs, so neither can stop the game.
      */
-    static final List<String> FABRIC_UNCHECKED = List.of(TENSURA_MIXIN_PACKAGE, WITHER_STORM_MIXIN_PACKAGE,
-            CONTINUITY_MIXIN_PACKAGE, FTB_CHUNKS_MIXIN_PACKAGE);
+    static final List<String> FABRIC_UNCHECKED = List.of(TENSURA_MIXIN_PACKAGE, WITHER_STORM_MIXIN_PACKAGE);
 
     /** Whether a mixin stays off on this loader (net.vulkanmod.loader.Loader.NAME). */
     static boolean offForLoader(String mixinClassName, String loader) {

@@ -9,9 +9,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class MixinPluginLoaderTest {
     @Test
     void otherModsFixesAreOffOnFabricOnly() {
-        String continuity = "net.vulkanmod.mixin.compatibility.continuity.ContinuityRedirectHandlerM";
-        assertTrue(MixinPlugin.offForLoader(continuity, "fabric"));
-        assertFalse(MixinPlugin.offForLoader(continuity, "forge"));
+        String witherStorm = "net.vulkanmod.mixin.compatibility.witherstorm.WitherStormRenderBuffererM";
+        assertTrue(MixinPlugin.offForLoader(witherStorm, "fabric"));
+        assertFalse(MixinPlugin.offForLoader(witherStorm, "forge"));
+        assertFalse(MixinPlugin.offForLoader("net.vulkanmod.mixin.compatibility.continuity.ContinuityRedirectHandlerM", "fabric"));
+        assertFalse(MixinPlugin.offForLoader("net.vulkanmod.mixin.compatibility.ftbchunks.FtbChunksTaskQueueMixin", "fabric"));
         assertFalse(MixinPlugin.offForLoader("net.vulkanmod.mixin.visuals.legacydh.GlRenderDefinitionMixin", "fabric"));
         assertFalse(MixinPlugin.offForLoader("net.vulkanmod.mixin.render.GameRendererMixin", "fabric"));
         assertFalse(MixinPlugin.offForLoader("net.vulkanmod.mixin.compatibility.flywheel.FlywheelBackendManagerMixin", "fabric"));
