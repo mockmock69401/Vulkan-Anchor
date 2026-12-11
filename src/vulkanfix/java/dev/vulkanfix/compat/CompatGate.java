@@ -20,15 +20,23 @@ public final class CompatGate {
             Map.entry("vix.", "vix"),
             Map.entry("puffish.", "puffish_skills"),
             Map.entry("prominent.", "prominent"),
-            Map.entry("prominentsettings.", "prominent_settings")
+            Map.entry("prominentsettings.", "prominent_settings"),
+            Map.entry("tclayer.", "tclayer"),
+            Map.entry("ponder.", "ponder"),
+            Map.entry("fragmentum.", "fragmentum"),
+            Map.entry("obe.", "obe")
     );
 
     /** Forge only: hooks on Forge's ShaderInstance constructor, and fixes for Forge-only mods. */
     private static final java.util.List<String> FORGE_ONLY = java.util.List.of(
             "reforged.ShaderInstancePathsMixin", "reforged.LegacyShaderRegisterMixin", "gnetum.", "vix.");
 
-    /** Fabric only: the same hooks on vanilla's constructor. */
-    private static final java.util.List<String> FABRIC_ONLY = java.util.List.of("reforged.LegacyShaderRegisterVanillaMixin");
+    /**
+     * Fabric only: the same hooks on vanilla's constructor, and fixes checked only against these mods' Fabric builds (2026-12-11,
+     * Prominence II: TCLayer, Ponder in Create 6.0.8.1, fragmentum, OBE).
+     */
+    private static final java.util.List<String> FABRIC_ONLY = java.util.List.of("reforged.LegacyShaderRegisterVanillaMixin",
+            "tclayer.", "ponder.", "fragmentum.", "obe.");
 
     /**
      * Not on Fabric until checked there (FABRIC_1.20.1_PLAN.md, Phase 5): fixes for mods whose Fabric builds may differ in the

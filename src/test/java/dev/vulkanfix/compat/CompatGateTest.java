@@ -74,6 +74,12 @@ class CompatGateTest {
         assertTrue(CompatGate.shouldApply("puffish.BufferUploaderEmitsMixin", all, "fabric"));
         assertTrue(CompatGate.shouldApply("prominent.TitleCardLayoutMixin", all, "fabric"));
         assertTrue(CompatGate.shouldApply("prominentsettings.VideoPageMixin", all, "fabric"));
+        for (String fix : new String[]{"tclayer.GroupInfoFilterMixin", "ponder.ContraptionLightMixin", "fragmentum.DeferredValueMixin",
+                "obe.BlockEntityTypeWarningMixin"}) {
+            assertTrue(CompatGate.shouldApply(fix, all, "fabric"), fix);
+            assertFalse(CompatGate.shouldApply(fix, all, "forge"), fix + ": checked on Fabric only");
+        }
+        assertFalse(CompatGate.shouldApply("ponder.ContraptionLightMixin", id -> !id.equals("ponder"), "fabric"));
         assertFalse(CompatGate.shouldApply("prominentsettings.VideoPageMixin", id -> !id.equals("prominent_settings"), "fabric"));
         assertFalse(CompatGate.shouldApply("prominent.TitleCardLayoutMixin", id -> !id.equals("prominent"), "fabric"));
     }
