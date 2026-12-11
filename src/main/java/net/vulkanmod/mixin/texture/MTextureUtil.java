@@ -11,9 +11,20 @@ import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
+import org.spongepowered.asm.mixin.Shadow;
 
-@Mixin(TextureUtil.class)
+/**
+ * 2026-12-11 (Prominence II on Fabric: lavender's TextureUtilMixin injects at prepareImage's call to TextureUtil.bind, and Mixin refused
+ * to inject into a method an equal-priority mixin had merged, which stopped the game): priority 900, so this applies first and an
+ * injector at the default priority may go into the replaced prepareImage, which binds through TextureUtil.bind as vanilla's does
+ * (the same GlTexture.bindTexture, through GlStateManagerM's _bindTexture).
+ */
+@Mixin(value = TextureUtil.class, priority = 900)
 public class MTextureUtil {
+
+    @Shadow(remap = false)
+    private static void bind(int id) {
+    }
 
     @Overwrite(remap = false)
     public static int generateTextureId() {
@@ -24,7 +35,7 @@ public class MTextureUtil {
     @Overwrite(remap = false)
     public static void prepareImage(NativeImage.InternalGlFormat internalGlFormat, int id, int mipLevels, int width, int height) {
         RenderSystem.assertOnRenderThreadOrInit();
-        GlTexture.bindTexture(id);
+        bind(id);
         GlTexture glTexture = GlTexture.getBoundTexture();
         VulkanImage image = glTexture.getVulkanImage();
 
