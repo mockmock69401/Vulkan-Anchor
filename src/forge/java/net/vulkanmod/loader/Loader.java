@@ -29,6 +29,9 @@ public final class Loader {
     /** "forge" or "fabric". */
     public static final String NAME = "forge";
 
+    /** The folder in a mod jar that holds the jars nested in it (Forge's jar-in-jar). */
+    public static final String NESTED_JARS = "META-INF/jarjar/";
+
     /** The loader's tag namespace for its own common tags ("forge"; Fabric's conventional tags are "c"). */
     public static final String TAG_NAMESPACE = "forge";
 

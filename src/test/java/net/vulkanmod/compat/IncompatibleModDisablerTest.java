@@ -186,6 +186,20 @@ class IncompatibleModDisablerTest {
         assertTrue(IncompatibleModDisabler.NestedJarIndex.read(mods.resolve("absent")).isEmpty());
     }
 
+    // Fabric Loader nests jars under META-INF/jars/; Forge's own folder (META-INF/jarjar/) is not read there
+    @Test
+    void fabricsNestedJarsAreIndexedUnderTheirOwnFolder() throws IOException {
+        Path file = mods.resolve("bundle.jar");
+        try (FileSystem zip = FileSystems.newFileSystem(URI.create("jar:" + file.toUri()), Map.of("create", "true"))) {
+            Files.createDirectories(zip.getPath("META-INF/jars/deep"));
+            Files.writeString(zip.getPath("META-INF/jars/indium.jar"), "jar");
+            Files.writeString(zip.getPath("META-INF/jars/deep/other.jar"), "jar");
+        }
+        Map<String, Path> fabric = IncompatibleModDisabler.NestedJarIndex.read(mods, "META-INF/jars/");
+        assertEquals(Map.of("indium.jar", file), fabric);
+        assertTrue(IncompatibleModDisabler.NestedJarIndex.read(mods).isEmpty());
+    }
+
     @Test
     void theKeepListIgnoresCommentsBlanksAndCase() throws IOException {
         Path keep = Files.writeString(mods.resolve(IncompatibleModDisabler.KEEP_FILE), "# mine\n\n  Flerovium \n");

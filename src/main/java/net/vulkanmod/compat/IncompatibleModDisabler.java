@@ -217,6 +217,11 @@ public final class IncompatibleModDisabler {
         }
 
         static Map<String, Path> read(Path modsDir) {
+            return read(modsDir, net.vulkanmod.loader.Loader.NESTED_JARS);
+        }
+
+        /** The top-level jars by the file names of the jars nested in them under a folder (Forge's META-INF/jarjar/, Fabric's META-INF/jars/). */
+        static Map<String, Path> read(Path modsDir, String nestedFolder) {
             Map<String, Path> index = new HashMap<>();
             if (modsDir == null || !Files.isDirectory(modsDir)) return index;
             try (var files = Files.list(modsDir)) {
@@ -225,8 +230,8 @@ public final class IncompatibleModDisabler {
                     try (ZipFile zip = new ZipFile(file.toFile())) {
                         for (var entries = zip.entries(); entries.hasMoreElements(); ) {
                             String entry = entries.nextElement().getName();
-                            if (entry.startsWith("META-INF/jarjar/") && entry.endsWith(".jar") && entry.indexOf('/', 16) < 0) {
-                                index.putIfAbsent(entry.substring(16), file);
+                            if (entry.startsWith(nestedFolder) && entry.endsWith(".jar") && entry.indexOf('/', nestedFolder.length()) < 0) {
+                                index.putIfAbsent(entry.substring(nestedFolder.length()), file);
                             }
                         }
                     } catch (IOException e) {

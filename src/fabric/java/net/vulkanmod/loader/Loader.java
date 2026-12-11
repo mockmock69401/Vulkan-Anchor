@@ -29,6 +29,9 @@ public final class Loader {
     /** "forge" or "fabric". */
     public static final String NAME = "fabric";
 
+    /** The folder in a mod jar that holds the jars nested in it (Fabric Loader's jar-in-jar). */
+    public static final String NESTED_JARS = "META-INF/jars/";
+
     /** The loader's tag namespace for its common tags (Fabric's conventional tags). */
     public static final String TAG_NAMESPACE = "c";
 
@@ -88,31 +91,24 @@ public final class Loader {
     }
 
     /**
-     * The jars in the mods folder, one per jar: the mods in it (a mod nested in another counts with the outer jar), what they depend on,
-     * and, for a client-only mod, the same as needed on the client only.
+     * One entry per mod: a mod in the mods folder by its jar, a mod nested in another jar by its nested file (META-INF/jars/<name>.jar,
+     * which the disabler finds the outer jar of); built-in mods (Minecraft, Java, Fabric Loader) are left out. A client-only mod's
+     * dependencies count as needed on the client only.
      */
     public static List<ModFile> earlyModFiles() {
         List<ModFile> files = new ArrayList<>();
         for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
-            ModContainer outer = mod;
-            while (outer.getOrigin().getKind() == ModOrigin.Kind.NESTED) {
-                outer = FabricLoader.getInstance().getModContainer(outer.getOrigin().getParentModId()).orElse(null);
-                if (outer == null) break;
-            }
-            if (outer == null || outer.getOrigin().getKind() != ModOrigin.Kind.PATH || outer.getOrigin().getPaths().size() != 1) continue;
-            Path path = outer.getOrigin().getPaths().get(0);
-            ModFile file = null;
-            for (ModFile f : files) if (f.path().equals(path)) file = f;
-            if (file == null) {
-                file = new ModFile(path, new HashSet<>(), new HashSet<>(), new HashSet<>());
-                files.add(file);
-            }
-            file.modIds().add(mod.getMetadata().getId());
+            ModOrigin origin = mod.getOrigin();
+            Path path;
+            if (origin.getKind() == ModOrigin.Kind.PATH && origin.getPaths().size() == 1) path = origin.getPaths().get(0);
+            else if (origin.getKind() == ModOrigin.Kind.NESTED) path = Path.of(origin.getParentSubLocation());
+            else continue;
+            Set<String> required = new HashSet<>();
             for (ModDependency dependency : mod.getMetadata().getDependencies()) {
-                if (dependency.getKind() != ModDependency.Kind.DEPENDS) continue;
-                file.requiredIds().add(dependency.getModId());
-                if (mod.getMetadata().getEnvironment() == ModEnvironment.CLIENT) file.clientRequiredIds().add(dependency.getModId());
+                if (dependency.getKind() == ModDependency.Kind.DEPENDS) required.add(dependency.getModId());
             }
+            Set<String> clientRequired = mod.getMetadata().getEnvironment() == ModEnvironment.CLIENT ? required : Set.of();
+            files.add(new ModFile(path, Set.of(mod.getMetadata().getId()), required, clientRequired));
         }
         return files;
     }

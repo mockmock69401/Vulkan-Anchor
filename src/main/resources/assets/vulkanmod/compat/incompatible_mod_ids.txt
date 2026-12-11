@@ -40,3 +40,12 @@ pfg
 # These change the same particle and texture code as this build and stop the game at startup
 particle_core
 modpackupdatechecker
+
+# Fabric (2026-12-11): Sodium's Fabric add-ons and the renderers that replace the same code. Not yet read from the jars;
+# an id that matches nothing does nothing (FABRIC_1.20.1_PLAN.md, Phase 5)
+indium
+sodium-extra
+reeses-sodium-options
+nvidium
+canvas
+optifabric
