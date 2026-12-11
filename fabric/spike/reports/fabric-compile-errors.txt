@@ -1,0 +1,100 @@
+errors 165 in 27 files; warnings 0
+by source set {'main': 165}
+
+== coarse
+   59    26 files  forge import
+   51    18 files  cannot find symbol
+   48    11 files  other missing package
+    4     2 files  signature
+    2     1 files  other
+    1     1 files  access
+
+== detail (top 70)
+   59   26 files  forge import
+   15    5 files  other missing package: TickEvent
+   10    5 files  other missing package: MinecraftForge
+    6    1 files  other missing package: Tags
+    5    1 files  cannot find symbol | symbol:   class ModelData | location: class BlockRenderer
+    4    1 files  other missing package: ViewportEvent
+    4    2 files  other missing package: FMLPaths
+    3    1 files  cannot find symbol | symbol:   class ModelData | location: class RenderRegion
+    3    2 files  signature: method does not override or implement a method from a supertype
+    2    1 files  other missing package: FMLEnvironment
+    2    1 files  other missing package: ConfigScreenHandler
+    2    1 files  cannot find symbol | symbol:   variable LoadingModList | location: class IncompatibleModDisabler
+    2    1 files  other missing package: IModInfo
+    2    1 files  other: non-static variable super cannot be referenced from a static context
+    2    2 files  cannot find symbol | symbol:   method getModelDataManager() | location: variable level of type Level
+    2    1 files  cannot find symbol | symbol:   class IForgeVertexConsumer | location: interface VertexConsumerM
+    2    1 files  cannot find symbol | symbol:   variable ModList | location: class DhWorldGenGuard
+    1    1 files  cannot find symbol | symbol: class Mod | 
+    1    1 files  cannot find symbol | symbol:   class IEventBus | location: class ClientInitializer
+    1    1 files  cannot find symbol | symbol:   class ModContainer | location: class ClientInitializer
+    1    1 files  cannot find symbol | symbol:   class FMLClientSetupEvent | location: class ClientInitializer
+    1    1 files  cannot find symbol | symbol:   class FMLJavaModLoadingContext | location: class Initializer
+    1    1 files  cannot find symbol | symbol:   class IEventBus | location: class Initializer
+    1    1 files  cannot find symbol | symbol:   class ModContainer | location: class Initializer
+    1    1 files  other missing package: ModelEvent
+    1    1 files  cannot find symbol | symbol:   class BakedModelWrapper | location: class RoadMarkerLift
+    1    1 files  cannot find symbol | symbol:   class ModelData | location: class Lifted
+    1    1 files  cannot find symbol | symbol:   class ModelDataManager | location: class RenderRegion
+    1    1 files  cannot find symbol | symbol: class OnlyIn | 
+    1    1 files  cannot find symbol | symbol:   class IEventBus | location: class ServerInitializer
+    1    1 files  cannot find symbol | symbol:   class FMLDedicatedServerSetupEvent | location: class ServerInitializer
+    1    1 files  cannot find symbol | symbol: class ImmediateWindowHandler | 
+    1    1 files  cannot find symbol | symbol: variable Dist | 
+    1    1 files  cannot find symbol | symbol:   variable ModLoadingContext | location: class Initializer
+    1    1 files  cannot find symbol | symbol:   variable FMLLoader | location: class IncompatibleModDisabler
+    1    1 files  cannot find symbol | symbol:   class ModFileInfo | location: class IncompatibleModDisabler
+    1    1 files  cannot find symbol | symbol:   class IModInfo | location: class IncompatibleModDisabler
+    1    1 files  other missing package: ForgeRegistries
+    1    1 files  signature: incompatible types: Lifted cannot be converted to BakedModel
+    1    1 files  cannot find symbol | symbol:   method hasAmbientOcclusion() | location: variable quad of type BakedQuad
+    1    1 files  cannot find symbol | symbol: method getQuads(@org.jetbrains.annotations.Nullable BlockState,@org.jetbrains.annotations.Nullable Direction,@org.jetbrains.annotations.NotNull RandomSource) | 
+    1    1 files  cannot find symbol | symbol:   method getModifiedClimateSettings() | location: variable biome of type Biome
+    1    1 files  cannot find symbol | symbol:   class ModelData | location: class RenderRegionBuilder
+    1    1 files  cannot find symbol | symbol:   class ModelData | location: class BuildTask
+    1    1 files  cannot find symbol | symbol:   variable ModelData | location: class RenderRegion
+    1    1 files  cannot find symbol | symbol:   variable ModelData | location: class BlockRenderer
+    1    1 files  cannot find symbol | symbol:   class IClientFluidTypeExtensions | location: class LiquidRenderer
+    1    1 files  cannot find symbol | symbol:   variable IClientFluidTypeExtensions | location: class LiquidRenderer
+    1    1 files  cannot find symbol | symbol:   class ImmediateWindowHandler | location: class ImmediateWindowHandlerMixin
+    1    1 files  cannot find symbol | symbol:   class LoadingModList | location: class DhPresence
+    1    1 files  cannot find symbol | symbol:   variable LoadingModList | location: class DhPresence
+    1    1 files  cannot find symbol | symbol:   class ModFileInfo | location: class DhPresence
+    1    1 files  access: byMipLevel is not public in SpriteContents; cannot be accessed from outside package
+    1    1 files  other missing package: RenderGuiEvent
+    1    1 files  cannot find symbol | symbol:   variable ClientCommandHandler | location: class VisualsPilot
+    1    1 files  cannot find symbol | symbol:   method getKey() | location: variable mapping of type KeyMapping
+    1    1 files  cannot find symbol | symbol:   class IForgeDimensionSpecialEffects | location: class OwnClouds
+
+== files with errors
+   20  net/vulkanmod/visuals/dev/VisualsPilot.java
+   15  net/vulkanmod/compat/render/RoadMarkerLift.java
+   14  net/vulkanmod/compat/IncompatibleModDisabler.java
+   13  net/vulkanmod/Initializer.java
+   11  net/vulkanmod/visuals/dh/DhWorldGenGuard.java
+    9  net/vulkanmod/ClientInitializer.java
+    9  net/vulkanmod/render/chunk/build/RenderRegion.java
+    8  net/vulkanmod/visuals/shaderpack/PackUniforms.java
+    8  net/vulkanmod/render/profiling/FpsOverlay.java
+    7  net/vulkanmod/render/chunk/build/BlockRenderer.java
+    5  net/vulkanmod/compat/FtbChunksTaskBudget.java
+    5  net/vulkanmod/visuals/dh/DhPresence.java
+    5  net/vulkanmod/visuals/dev/ShaderHotReload.java
+    4  net/vulkanmod/render/VBO.java
+    4  net/vulkanmod/ServerInitializer.java
+    3  net/vulkanmod/visuals/shaderpack/PackRuntime.java
+    3  net/vulkanmod/render/chunk/build/RenderRegionBuilder.java
+    3  net/vulkanmod/render/chunk/build/LiquidRenderer.java
+    3  net/vulkanmod/mixin/compatibility/fml/ImmediateWindowHandlerMixin.java
+    3  net/vulkanmod/mixin/render/vertex/VertexConsumerM.java
+    3  net/vulkanmod/mixin/render/MinecraftMixin.java
+    2  net/vulkanmod/render/chunk/build/task/BuildTask.java
+    2  net/vulkanmod/visuals/render/VisualsRenderer.java
+    2  net/vulkanmod/mixin/render/GameRendererMixin.java
+    2  net/vulkanmod/mixin/window/WindowMixin.java
+    1  net/vulkanmod/mixin/texture/SpriteInterpolationMixin.java
+    1  net/vulkanmod/visuals/fsr/FsrSupport.java
+
+== warning kinds (top 25)

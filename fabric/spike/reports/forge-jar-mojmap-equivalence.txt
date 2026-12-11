@@ -1,0 +1,48 @@
+DIFF net/vulkanmod/mixin/debug/KeyboardHandlerM.class code 
+     @@ -10 +10 @@
+     - private boolean handledDebugKey;
+     + private boolean f_90873_;
+     @@ -23 +23 @@
+     - protected abstract boolean handleChunkDebugKeys(int);
+     + protected abstract boolean m_167813_(int);
+     @@ -33 +33 @@
+     - 2: getfield # // Field handledDebugKey:Z
+     + 2: getfield # // Field f_90873_:Z
+     @@ -42 +42 @@
+     - 25: invokevirtual # // Method handleChunkDebugKeys:(I)Z
+     + 25: invokevirtual # // Method m_167813_:(I)Z
+DIFF net/vulkanmod/mixin/render/GameRendererMixin.class code 
+     @@ -1141 +1141 @@
+     - private static void lambda$m_172759_$58(com.google.common.collect.ImmutableList);
+     + private static void lambda$shutdownShaders$58(com.google.common.collect.ImmutableList);
+     @@ -2046 +2046 @@
+     - # REF_invokeStatic net/vulkanmod/mixin/render/GameRendererMixin.lambda$m_172759_$58:(Lcom/google/common/collect/ImmutableList;)V
+     + # REF_invokeStatic net/vulkanmod/mixin/render/GameRendererMixin.lambda$shutdownShaders$58:(Lcom/google/common/collect/ImmutableList;)V
+DIFF net/vulkanmod/mixin/render/GlBlendStateM.class code 
+     @@ -155 +155 @@
+     - 17: ldc # // String f_84578_
+     + 17: ldc # // String srcRgb
+     @@ -168 +168 @@
+     - 34: ldc # // String f_84579_
+     + 34: ldc # // String dstRgb
+     @@ -181 +181 @@
+     - 51: ldc # // String f_84580_
+     + 51: ldc # // String srcAlpha
+     @@ -194 +194 @@
+     - 68: ldc # // String f_84581_
+     + 68: ldc # // String dstAlpha
+DIFF net/vulkanmod/mixin/render/GlBooleanStateM.class code 
+     @@ -43 +43 @@
+     - 24: ldc # // String f_84586_
+     + 24: ldc # // String enabled
+DIFF net/vulkanmod/mixin/render/vertex/FaceBakeryM.class code 
+     @@ -286 +286 @@
+     - private static java.lang.String lambda$m_111581_$0(net.minecraft.resources.ResourceLocation);
+     + private static java.lang.String lambda$recomputeUVs$0(net.minecraft.resources.ResourceLocation);
+     @@ -305 +305 @@
+     - # REF_invokeStatic net/vulkanmod/mixin/render/vertex/FaceBakeryM.lambda$m_111581_$0:(Lnet/minecraft/resources/ResourceLocation;)Ljava/lang/String;
+     + # REF_invokeStatic net/vulkanmod/mixin/render/vertex/FaceBakeryM.lambda$recomputeUVs$0:(Lnet/minecraft/resources/ResourceLocation;)Ljava/lang/String;
+DIFF net/vulkanmod/mixin/screen/OptionsScreenM.class  annotations
+    base only: m_260753_
+    conv only: lambda$init$2
+50 classes compared, 6 differ

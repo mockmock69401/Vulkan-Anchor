@@ -1,0 +1,75 @@
+Fabric API changes 311 Minecraft methods; ours 271; both: 16
+
+[CANCEL/REDIRECT] Minecraft.<init>
+   ours : @Inject render/MinecraftMixin.java
+   ours : @Redirect wayland/MinecraftMixin.java
+   fapi : fabric-data-generation-api-v1 MinecraftClientMixin
+
+[CANCEL/REDIRECT] Minecraft.run
+   ours : @Redirect render/MinecraftMixin.java
+   fapi : fabric-lifecycle-events-v1 MinecraftClientMixin
+   fapi : fabric-registry-sync-v0 MinecraftClientMixin
+
+[CANCEL/REDIRECT] Minecraft.setScreen
+   ours : @Redirect render/MinecraftMixin.java
+   fapi : fabric-screen-api-v1 MinecraftClientMixin
+
+[CANCEL/REDIRECT] Minecraft.tick
+   ours : @Redirect render/MinecraftMixin.java
+   fapi : fabric-lifecycle-events-v1 MinecraftClientMixin
+
+[inject] Gui.render
+   ours : @Inject profiling/GuiMixin.java
+   fapi : fabric-rendering-v1 InGameHudMixin
+
+[inject] ClientChunkCache.drop
+   ours : @Inject chunk/ClientChunkCacheM.java
+   fapi : fabric-lifecycle-events-v1 ClientChunkManagerMixin
+
+[inject] ClientChunkCache.replaceWithPacketData
+   ours : @Inject chunk/ClientChunkCacheM.java
+   fapi : fabric-lifecycle-events-v1 ClientChunkManagerMixin
+
+[CANCEL/REDIRECT] GameRenderer.reloadShaders
+   ours : @Inject cancellable render/GameRendererMixin.java
+   fapi : fabric-rendering-v1 GameRendererMixin
+
+[CANCEL/REDIRECT] LevelRenderer.renderClouds
+   ours : @Inject cancellable visuals/LevelRendererCloudsMixin.java
+   ours : @Inject visuals/LevelRendererCloudsMixin.java
+   ours : @Redirect visuals/LevelRendererCloudsMixin.java
+   fapi : fabric-rendering-v1 WorldRendererMixin
+
+[CANCEL/REDIRECT] LevelRenderer.renderLevel
+   ours : @Inject chunk/LevelRendererMixin.java
+   ours : @Inject visuals/LevelRendererEntityShadowMixin.java
+   ours : @Inject visuals/LevelRendererFrameTimesMixin.java
+   ours : @Redirect visuals/LevelRendererBossFogMixin.java
+   fapi : fabric-rendering-v1 WorldRendererMixin
+
+[CANCEL/REDIRECT] LevelRenderer.renderSky
+   ours : @Inject cancellable visuals/LevelRendererPackSkyMixin.java
+   ours : @Redirect visuals/LevelRendererStarsMixin.java
+   fapi : fabric-rendering-v1 WorldRendererMixin
+
+[CANCEL/REDIRECT] LevelRenderer.renderSnowAndRain
+   ours : @Inject cancellable visuals/LevelRendererWeatherMixin.java
+   ours : @Inject visuals/LevelRendererWeatherMixin.java
+   fapi : fabric-rendering-v1 WorldRendererMixin
+
+[CANCEL/REDIRECT] LevelRenderer.setupRender
+   ours : @Inject cancellable chunk/LevelRendererMixin.java
+   fapi : fabric-rendering-v1 WorldRendererMixin
+
+[CANCEL/REDIRECT] ShaderInstance.<init>
+   ours : @Redirect render/ShaderInstanceM.java
+   fapi : fabric-rendering-v1 ShaderProgramMixin
+
+[inject] ItemRenderer.render
+   ours : @Inject render/entity/ItemRendererM.java
+   fapi : fabric-renderer-indigo ItemRendererMixin
+
+[CANCEL/REDIRECT] TextureAtlas.upload
+   ours : @Inject texture/MSpriteAtlasTexture.java
+   ours : @Redirect texture/MSpriteAtlasTexture.java
+   fapi : fabric-renderer-api-v1 SpriteAtlasTextureMixin

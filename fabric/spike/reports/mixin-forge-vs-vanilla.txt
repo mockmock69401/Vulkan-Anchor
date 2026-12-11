@@ -1,0 +1,34 @@
+checked: {'mixins on Minecraft classes': 137, 'injector selectors': 217, '@At targets': 69, 'shadow fields': 197, 'overwrite methods': 133, 'shadow methods': 30, 'accessors': 6}
+
+== A. method missing in vanilla (Forge-only or Forge-renamed): 4
+   render/ShaderInstanceM.java:81 @Inject ShaderInstance.<init>(Lnet/minecraft/server/packs/resources/ResourceProvider;Lnet/minecraft/resources/ResourceLocation;Lcom/mojang/blaze3d/vertex/VertexFormat;)V [in Forge]
+   render/block/ModelBakerImplM.java:13 @Inject ModelBakery$ModelBakerImpl.bake(Lnet/minecraft/resources/ResourceLocation;Lnet/minecraft/client/resources/model/ModelState;Ljava/util/function/Function;)Lnet/minecraft/client/resources/model/BakedModel; [in Forge]
+   render/block/ModelBakerImplM.java:19 @Inject ModelBakery$ModelBakerImpl.bake(Lnet/minecraft/resources/ResourceLocation;Lnet/minecraft/client/resources/model/ModelState;Ljava/util/function/Function;)Lnet/minecraft/client/resources/model/BakedModel; [in Forge]
+   screen/OptionsScreenM.java:27 @Inject OptionsScreen.lambda$init$2 [in Forge]
+
+== B. overloads differ (Forge added or changed a signature): 8
+   render/ShaderInstanceM.java:139 @Redirect ShaderInstance.<init>: Forge ['(Lnet/minecraft/server/packs/resources/ResourceProvider;Ljava/lang/String;Lcom/mojang/blaze3d/vertex/VertexFormat;)V', '(Lnet/minecraft/server/packs/resources/ResourceProvider;Lnet/minecraft/resources/ResourceLocation;Lcom/mojang/blaze3d/vertex/VertexFormat;)V'] vanilla ['(Lnet/minecraft/server/packs/resources/ResourceProvider;Ljava/lang/String;Lcom/mojang/blaze3d/vertex/VertexFormat;)V']
+   render/ShaderInstanceM.java:154 @Redirect ShaderInstance.<init>: Forge ['(Lnet/minecraft/server/packs/resources/ResourceProvider;Ljava/lang/String;Lcom/mojang/blaze3d/vertex/VertexFormat;)V', '(Lnet/minecraft/server/packs/resources/ResourceProvider;Lnet/minecraft/resources/ResourceLocation;Lcom/mojang/blaze3d/vertex/VertexFormat;)V'] vanilla ['(Lnet/minecraft/server/packs/resources/ResourceProvider;Ljava/lang/String;Lcom/mojang/blaze3d/vertex/VertexFormat;)V']
+   render/block/BakedQuadM.java:29 @ModifyVariable BakedQuad.<init>: Forge ['([IILnet/minecraft/core/Direction;Lnet/minecraft/client/renderer/texture/TextureAtlasSprite;Z)V', '([IILnet/minecraft/core/Direction;Lnet/minecraft/client/renderer/texture/TextureAtlasSprite;ZZ)V'] vanilla ['([IILnet/minecraft/core/Direction;Lnet/minecraft/client/renderer/texture/TextureAtlasSprite;Z)V']
+   render/block/BakedQuadM.java:34 @Inject BakedQuad.<init>: Forge ['([IILnet/minecraft/core/Direction;Lnet/minecraft/client/renderer/texture/TextureAtlasSprite;Z)V', '([IILnet/minecraft/core/Direction;Lnet/minecraft/client/renderer/texture/TextureAtlasSprite;ZZ)V'] vanilla ['([IILnet/minecraft/core/Direction;Lnet/minecraft/client/renderer/texture/TextureAtlasSprite;Z)V']
+   render/block/ModelBakerImplM.java:13 @Inject ModelBakery$ModelBakerImpl.bake: Forge ['(Lnet/minecraft/resources/ResourceLocation;Lnet/minecraft/client/resources/model/ModelState;)Lnet/minecraft/client/resources/model/BakedModel;', '(Lnet/minecraft/resources/ResourceLocation;Lnet/minecraft/client/resources/model/ModelState;Ljava/util/function/Function;)Lnet/minecraft/client/resources/model/BakedModel;'] vanilla ['(Lnet/minecraft/resources/ResourceLocation;Lnet/minecraft/client/resources/model/ModelState;)Lnet/minecraft/client/resources/model/BakedModel;']
+   render/block/ModelBakerImplM.java:19 @Inject ModelBakery$ModelBakerImpl.bake: Forge ['(Lnet/minecraft/resources/ResourceLocation;Lnet/minecraft/client/resources/model/ModelState;)Lnet/minecraft/client/resources/model/BakedModel;', '(Lnet/minecraft/resources/ResourceLocation;Lnet/minecraft/client/resources/model/ModelState;Ljava/util/function/Function;)Lnet/minecraft/client/resources/model/BakedModel;'] vanilla ['(Lnet/minecraft/resources/ResourceLocation;Lnet/minecraft/client/resources/model/ModelState;)Lnet/minecraft/client/resources/model/BakedModel;']
+   visuals/ParticleEnginePackMixin.java:18 @Inject ParticleEngine.render: Forge ['(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource$BufferSource;Lnet/minecraft/client/renderer/LightTexture;Lnet/minecraft/client/Camera;F)V', '(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource$BufferSource;Lnet/minecraft/client/renderer/LightTexture;Lnet/minecraft/client/Camera;FLnet/minecraft/client/renderer/culling/Frustum;)V'] vanilla ['(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource$BufferSource;Lnet/minecraft/client/renderer/LightTexture;Lnet/minecraft/client/Camera;F)V']
+   visuals/ParticleEnginePackMixin.java:23 @Inject ParticleEngine.render: Forge ['(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource$BufferSource;Lnet/minecraft/client/renderer/LightTexture;Lnet/minecraft/client/Camera;F)V', '(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource$BufferSource;Lnet/minecraft/client/renderer/LightTexture;Lnet/minecraft/client/Camera;FLnet/minecraft/client/renderer/culling/Frustum;)V'] vanilla ['(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource$BufferSource;Lnet/minecraft/client/renderer/LightTexture;Lnet/minecraft/client/Camera;F)V']
+
+== C. @At target not called in the vanilla method: 7
+   render/MinecraftMixin.java:134 @Redirect Minecraft.tick -> ForgeEventFactory.onPreClientTick()V (Forge: 1)
+   render/MinecraftMixin.java:140 @Redirect Minecraft.tick -> ForgeEventFactory.onPostClientTick()V (Forge: 1)
+   render/MinecraftMixin.java:184 @Redirect Minecraft.setOverlay -> ImmediateWindowHandler. (Forge: 0)
+   window/WindowMixin.java:69 @Redirect Window.<init> -> RenderSystem.maxSupportedTextureSize()I (Forge: 0)
+   window/WindowMixin.java:74 @Redirect Window.<init> -> GLFW.glfwSetWindowSizeLimits(JIIII)V (Forge: 0)
+   window/WindowMixin.java:85 @Redirect Window.<init> -> ImmediateWindowHandler.)J (Forge: 1)
+   window/WindowMixin.java:111 @Redirect Window.<init> -> ImmediateWindowHandler.)Z (Forge: 1)
+
+== E. call count differs (ordinal or @At without ordinal may land elsewhere): 3
+   render/ShaderInstanceM.java:139 @Redirect ShaderInstance.<init> -> : vanilla 2, Forge 0, no ordinal: applies to all
+   render/ShaderInstanceM.java:154 @Redirect ShaderInstance.<init> -> )V: vanilla 1, Forge 0, no ordinal: applies to all
+   window/WindowMixin.java:77 @Inject Window.<init> -> JJ)J: vanilla 1, Forge 0, no ordinal: applies to all
+
+== F. @Shadow field missing in vanilla: 1
+   texture/SpriteInterpolationMixin.java:18 SpriteContents$InterpolationData.this$0 [in Forge]
