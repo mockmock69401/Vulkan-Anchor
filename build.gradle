@@ -61,6 +61,15 @@ legacyForge {
 
 }
 
+// ModDevGradle's own Mixin wiring: the annotation processor writes vulkanmod.refmap.json and its @Shadow/@Overwrite/@Accessor
+// mappings, which reobfJar applies, so a mixin names Minecraft members by their Mojang names (FABRIC_1.20.1_PLAN.md, Phase 0 Q3).
+// The jar's MixinConfigs manifest entry below stays: the configs here are for the dev runs.
+mixin {
+    add sourceSets.main, 'vulkanmod.refmap.json'
+    config 'vulkanmod.mixins.json'
+    config 'vulkanfix.mixins.json'
+}
+
 // The merged vulkanfix fixes. Compiled without the Mixin annotation processor, as in the standalone add-on:
 // its mixins target other mods' classes by name and Minecraft members by SRG name (remap = false), which the
 // processor would try to resolve against the dev (Mojang-named) classpath. Its classes ship in the main jar.
@@ -143,9 +152,6 @@ tasks.withType(JavaCompile).configureEach {
     it.options.release = 17
     it.options.encoding = 'UTF-8'
     it.options.compilerArgs += [
-            "-AoutRefMapFile=${layout.buildDirectory.file("tmp/compileJava/compileJava-refmap.json").get().asFile}",
-            "-AreobfSrgFile=${layout.buildDirectory.file("moddev/artifacts/namedToIntermediate.srg").get().asFile}",
-            "-AdefaultObfuscationEnv=searge",
             // Skips only the processor's request for an @author/@reason javadoc on each @Overwrite
             "-AdisableOverwriteChecker=true"
     ]
@@ -210,10 +216,6 @@ jar {
     dependsOn tasks.named('compileJava')
 
     from sourceSets.vulkanfix.output
-
-    from(layout.buildDirectory.file("tmp/compileJava/compileJava-refmap.json")) {
-        rename { "vulkanmod.refmap.json" }
-    }
 
     manifest {
         attributes 'MixinConfigs': 'vulkanmod.mixins.json,vulkanfix.mixins.json'
