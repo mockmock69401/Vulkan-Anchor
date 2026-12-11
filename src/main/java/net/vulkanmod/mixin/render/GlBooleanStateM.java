@@ -23,7 +23,7 @@ public abstract class GlBooleanStateM implements VanillaGlState.CapRecord {
     private void vulkanmod$register(int cap, CallbackInfo ci) {
         if (cap != GL11.GL_BLEND) return;
         try {
-            this.vulkanmod$enabled = VanillaGlState.field(((Object) this).getClass(), new String[]{"enabled", "f_84586_"});
+            this.vulkanmod$enabled = VanillaGlState.field(((Object) this).getClass(), new String[]{"enabled", "f_84586_", "field_5051"});
             VanillaGlState.registerBlendCap(this);
         } catch (ReflectiveOperationException | RuntimeException e) {
             VanillaGlState.failed("GlStateManager.BooleanState", e);

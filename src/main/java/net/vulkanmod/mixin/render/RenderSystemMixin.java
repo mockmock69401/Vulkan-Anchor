@@ -27,20 +27,20 @@ import static com.mojang.blaze3d.systems.RenderSystem.*;
 @Mixin(value = RenderSystem.class, priority = 900)
 public abstract class RenderSystemMixin {
 
-    @Shadow private static Matrix4f projectionMatrix;
-    @Shadow private static Matrix4f savedProjectionMatrix;
-    @Shadow @Final private static PoseStack modelViewStack;
-    @Shadow private static Matrix4f modelViewMatrix;
-    @Shadow private static Matrix4f textureMatrix;
-    @Shadow @Final private static int[] shaderTextures;
-    @Shadow @Final private static float[] shaderColor;
-    @Shadow @Final private static Vector3f[] shaderLightDirections;
+    @Shadow(remap = false) private static Matrix4f projectionMatrix;
+    @Shadow(remap = false) private static Matrix4f savedProjectionMatrix;
+    @Shadow(remap = false) @Final private static PoseStack modelViewStack;
+    @Shadow(remap = false) private static Matrix4f modelViewMatrix;
+    @Shadow(remap = false) private static Matrix4f textureMatrix;
+    @Shadow(remap = false) @Final private static int[] shaderTextures;
+    @Shadow(remap = false) @Final private static float[] shaderColor;
+    @Shadow(remap = false) @Final private static Vector3f[] shaderLightDirections;
 
-    @Shadow @Final private static float[] shaderFogColor;
+    @Shadow(remap = false) @Final private static float[] shaderFogColor;
 
-    @Shadow private static @Nullable Thread renderThread;
+    @Shadow(remap = false) private static @Nullable Thread renderThread;
 
-    @Shadow
+    @Shadow(remap = false)
     public static void assertOnRenderThread() {
     }
 

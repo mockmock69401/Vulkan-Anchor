@@ -8,6 +8,7 @@
     "ForgeMinecraftMixin",
     "ForgeModelBakerImplM",
     "ForgeRenderRegionMixin",
+    "ForgeShaderInstanceM",
     "ForgeWindowMixin",
     "ImmediateWindowHandlerMixin"
   ],

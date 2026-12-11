@@ -64,7 +64,7 @@ public class MinecraftMixin {
         net.vulkanmod.visuals.render.StarSky.update();
     }
 
-    @Redirect(method = "runTick", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/RenderSystem;clear(IZ)V"))
+    @Redirect(method = "runTick", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/RenderSystem;clear(IZ)V", remap = false))
     private void beginRender(int i, boolean bl) {
         RenderSystem.clear(i, bl);
         Renderer.getInstance().beginFrame();

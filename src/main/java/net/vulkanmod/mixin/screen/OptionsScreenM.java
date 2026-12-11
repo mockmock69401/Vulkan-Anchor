@@ -24,8 +24,8 @@ public class OptionsScreenM extends Screen {
         super(title);
     }
 
-    // The video settings button's lambda: Mixin's processor cannot map a lambda, so it keeps its SRG name
-    @Inject(method = "m_260753_", at = @At("HEAD"), cancellable = true, remap = false)
+    // The video settings button's lambda, which Mixin's processor cannot map: its SRG name (Forge) and its intermediary name (Fabric)
+    @Inject(method = {"m_260753_", "method_19828"}, at = @At("HEAD"), cancellable = true, remap = false)
     private void injectVideoOptionScreen(CallbackInfoReturnable<Screen> cir) {
         cir.setReturnValue(new VOptionScreen(Component.literal("Video Setting"), this));
     }

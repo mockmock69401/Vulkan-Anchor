@@ -15,7 +15,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class SpriteInterpolationMixin {
     //1.20.1: the class is named by string, so the refmap does not cover its fields; their SRG names (activeFrame, the outer sprite)
     @Shadow @Final private NativeImage[] activeFrame;
-    @Shadow @Final SpriteContents this$0;
+    //The outer sprite: Fabric's mappings name the synthetic field by its intermediary name only
+    @Shadow(aliases = "field_21757") @Final SpriteContents this$0;
 
     @Inject(method = "uploadInterpolatedFrame(IILnet/minecraft/client/renderer/texture/SpriteContents$Ticker;)V",
             at = @At("HEAD"), cancellable = true)

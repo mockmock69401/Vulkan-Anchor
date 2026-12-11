@@ -78,8 +78,12 @@ public class ShaderInstanceM implements ShaderMixed {
                                                                                                  
                                                                                                 
                    
-    @Inject(method = "<init>(Lnet/minecraft/server/packs/resources/ResourceProvider;Lnet/minecraft/resources/ResourceLocation;Lcom/mojang/blaze3d/vertex/VertexFormat;)V", at = @At("RETURN"))
-    private void create(ResourceProvider resourceProvider, ResourceLocation shaderLocation, VertexFormat format, CallbackInfo ci) {
+    /**
+     * The shader's Vulkan pipeline, once the vanilla constructor has read the shader's JSON: called at the end of the constructor that
+     * reads it, by ForgeShaderInstanceM (Forge's ResourceLocation constructor) and FabricShaderInstanceM (vanilla's String one).
+     */
+    @Override
+    public void vulkanmod$create(ResourceProvider resourceProvider, VertexFormat format) {
         String shaderName = this.name;
 
         try {

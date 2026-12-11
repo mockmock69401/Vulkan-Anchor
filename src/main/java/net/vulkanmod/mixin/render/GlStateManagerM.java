@@ -26,15 +26,15 @@ import java.nio.IntBuffer;
 @Mixin(GlStateManager.class)
 public class GlStateManagerM {
 
-    @Shadow private static int activeTexture;
+    @Shadow(remap = false) private static int activeTexture;
 
-    @Overwrite
+    @Overwrite(remap = false)
     public static void _bindTexture(int i) {
 
         GlTexture.bindTexture(i);
     }
 
-    @Overwrite
+    @Overwrite(remap = false)
     public static void _activeTexture(int i) {
         activeTexture = i - 33984;
         GlTexture.activeTexture(i);
