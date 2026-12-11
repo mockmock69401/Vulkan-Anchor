@@ -14,5 +14,6 @@ class MixinPluginLoaderTest {
         assertFalse(MixinPlugin.offForLoader(continuity, "forge"));
         assertFalse(MixinPlugin.offForLoader("net.vulkanmod.mixin.visuals.legacydh.GlRenderDefinitionMixin", "fabric"));
         assertFalse(MixinPlugin.offForLoader("net.vulkanmod.mixin.render.GameRendererMixin", "fabric"));
+        assertFalse(MixinPlugin.offForLoader("net.vulkanmod.mixin.compatibility.flywheel.FlywheelBackendManagerMixin", "fabric"));
     }
 }
