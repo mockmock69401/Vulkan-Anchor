@@ -366,8 +366,8 @@ public final class FsrUpscale {
         lastRenderHeight = main.height();
         upscaled++;
         if (reset) resets++;
-        //the next frame's projection walks FSR's sequence for this ratio
-        TaaJitter.setUpscalePhases(FsrUpscaleMath.jitterPhaseCount(main.width(), displayWidth));
+        //the next frame's projection walks FSR's sequence for this ratio; not under a shader pack (packJitters)
+        TaaJitter.setUpscalePhases(packJitters() ? FsrUpscaleMath.jitterPhaseCount(main.width(), displayWidth) : 0);
     }
 
     /** After FsrInputs.record: FsrEntityMotion's pass; a failure turns it off for the session and FSR goes on with the camera's motion. */
@@ -403,6 +403,17 @@ public final class FsrUpscale {
             case VK_FORMAT_B8G8R8A8_UNORM -> FfxStructs.FORMAT_B8G8R8A8_UNORM;
             default -> throw new FsrException("the world's colour has VkFormat " + vkFormat + ", which FSR upscaling does not take");
         };
+    }
+
+    /**
+     * 2026-12-12 (the user: Complementary with FSR's Quality looked smeared): whether FSR jitters the projection this frame. A shader
+     * pack resolves its own anti-aliasing (Complementary's TAA blends its history with no knowledge of FSR's jitter, and the jitter
+     * also reached its gbuffer matrices, so its reprojection resampled the history by the jitter every frame): with one drawing, the
+     * frames are not jittered and FSR is told so (TaaJitter.appliedNdc is 0), and it upscales the pack's resolved picture.
+     * -Dvulkanmod.fsrPackJitter=true jitters anyway.
+     */
+    private static boolean packJitters() {
+        return !net.vulkanmod.visuals.shaderpack.PackRuntime.active() || Boolean.getBoolean("vulkanmod.fsrPackJitter");
     }
 
     /** FSR does not upscale this frame: the jitter goes back to TAA and the next upscaled frame resets; release frees the GPU memory too. */
