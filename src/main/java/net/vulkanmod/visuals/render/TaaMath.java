@@ -34,13 +34,18 @@ public final class TaaMath {
     /** The current frame's share once the image moves MOTION_RAMP_PIXELS pixels a frame or more (resampled history is softer). */
     public static final float MOVING_CURRENT_WEIGHT = 0.2f;
     public static final float MOTION_RAMP_PIXELS = 4f;
-    /** At least this current share on translucent surfaces (water): their reflections move unlike the surface's depth. */
+    /**
+     * At least this current share on translucent surfaces (water) once the image moves MOTION_RAMP_PIXELS a frame: their reflections
+     * move unlike the surface's depth. 2026-12-12 (the user: glass lines flicker): ramped in with the motion, CURRENT_WEIGHT standing
+     * still, where a glass pane's one-texel lines otherwise showed and vanished with each jitter phase; water keeps it standing still,
+     * its ripples, glints and rain rings moving on their own (strictShare).
+     */
     public static final float TRANSLUCENT_CURRENT_WEIGHT = 0.3f;
     /** The neighbourhood box's half size in standard deviations, for near opaque pixels and the sky. */
     public static final float CLIP_GAMMA = 1f;
     /** For LOD pixels and anything past vanilla's render distance: wider, so sub-pixel far detail is not rejected into crawling. */
     public static final float FAR_CLIP_GAMMA = 1.5f;
-    /** For translucent surfaces: tighter, against reflection trails. */
+    /** For translucent surfaces: tighter, against reflection trails (ramped in with the motion like their current share, strictShare). */
     public static final float TRANSLUCENT_CLIP_GAMMA = 0.75f;
     /** The history is dropped where every history depth around the fetch is nearer than (1 - this) times the expected depth. */
     public static final float DISOCCLUSION_DEPTH = 0.1f;
@@ -138,15 +143,32 @@ public final class TaaMath {
         return new float[]{c[0] + c[1] - c[2], c[0] + c[2], c[0] - c[1] - c[2]};
     }
 
-    /** The current frame's share for a motion in pixels and the pixel's class. */
-    public static float currentWeight(float motionPixels, boolean translucent) {
-        float t = Math.max(0f, Math.min(1f, motionPixels / MOTION_RAMP_PIXELS));
-        float w = CURRENT_WEIGHT + (MOVING_CURRENT_WEIGHT - CURRENT_WEIGHT) * t;
-        return translucent ? Math.max(w, TRANSLUCENT_CURRENT_WEIGHT) : w;
+    /**
+     * The current frame's share for a motion in pixels and the pixel's class (water: a translucent pixel with the composite's water
+     * reflection mark, the alpha of post_taa.comp's markTex above 0).
+     */
+    public static float currentWeight(float motionPixels, boolean translucent, boolean water) {
+        float w = CURRENT_WEIGHT + (MOVING_CURRENT_WEIGHT - CURRENT_WEIGHT) * motionRamp(motionPixels);
+        return translucent ? Math.max(w, CURRENT_WEIGHT + (TRANSLUCENT_CURRENT_WEIGHT - CURRENT_WEIGHT) * strictShare(motionPixels, water)) : w;
     }
 
-    public static float clipGamma(boolean translucent, boolean far) {
-        return translucent ? TRANSLUCENT_CLIP_GAMMA : far ? FAR_CLIP_GAMMA : CLIP_GAMMA;
+    /** The clip box's half size in standard deviations for the pixel's class and motion in pixels. */
+    public static float clipGamma(boolean translucent, boolean water, boolean far, float motionPixels) {
+        float opaque = far ? FAR_CLIP_GAMMA : CLIP_GAMMA;
+        return translucent ? opaque + (TRANSLUCENT_CLIP_GAMMA - opaque) * strictShare(motionPixels, water) : opaque;
+    }
+
+    /** 0 standing still to 1 at MOTION_RAMP_PIXELS a frame or more. */
+    static float motionRamp(float motionPixels) {
+        return Math.max(0f, Math.min(1f, motionPixels / MOTION_RAMP_PIXELS));
+    }
+
+    /**
+     * How much of the translucent treatment (TRANSLUCENT_CURRENT_WEIGHT, TRANSLUCENT_CLIP_GAMMA) a translucent pixel takes: water all of
+     * it, anything else (glass, ice) as much as it moves.
+     */
+    static float strictShare(float motionPixels, boolean water) {
+        return water ? 1f : motionRamp(motionPixels);
     }
 
     /**
@@ -185,7 +207,7 @@ public final class TaaMath {
      * (RGB; null or not historyValid: none). Without usable history the result is the current pixel itself, unblended.
      */
     public static float[] resolve(float[][] neighbourhood, float[] history, boolean historyValid, float storedMaxDepth, float expectedDepth,
-                                  float motionPixels, boolean translucent, boolean far) {
+                                  float motionPixels, boolean translucent, boolean water, boolean far) {
         float[] current = neighbourhood[4];
         if (!historyValid || history == null || disoccluded(storedMaxDepth, expectedDepth)
                 || Float.isNaN(history[0] + history[1] + history[2])) {
@@ -201,7 +223,7 @@ public final class TaaMath {
                 mx[i] = Math.max(mx[i], y[i]);
             }
         }
-        float gamma = clipGamma(translucent, far);
+        float gamma = clipGamma(translucent, water, far, motionPixels);
         float[] lo = new float[3], hi = new float[3];
         for (int i = 0; i < 3; i++) {
             float mean = m1[i] / 9f;
@@ -211,7 +233,7 @@ public final class TaaMath {
         }
         float[] h = clip(toYCoCg(history), lo, hi);
         float[] c = toYCoCg(current);
-        float w = currentWeight(motionPixels, translucent);
+        float w = currentWeight(motionPixels, translucent, water);
         float[] out = fromYCoCg(new float[]{h[0] + (c[0] - h[0]) * w, h[1] + (c[1] - h[1]) * w, h[2] + (c[2] - h[2]) * w});
         for (int i = 0; i < 3; i++) out[i] = Math.max(0f, Math.min(1f, out[i]));
         return out;

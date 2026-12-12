@@ -264,11 +264,11 @@ class TaaTest {
         float[][] n = neighbourhood(0.3f, 0.5f, 0.7f);
         n[4] = new float[]{0.31f, 0.52f, 0.69f};
         float[] history = {0.9f, 0.1f, 0.2f};
-        assertArrayEquals(n[4], TaaMath.resolve(n, history, false, 10, 10, 0, false, false), 0f);
-        assertArrayEquals(n[4], TaaMath.resolve(n, null, true, 10, 10, 0, false, false), 0f);
+        assertArrayEquals(n[4], TaaMath.resolve(n, history, false, 10, 10, 0, false, false, false), 0f);
+        assertArrayEquals(n[4], TaaMath.resolve(n, null, true, 10, 10, 0, false, false, false), 0f);
         //history that showed something nearer (disocclusion), or a broken fetch
-        assertArrayEquals(n[4], TaaMath.resolve(n, history, true, 5, 10, 0, false, false), 0f);
-        assertArrayEquals(n[4], TaaMath.resolve(n, new float[]{Float.NaN, 0, 0}, true, 10, 10, 0, false, false), 0f);
+        assertArrayEquals(n[4], TaaMath.resolve(n, history, true, 5, 10, 0, false, false, false), 0f);
+        assertArrayEquals(n[4], TaaMath.resolve(n, new float[]{Float.NaN, 0, 0}, true, 10, 10, 0, false, false, false), 0f);
         //and the uniforms say so after a skipped frame: no camera, no history
         TaaMath.Values v = TaaMath.compute(still(), new float[2], null, true);
         assertFalse(v.historyValid());
@@ -281,36 +281,97 @@ class TaaTest {
     void validHistoryIsBlendedAndGhostsAreClippedToTheNeighbourhood() {
         float[][] n = neighbourhood(0.4f, 0.4f, 0.4f);
         //agreeing history: unchanged
-        assertArrayEquals(new float[]{0.4f, 0.4f, 0.4f}, TaaMath.resolve(n, new float[]{0.4f, 0.4f, 0.4f}, true, 10, 10, 0, false, false), 1e-5f);
+        assertArrayEquals(new float[]{0.4f, 0.4f, 0.4f}, TaaMath.resolve(n, new float[]{0.4f, 0.4f, 0.4f}, true, 10, 10, 0, false, false, false), 1e-5f);
         //a ghost far outside a flat neighbourhood is pulled into its box
-        float[] r = TaaMath.resolve(n, new float[]{1f, 0.1f, 0.9f}, true, 10, 10, 0, false, false);
+        float[] r = TaaMath.resolve(n, new float[]{1f, 0.1f, 0.9f}, true, 10, 10, 0, false, false, false);
         for (float c : r) assertEquals(0.4f, c, 0.005f);
         //an edge pixel: history inside the neighbourhood's range keeps most of its weight
         float[][] e = neighbourhood(0.2f, 0.2f, 0.2f);
         for (int i = 0; i < 9; i += 3) e[i] = new float[]{0.8f, 0.8f, 0.8f};
         e[4] = new float[]{0.8f, 0.8f, 0.8f};
-        float[] blended = TaaMath.resolve(e, new float[]{0.5f, 0.5f, 0.5f}, true, 10, 10, 0, false, false);
+        float[] blended = TaaMath.resolve(e, new float[]{0.5f, 0.5f, 0.5f}, true, 10, 10, 0, false, false, false);
         assertEquals(0.5f + (0.8f - 0.5f) * TaaMath.CURRENT_WEIGHT, blended[1], 1e-4f);
     }
 
     @Test
     void theCurrentShareGrowsWithMotionAndOnTranslucentSurfacesAndTheBoxWithDistance() {
-        assertEquals(TaaMath.CURRENT_WEIGHT, TaaMath.currentWeight(0, false), 0f);
-        assertEquals(TaaMath.MOVING_CURRENT_WEIGHT, TaaMath.currentWeight(100, false), 0f);
+        assertEquals(TaaMath.CURRENT_WEIGHT, TaaMath.currentWeight(0, false, false), 0f);
+        assertEquals(TaaMath.MOVING_CURRENT_WEIGHT, TaaMath.currentWeight(100, false, false), 0f);
         float prev = 0;
         for (float m = 0; m <= 8; m += 0.5f) {
-            float w = TaaMath.currentWeight(m, false);
+            float w = TaaMath.currentWeight(m, false, false);
             assertTrue(w >= prev);
             prev = w;
-            assertTrue(TaaMath.currentWeight(m, true) >= TaaMath.TRANSLUCENT_CURRENT_WEIGHT);
+            assertTrue(TaaMath.currentWeight(m, true, false) >= w);
+            assertTrue(TaaMath.clipGamma(true, false, false, m) <= TaaMath.clipGamma(false, false, false, m));
         }
-        assertTrue(TaaMath.clipGamma(true, false) < TaaMath.clipGamma(false, false));
-        assertTrue(TaaMath.clipGamma(false, true) > TaaMath.clipGamma(false, false));
+        assertEquals(TaaMath.TRANSLUCENT_CURRENT_WEIGHT, TaaMath.currentWeight(TaaMath.MOTION_RAMP_PIXELS, true, false), 0f);
+        assertEquals(TaaMath.TRANSLUCENT_CLIP_GAMMA, TaaMath.clipGamma(true, false, false, 100), 0f);
+        assertTrue(TaaMath.clipGamma(true, false, false, 2) < TaaMath.clipGamma(false, false, false, 2));
+        assertTrue(TaaMath.clipGamma(false, false, true, 0) > TaaMath.clipGamma(false, false, false, 0));
         assertTrue(TaaMath.SKY_DEPTH < 65504f, "fits rgba16f");
         assertFalse(TaaMath.disoccluded(TaaMath.SKY_DEPTH, TaaMath.SKY_DEPTH), "sky after sky");
         assertTrue(TaaMath.disoccluded(300, TaaMath.SKY_DEPTH), "sky revealed behind terrain");
         assertFalse(TaaMath.disoccluded(TaaMath.SKY_DEPTH, 70000f), "an LOD past the stored range keeps its history");
         assertFalse(TaaMath.disoccluded(95, 100), "within the tolerance");
+    }
+
+    /**
+     * 2026-12-12 (the user: glass lines flicker near the globe): standing still, a translucent pixel other than water (glass, ice) is
+     * resolved as an opaque one, so a pane's one-texel lines thinner than a pixel do not show and vanish with each jitter phase; its
+     * tighter box and larger current share (against reflection trails) ramp in with the motion. Water keeps them standing still.
+     */
+    @Test
+    void aTranslucentPixelStandingStillIsResolvedLikeAnOpaqueOne() {
+        assertEquals(TaaMath.currentWeight(0, false, false), TaaMath.currentWeight(0, true, false), 0f);
+        assertEquals(TaaMath.clipGamma(false, false, false, 0), TaaMath.clipGamma(true, false, false, 0), 0f);
+        assertEquals(TaaMath.clipGamma(false, false, true, 0), TaaMath.clipGamma(true, false, true, 0), 0f);
+        //a line one jitter phase shows: the same history and neighbourhood give the same result in either class
+        float[][] e = neighbourhood(0.3f, 0.3f, 0.3f);
+        e[3] = new float[]{0.9f, 0.9f, 0.9f};
+        e[4] = new float[]{0.9f, 0.9f, 0.9f};
+        float[] history = {0.45f, 0.45f, 0.45f};
+        assertArrayEquals(TaaMath.resolve(e, history, true, 10, 10, 0, false, false, false),
+                TaaMath.resolve(e, history, true, 10, 10, 0, true, false, false), 0f);
+        //in motion the translucent pixel follows the current frame more closely
+        float opaque = TaaMath.resolve(e, history, true, 10, 10, 8, false, false, false)[0];
+        float translucent = TaaMath.resolve(e, history, true, 10, 10, 8, true, false, false)[0];
+        assertTrue(translucent > opaque, opaque + " " + translucent);
+    }
+
+    /** 2026-12-12: water is resolved as before at any motion: its ripples, glints and rain rings move on their own. */
+    @Test
+    void waterKeepsItsTranslucentTreatmentStandingStill() {
+        for (float m = 0; m <= 8; m += 0.5f) {
+            //before: max(the motion's weight, TRANSLUCENT_CURRENT_WEIGHT), and TRANSLUCENT_CLIP_GAMMA near or far
+            float before = Math.max(TaaMath.CURRENT_WEIGHT + (TaaMath.MOVING_CURRENT_WEIGHT - TaaMath.CURRENT_WEIGHT) * Math.min(1, m / TaaMath.MOTION_RAMP_PIXELS),
+                    TaaMath.TRANSLUCENT_CURRENT_WEIGHT);
+            assertEquals(before, TaaMath.currentWeight(m, true, true), 1e-7f, "weight at " + m);
+            assertEquals(TaaMath.TRANSLUCENT_CLIP_GAMMA, TaaMath.clipGamma(true, true, false, m), 1e-7f, "gamma at " + m);
+            assertEquals(TaaMath.TRANSLUCENT_CLIP_GAMMA, TaaMath.clipGamma(true, true, true, m), 1e-7f, "far gamma at " + m);
+            //and a water mark on an opaque pixel (the class comes from the depths) changes nothing
+            assertEquals(TaaMath.currentWeight(m, false, false), TaaMath.currentWeight(m, false, true), 0f);
+            assertEquals(TaaMath.clipGamma(false, false, false, m), TaaMath.clipGamma(false, true, false, m), 0f);
+        }
+        float[][] e = neighbourhood(0.3f, 0.3f, 0.3f);
+        e[4] = new float[]{0.9f, 0.9f, 0.9f};
+        float[] history = {0.45f, 0.45f, 0.45f};
+        assertTrue(TaaMath.resolve(e, history, true, 10, 10, 0, true, true, false)[0] > TaaMath.resolve(e, history, true, 10, 10, 0, true, false, false)[0]);
+        //the shader tells water by the composite's mark, which only water's is above 0 (W6's reflectionMark, the block and wet marks)
+        String comp = ShaderFiles.read("post/post_taa.comp");
+        assertTrue(comp.contains("bool water = translucent && texelFetch(markTex, p, 0).a > 0.0;"));
+        assertTrue(comp.contains("float strict = water ? 1.0 : t;"));
+        String water = ShaderFiles.read("post/water.glsl"), block = ShaderFiles.read("post/blockreflect.glsl"), wet = ShaderFiles.read("post/wetground.glsl");
+        assertTrue(constant(water, "WATER_REFLECTION") > 0 && constant(water, "GLASS_REFLECTION") > 0);
+        assertTrue(water.contains("return kind > 0.0 ? WATER_REFLECTION : (kind < 0.0 ? -GLASS_REFLECTION : 0.0);"));
+        assertTrue(constant(block, "POLISHED_MARK") < 0 && constant(block, "METAL_MARK") < 0);
+        assertTrue(wet.contains("return share >= WET_SHARE_MIN ? -(WET_MARK_BASE + clamp(share, 0.0, 1.0)) : 0.0;") && constant(wet, "WET_MARK_BASE") >= 0);
+    }
+
+    private static double constant(String source, String name) {
+        Matcher m = Pattern.compile("const\\s+float\\s+" + name + "\\s*=\\s*([-+0-9.eE]+)\\s*;").matcher(source);
+        assertTrue(m.find(), name);
+        return Double.parseDouble(m.group(1));
     }
 
     /** VkTaa follows the history rules: a size change and skipped() discard, prepare asks TaaHistory and reads the jitter it was drawn with. */
@@ -357,7 +418,7 @@ class TaaTest {
         float[][] n = new float[9][];
         for (int i = 0; i < 9; i++) n[i] = new float[]{0.5f, 0.5f, 0.5f};
         n[4] = new float[]{0.9f, 0.9f, 0.9f};
-        float[] blended = TaaMath.resolve(n, new float[]{0.5f, 0.5f, 0.5f}, true, 10, 10, 1, true, false);
+        float[] blended = TaaMath.resolve(n, new float[]{0.5f, 0.5f, 0.5f}, true, 10, 10, 1, true, false, false);
         assertTrue(blended[0] < 0.75f, "blended " + blended[0]);
         String comp = ShaderFiles.read("post/post_taa.comp").replace(String.valueOf((char) 13), "");
         int at = comp.indexOf("if (texelFetch(afterDepth, p, 0).r > texelFetch(mainDepth, p, 0).r) {");
@@ -369,11 +430,12 @@ class TaaTest {
     void theShaderDeclaresBoundary35sBindingsAndEveryUniformIsWritten() {
         VulkanShaderMeta m = meta();
         assertEquals(VulkanShaderMeta.Kind.IMAGE, kind(m, VkTaa.OUT));
-        for (int b : new int[]{VkTaa.CURRENT, VkTaa.HISTORY, VkTaa.MAIN_DEPTH, VkTaa.LOD_DEPTH, VkTaa.OPAQUE_DEPTH, VkTaa.AFTER_DEPTH}) {
+        for (int b : new int[]{VkTaa.CURRENT, VkTaa.HISTORY, VkTaa.MAIN_DEPTH, VkTaa.LOD_DEPTH, VkTaa.OPAQUE_DEPTH, VkTaa.AFTER_DEPTH, VkTaa.MARK}) {
             assertEquals(VulkanShaderMeta.Kind.SAMPLER, kind(m, b), "binding " + b);
         }
-        assertEquals(List.of(0, 1, 2, 3, 4, 5, 6), List.of(VkTaa.OUT, VkTaa.CURRENT, VkTaa.HISTORY, VkTaa.MAIN_DEPTH, VkTaa.LOD_DEPTH, VkTaa.OPAQUE_DEPTH, VkTaa.AFTER_DEPTH));
-        assertEquals(7, m.bindings().stream().filter(b -> b.kind() != VulkanShaderMeta.Kind.UNIFORM_BUFFER).count());
+        assertEquals(List.of(0, 1, 2, 3, 4, 5, 6, 7), List.of(VkTaa.OUT, VkTaa.CURRENT, VkTaa.HISTORY, VkTaa.MAIN_DEPTH, VkTaa.LOD_DEPTH, VkTaa.OPAQUE_DEPTH,
+                VkTaa.AFTER_DEPTH, VkTaa.MARK));
+        assertEquals(8, m.bindings().stream().filter(b -> b.kind() != VulkanShaderMeta.Kind.UNIFORM_BUFFER).count());
         TaaMath.Camera prev = TaaMath.camera(still(), new float[]{0.0005f, -0.0003f});
         for (TaaMath.Values v : new TaaMath.Values[]{TaaMath.compute(still(), new float[2], prev, true), TaaMath.compute(still(), new float[2], null, false)}) {
             LooseUniformWriter w = new LooseUniformWriter(m);

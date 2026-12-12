@@ -19,6 +19,9 @@ layout(binding = 5) uniform sampler2D opaqueDepth;//the main depth before the tr
 //2026-11-11 (the user: see-through snowflakes): the main depth right after the translucent terrain (the main depth itself when that
 // copy was not taken this frame): a pixel nearer than it is a particle drawn afterwards
 layout(binding = 6) uniform sampler2D afterDepth;
+//2026-12-12: the composite's reflection mark in alpha (W6's reflectionMark: > 0 water only; glass, polished and metal blocks and wet
+// ground are marked below 0, nothing 0), from the lit scene when the reflections ran, else the scene itself
+layout(binding = 7) uniform sampler2D markTex;
 
 layout(location = 0) uniform mat4 invVanillaProj;//this frame's, without the jitter
 layout(location = 1) uniform mat4 invLodProj;//this frame's, without the jitter
@@ -181,17 +184,24 @@ void main() {
     //Clip the history to the neighbourhood's variance box (within its min/max), per class
     bool translucent = texelFetch(opaqueDepth, p, 0).r > texelFetch(mainDepth, p, 0).r;
     bool isFar = ownLod || (ownGeometry && ownDepth > taaParams.y);
-    float gamma = translucent ? TRANSLUCENT_CLIP_GAMMA : (isFar ? FAR_CLIP_GAMMA : CLIP_GAMMA);
+    //2026-12-12 (the user: glass lines flicker): a translucent pixel's tighter box and larger current share (against reflection trails
+    // in motion) ramp in with the motion like MOVING_CURRENT_WEIGHT; standing still glass, ice and the like are resolved as opaque
+    // pixels, so a pane's one-texel lines, thinner than a pixel far off, no longer show and vanish with each jitter phase. Water keeps
+    // them standing still too: its ripples, glints and rain rings move on their own
+    float t = clamp(length(motion)/MOTION_RAMP_PIXELS, 0.0, 1.0);
+    bool water = translucent && texelFetch(markTex, p, 0).a > 0.0;
+    float strict = water ? 1.0 : t;
+    float opaqueGamma = isFar ? FAR_CLIP_GAMMA : CLIP_GAMMA;
+    float gamma = translucent ? mix(opaqueGamma, TRANSLUCENT_CLIP_GAMMA, strict) : opaqueGamma;
     vec3 mean = m1/9.0;
     vec3 sigma = sqrt(max(m2/9.0 - mean*mean, vec3(0.0)));
     vec3 lo = max(mean - gamma*sigma, mn);
     vec3 hi = min(mean + gamma*sigma, mx);
     vec3 h = clipToBox(toYCoCg(history), lo, hi);
 
-    float t = clamp(length(motion)/MOTION_RAMP_PIXELS, 0.0, 1.0);
     float weight = mix(CURRENT_WEIGHT, MOVING_CURRENT_WEIGHT, t);
     if (translucent) {
-        weight = max(weight, TRANSLUCENT_CURRENT_WEIGHT);
+        weight = max(weight, mix(CURRENT_WEIGHT, TRANSLUCENT_CURRENT_WEIGHT, strict));
     }
     vec3 result = fromYCoCg(mix(h, toYCoCg(current), weight));
     imageStore(taaOut, p, vec4(clamp(result, 0.0, 1.0), ownDepth));

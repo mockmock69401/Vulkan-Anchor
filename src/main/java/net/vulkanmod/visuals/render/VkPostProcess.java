@@ -1618,8 +1618,11 @@ public final class VkPostProcess {
                     this.nearest, this.linear);
             if (taaOn) {
                 try {
+                    //2026-12-12: the reflection mark (water) is in the lit scene's alpha when the reflections ran, else in the scene's
+                    // (which the final colour has just read)
+                    VkImage2D mark = this.reflectionOn && this.sceneLit.layout() == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL ? this.sceneLit : this.scene;
                     image = this.taa.compute(cmd, image, this.lastDepths.main(), this.lastDepths.lod(), this.lastDepths.beforeTranslucent(),
-                            this.lastDepths.afterTranslucent(), this.nearest, this.linear);
+                            this.lastDepths.afterTranslucent(), mark, this.nearest, this.linear);
                     this.taaDrawn = true;
                 } catch (RuntimeException e) {
                     this.taaFailed = true;
