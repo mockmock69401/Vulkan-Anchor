@@ -40,8 +40,13 @@ public final class AtmosphereUniforms {
     public static final int LOOK = 29;
     /** 2026-10-21: the border fog with no LODs drawn: x its start, y its end (horizontal blocks), z 1 when on, w 0. */
     public static final int BORDER = 30;
-    /** The border fog starts at this share of the render distance and is full at its end. */
-    public static final float BORDER_START_SHARE = 0.75f, BORDER_END_SHARE = 1.0f;
+    /**
+     * 2026-12-12 (the user, Prominence II: the terrain turned white well before the render distance): the border fog is vanilla's
+     * terrain fog band, the last tenth of the render distance kept between BORDER_MIN and BORDER_MAX blocks (FogRenderer.setupFog),
+     * full at its end. It started at three quarters of the render distance (64 blocks of a 256-block view going into the horizon's
+     * fog colour).
+     */
+    public static final float BORDER_SHARE = 0.1f, BORDER_MIN = 4f, BORDER_MAX = 64f;
     /** Reserved composite slots, written as 0 (2026-10-28: 31 and 32 are LightingUniforms' block and moon light now). */
     public static final int RESERVED_FIRST = 34, RESERVED_LAST = 34;
     public static final int BLOCK_FLOATS = AtmosphereMath.Atmosphere.VEC4S * 4;
@@ -276,7 +281,9 @@ public final class AtmosphereUniforms {
     /** The BORDER slot: the border fog, and in .w the weather fog's density (weatherFog). */
     public static float[] border(boolean lodValid, float mode, float renderDistance, float weatherFog) {
         boolean on = !lodValid && mode == AtmosphereMath.ATMOSPHERE_SKY && renderDistance > 0 && Float.isFinite(renderDistance);
-        return on ? new float[]{renderDistance * BORDER_START_SHARE, renderDistance * BORDER_END_SHARE, 1, weatherFog} : new float[]{0, 0, 0, weatherFog};
+        if (!on) return new float[]{0, 0, 0, weatherFog};
+        float band = Math.max(BORDER_MIN, Math.min(BORDER_MAX, renderDistance * BORDER_SHARE));
+        return new float[]{Math.max(0, renderDistance - band), renderDistance, 1, weatherFog};
     }
 
     public static boolean active(AtmosphereFrame frame, long serial, boolean hasSky) {
