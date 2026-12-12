@@ -114,8 +114,28 @@ public abstract class RenderTargetMixin implements ExtendedRenderTarget {
 
     @Shadow protected abstract void _bindWrite(boolean bl);
 
+    /**
+     * 2026-12-12 (the user: under water the shaders were not drawn, Prominence II on Fabric): the blit draws as vanilla's does, with
+     * no alpha write, no depth test and no depth write (and the blend off when asked), which cancelling the method had dropped: it
+     * took whatever the last draw left. Lavender (in Things) blits its transparent structure-overlay target over the world at
+     * WorldRenderEvents.LAST every frame; when vanilla's clouds were drawn just before (under water, where the far clouds stand
+     * aside), they left the depth test and depth writes on, and its full-screen triangle wrote the near plane's depth over the whole
+     * picture. Nothing showed, but the post-process then read every pixel as about a block away and drew no water. The state is put
+     * back as it was after the blit, not as vanilla leaves it (the depth test off): the entities of the next frame were then drawn
+     * without depth (black under the post-process' lighting).
+     */
     @Inject(method = "_blitToScreen", at = @At("HEAD"), cancellable = true)
     private void _blitToScreen(int width, int height, boolean disableBlend, CallbackInfo ci) {
+        boolean depthTest = net.vulkanmod.vulkan.VRenderSystem.depthTest;
+        boolean depthMask = net.vulkanmod.vulkan.VRenderSystem.depthMask;
+        int colorMask = net.vulkanmod.vulkan.VRenderSystem.colorMask;
+        boolean blend = net.vulkanmod.vulkan.shader.PipelineState.blendInfo.enabled;
+        GlStateManager._colorMask(true, true, true, false);
+        GlStateManager._disableDepthTest();
+        GlStateManager._depthMask(false);
+        if (disableBlend) {
+            GlStateManager._disableBlend();
+        }
 
         if (!this.needClear) {
             Framebuffer framebuffer = GlFramebuffer.getFramebuffer(this.frameBufferId).getFramebuffer();
@@ -124,6 +144,10 @@ public abstract class RenderTargetMixin implements ExtendedRenderTarget {
             DrawUtil.blitToScreen();
         }
 
+        if (depthTest) GlStateManager._enableDepthTest();
+        GlStateManager._depthMask(depthMask);
+        net.vulkanmod.vulkan.VRenderSystem.colorMask = colorMask;
+        if (blend) GlStateManager._enableBlend(); else GlStateManager._disableBlend();
         ci.cancel();
     }
 
