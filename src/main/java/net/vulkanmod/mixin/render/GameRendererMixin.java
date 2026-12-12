@@ -295,7 +295,7 @@ public abstract class GameRendererMixin {
                 rendertypeGuiGhostRecipeOverlayShader = shaderInstance;
             }));
 
-            net.vulkanmod.loader.ClientLoader.registerModShaders(provider, loaded);
+            net.vulkanmod.loader.ClientLoader.registerModShaders((GameRenderer) (Object) this, provider, loaded);
         } catch (IOException ioexception) {
             loaded.forEach((pair) -> pair.getFirst().close());
             throw new RuntimeException("could not reload shaders", ioexception);
@@ -307,6 +307,8 @@ public abstract class GameRendererMixin {
             this.shaders.put(shaderinstance.getName(), shaderinstance);
             pair.getSecond().accept(shaderinstance);
         });
+        // Cancelling at HEAD also skips other mods' injections at the method's end, which load their own shaders there
+        net.vulkanmod.loader.ClientLoader.shadersReloaded((GameRenderer) (Object) this, provider);
 
         ci.cancel();
     }

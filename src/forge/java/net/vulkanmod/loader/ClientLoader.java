@@ -7,6 +7,7 @@ import com.mojang.datafixers.util.Pair;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.server.packs.resources.ResourceProvider;
 import net.minecraftforge.client.ClientCommandHandler;
@@ -83,8 +84,13 @@ public final class ClientLoader {
     // Rendering
 
     /** Hands the core shaders just loaded to the mods that add their own (Forge's RegisterShadersEvent). */
-    public static void registerModShaders(ResourceProvider provider, List<Pair<ShaderInstance, Consumer<ShaderInstance>>> shaders) {
+    public static void registerModShaders(GameRenderer renderer, ResourceProvider provider,
+                                          List<Pair<ShaderInstance, Consumer<ShaderInstance>>> shaders) {
         ModLoader.get().postEvent(new RegisterShadersEvent(provider, shaders));
+    }
+
+    /** The shaders are in place. Forge mods add theirs through RegisterShadersEvent: nothing left to call. */
+    public static void shadersReloaded(GameRenderer renderer, ResourceProvider provider) {
     }
 
     /** Whether a level's dimension draws its own clouds (overrides Forge's renderClouds hook). */

@@ -12,6 +12,7 @@ import net.fabricmc.fabric.impl.command.client.ClientCommandInternals;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.server.packs.resources.ResourceProvider;
 import org.joml.Matrix3f;
@@ -106,11 +107,18 @@ public final class ClientLoader {
     /**
      * Hands the core shaders just loaded to the mods that add their own (Fabric API's CoreShaderRegistrationCallback, which Fabric fires
      * from GameRenderer.reloadShaders: GameRendererMixin replaces that method, so it is fired here). Namespaced shaders are Fabric's
-     * FabricShaderProgram, as Fabric API makes them.
+     * FabricShaderProgram, as Fabric API makes them. Then the other mods' own hooks there that add to the list (ReloadShadersHooks).
      */
-    public static void registerModShaders(ResourceProvider provider, List<Pair<ShaderInstance, Consumer<ShaderInstance>>> shaders) throws IOException {
+    public static void registerModShaders(GameRenderer renderer, ResourceProvider provider,
+                                          List<Pair<ShaderInstance, Consumer<ShaderInstance>>> shaders) throws IOException {
         CoreShaderRegistrationCallback.EVENT.invoker().registerShaders((id, format, loaded) ->
                 shaders.add(Pair.of(new FabricShaderProgram(provider, id, format), loaded)));
+        ReloadShadersHooks.addShaders(renderer, provider, shaders);
+    }
+
+    /** The shaders are in place: the other mods' hooks at the end of GameRenderer.reloadShaders (ReloadShadersHooks). */
+    public static void shadersReloaded(GameRenderer renderer, ResourceProvider provider) {
+        ReloadShadersHooks.afterReload(renderer, provider);
     }
 
     /** Whether a level's dimension draws its own clouds (a cloud renderer registered with Fabric API). */
