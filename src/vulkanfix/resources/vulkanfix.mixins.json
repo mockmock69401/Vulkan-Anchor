@@ -38,6 +38,8 @@
     "fragmentum.DeferredValueMixin",
     "obe.BlockEntityTypeWarningMixin",
     "botania.WornItemsPerTickMixin",
+    "resources.ModPackMissMixin",
+    "resources.VanillaPackMissMixin",
     "reforged.QuickPlayJoinMixin",
     "reforged.RenderedBufferAccessor",
     "reforged.BufferUploaderReleaseMixin",
